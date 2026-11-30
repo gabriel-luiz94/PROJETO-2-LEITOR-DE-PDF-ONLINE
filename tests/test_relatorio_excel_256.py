@@ -135,7 +135,7 @@ def test_desat2():
 ODI = [{"mdo": "M", "codigo": "3300082", "desc": "POSTE", "qtd": 1}, {"mdo": "N", "codigo": "SDEMU1004II", "desc": "INSTALAR POSTE", "qtd": 1},
        {"mdo": "N", "codigo": "SDETU5011SI", "desc": "DISTRIBUICAO", "qtd": 1}]
 ODD = [{"mdo": "M", "codigo": "7930005", "desc": "SUCATA", "qtd": 1}]
-CALC = {"entidades": [POSTE, ent("12600D", "R", {"7930005": 1}, filtro="1.POSTE")], "nao_encontrados": ["XYZ"], "avisos": []}
+CALC = {"entidades": [POSTE, ent("12600D", "R", {"7930005": 1}, filtro="1.POSTE")], "nao_encontrados": ["XYZ", "12600D CE4"], "avisos": []}
 
 
 def abrir(b):
@@ -171,8 +171,13 @@ def test_abas_e_relatorios():
     assert [t.cell(i, 1).value for i in range(1, 10)] == ["Nº da nota", "Título", "Nº SAP", "Bairro", "Município", "UTD", "UTEP", "Projetista", "Data"]
     assert t.max_row == 9 and t["B1"].value == "5040035"                                              # só o cabeçalho, sem área/ICP/explicações
     r = wb["Relatório ODI"]
-    assert [c.value for c in r[1]] == ["ATIVO", "QTD", "MODO", "OBSERVAÇÃO"] and r["A2"].value == "CABOS (m)"
-    assert (r["A3"].value, r["B3"].value, r["C3"].value) == ("3xA35P(7,94)-13,8kV", 50, "LM")
+    assert [c.value for c in r[1]] == ["ATIVO", "QTD", "UN", "MODO", "OBSERVAÇÃO"] and r["A2"].value == "CABOS"
+    assert [r.cell(3, j).value for j in range(1, 5)] == ["3xA35P(7,94)-13,8kV", 50, "m", "LM"]
+    linhas = {row[0]: row for row in r.iter_rows(min_row=1, values_only=True)}
+    assert linhas["12600D"][2] == "UN"
+    assert linhas["CE2"][4] == "QUANTIDADE FORA DO COMUM" and r.cell([row[0] for row in r.iter_rows(values_only=True)].index("CE2") + 1, 1).fill.fgColor.rgb.endswith("FFC7CE")
+    assert linhas["12600D CE4"][4] == "NÃO ENCONTRADO NA BASE"                                      # vem do nao_encontrados do cálculo
+    assert linhas["LD"][4] == "ITEM REAPLICADO" and not r.cell(3, 1).fill.fgColor.rgb.endswith("FFC7CE")
     d = wb["Relatório ODD"]
     assert [d.cell(2, j).value for j in range(1, 6)] == ["POSTE", "POSTE_DT", "PT_DT_9 A 14 METROS", 1, "LM"]
     assert d.max_row == 2 and d.max_column == 5                                                       # sem explicações nem colunas extras
@@ -185,7 +190,7 @@ def test_abas_e_relatorios():
 def test_sem_tabelas_usa_os_ativos_do_calculo():
     wb = abrir(gerar_relatorio_xlsx(ODI, [], None, CALC))
     r = wb["Relatório ODI"]
-    assert (r["A2"].value, r["A3"].value, r["B3"].value, r["C3"].value) == ("DEMAIS ATIVOS", "12600D", 1, "LM")
+    assert (r["A2"].value, r["A3"].value, r["B3"].value, r["C3"].value, r["D3"].value) == ("DEMAIS ATIVOS", "12600D", 1, "UN", "LM")
     wb = abrir(gerar_relatorio_xlsx(ODI, [], None, None))
     assert wb["Relatório ODD"].max_row == 1
 

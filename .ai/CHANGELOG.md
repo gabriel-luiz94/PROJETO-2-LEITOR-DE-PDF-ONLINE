@@ -12,7 +12,7 @@
 
 O detalhado ficou mais enxuto:
 - **Título:** só o cabeçalho.
-- **Relatório ODI:** total das tabelas Cabos e Demais Ativos como digitadas (ATIVO · QTD · MODO · OBSERVAÇÃO), com M/*M marcados como reaplicados e sem parâmetros nem preenchimento da ICP.
+- **Relatório ODI:** total das tabelas Cabos e Demais Ativos como digitadas (ATIVO · QTD · UN · MODO · OBSERVAÇÃO; UN = m nos cabos, UN nos demais), com M/*M marcados como reaplicados e sem parâmetros nem preenchimento da ICP. Em vermelho: ativo não encontrado na base e quantidade ≥ 100 em demais ativos.
 - **Relatório ODD:** a lista da DESAT2 sem explicações.
 
 O pedido do Montar Orçamento leva as `tabelas` (gravadas também no `.obra`). A separação das linhas é a do cálculo (`anotacao_outros.dividir_linha`). [TASK-256](tasks/TASK-256-30-11-2026.md).

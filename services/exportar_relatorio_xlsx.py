@@ -1,7 +1,7 @@
 """services/exportar_relatorio_xlsx.py — "Exportar Excel" DETALHADO do Resultado do Orçamento (TASK-256); o SIMPLES é o services/exportar_xlsx.py (só ODI e ODD).
 
 Abas: Título (o cabeçalho) · ODI e ODD (layout SAP de sempre, com as linhas da tela) · Relatório ODI (totalizador dos ativos instalando das tabelas Cabos e
-Demais Ativos, por nome e LM/LV; reaplicados marcados) · Relatório ODD (lista da DESAT2 da ICP) · Relatório unificado (formato do PDF da nota, com fórmulas que
+Demais Ativos, por nome e LM/LV, com a unidade; reaplicados marcados; em vermelho o não encontrado na base e a quantidade fora do comum) · Relatório ODD (lista da DESAT2 da ICP) · Relatório unificado (formato do PDF da nota, com fórmulas que
 leem as abas ODI e ODD).
 """
 import io
@@ -139,25 +139,46 @@ def _totalizar_entidades(entidades) -> dict:
     return {t: sorted(v.values(), key=lambda x: x["modo"] != "LM") for t, v in saida.items()}
 
 
-def _aba_rel_odi(wb, total, s):
-    """Totalizador dos ativos instalando: CABOS (m) e DEMAIS ATIVOS, cada um com ATIVO · QTD · MODO · OBSERVAÇÃO."""
+QTD_FORA_DO_COMUM = 100          # demais ativos: quantidade a partir disso numa linha é quase sempre erro de digitação (ex.: "12600 CE2" = 12600 × CE2)
+
+
+def _alertas(x, tipo, nao_encontrados) -> list:
+    """Avisos da linha do Relatório ODI: ativo que o cálculo não achou na base e quantidade fora do comum (demais ativos)."""
+    saida = []
+    if x["ativo"].strip().upper() in nao_encontrados:
+        saida.append("NÃO ENCONTRADO NA BASE")
+    if tipo == "outros" and x["qtd"] >= QTD_FORA_DO_COMUM:
+        saida.append("QUANTIDADE FORA DO COMUM")
+    return saida
+
+
+def _aba_rel_odi(wb, total, s, nao_encontrados=()):
+    """Totalizador dos ativos instalando: CABOS e DEMAIS ATIVOS, cada um com ATIVO · QTD · UN (m ou UN) · MODO · OBSERVAÇÃO.
+    Linha em vermelho: ativo não encontrado na base ou quantidade fora do comum (erro de digitação na tabela)."""
     ws = wb.create_sheet("Relatório ODI")
-    _cab(ws, 1, ["ATIVO", "QTD", "MODO", "OBSERVAÇÃO"], s)
+    _cab(ws, 1, ["ATIVO", "QTD", "UN", "MODO", "OBSERVAÇÃO"], s)
+    nao = {str(n).split(" (")[0].strip().upper() for n in nao_encontrados or ()}
+    vermelho = s["Fill"]("solid", fgColor="FFC7CE")
     l = 2
-    for tipo, titulo in (("cabos", "CABOS (m)"), ("outros", "DEMAIS ATIVOS")):
+    for tipo, titulo, un in (("cabos", "CABOS", "m"), ("outros", "DEMAIS ATIVOS", "UN")):
         linhas = (total or {}).get(tipo) or []
         if not linhas:
             continue
-        ws.merge_cells(start_row=l, start_column=1, end_row=l, end_column=4)
+        ws.merge_cells(start_row=l, start_column=1, end_row=l, end_column=5)
         c = ws.cell(l, 1, titulo)
         c.font = s["Font"](name=FONTE, bold=True)
         c.fill = s["Fill"]("solid", fgColor=CINZA_CLARO)
         l += 1
         for x in linhas:
-            _linha(ws, l, [x["ativo"], _num(x["qtd"]), x["modo"], x["obs"]], s, centro=(2, 3))
+            alertas = _alertas(x, tipo, nao)
+            obs = "; ".join([o for o in [x["obs"]] if o] + alertas)
+            _linha(ws, l, [x["ativo"], _num(x["qtd"]), un, x["modo"], obs], s, centro=(2, 3, 4), cor="9C0006" if alertas else None)
+            if alertas:
+                for j in range(1, 6):
+                    ws.cell(l, j).fill = vermelho
             l += 1
     ws.freeze_panes = "A2"
-    _larguras(ws, [30, 9, 8, 20])
+    _larguras(ws, [30, 9, 6, 8, 44])
 
 
 # ─────────────────────────── Relatório ODD ───────────────────────────
@@ -299,7 +320,7 @@ def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, ta
     refs = _aba_titulo(wb, cabecalho or {}, perfil_n, s)
     _planilha(wb.create_sheet("ODI"), odi, perfil)
     _planilha(wb.create_sheet("ODD"), odd, perfil)
-    _aba_rel_odi(wb, totalizar_tabelas(tabelas, convencao_postes) if tabelas else _totalizar_entidades(entidades), s)
+    _aba_rel_odi(wb, totalizar_tabelas(tabelas, convencao_postes) if tabelas else _totalizar_entidades(entidades), s, (calculo or {}).get("nao_encontrados") or ())
     _aba_rel_odd(wb, icp_mapa.mapear_odd(entidades) if entidades is not None else None, s)
     _aba_unificado(wb, perfil_n, refs, len(odi), len(odd), s, cabecalho or {})
     buf = io.BytesIO()
