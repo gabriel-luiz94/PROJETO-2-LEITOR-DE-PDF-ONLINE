@@ -5434,6 +5434,13 @@ document.addEventListener('DOMContentLoaded', () => {
         return payloadDaTotalizadora(tableStates.totalizadora.data);
     }
 
+    /** TASK-256: as linhas das tabelas Cabos e Demais Ativos que entram no orçamento (sem as congeladas: comentário e declaração de grupo), com o texto digitado. */
+    function tabelasDoRelatorio() {
+        const linhas = tipo => tableStates[tipo].data.filter(r => r && !congelada(r) && String(r.ativo || '').trim())
+            .map(r => ({ operacao: String(r.operacao || ''), ativo: String(r.ativo) }));
+        return { cabos: linhas('cabos'), outros: linhas('outros') };
+    }
+
     function payloadDaTotalizadora(totalizadora) {
         const payloadCabos = [];
         const payloadOutros = [];
@@ -6638,7 +6645,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     cabos: payloadCabos,
                     outros: payloadOutros,
                     projeto: projVal,
-                    obra: window.ObraParams ? ObraParams.obraDoProjeto() : {}          // TASK-165: cabeçalho + contexto da obra aberta (parâmetros OBRA.*)
+                    obra: window.ObraParams ? ObraParams.obraDoProjeto() : {},         // TASK-165: cabeçalho + contexto da obra aberta (parâmetros OBRA.*)
+                    tabelas: tabelasDoRelatorio()                                       // TASK-256: linhas de Cabos e Demais Ativos como digitadas (Relatório ODI do Excel)
                 };
                 
                 if(selectProj) {

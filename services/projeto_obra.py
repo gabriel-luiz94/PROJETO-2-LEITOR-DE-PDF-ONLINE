@@ -106,7 +106,7 @@ def _escalares(d, limite=LIMITE_TEXTO):
 
 
 def pedido_limpo(pedido):
-    """TASK-256: o pedido do Montar Orçamento que gerou o resultado ({cabos, outros, projeto, obra}), para o Excel detalhado refazer o cálculo
+    """TASK-256: o pedido do Montar Orçamento que gerou o resultado ({cabos, outros, projeto, obra, tabelas}), para o Excel detalhado refazer o cálculo
     ao abrir o `.obra` na tela do Resultado. None se não for um pedido."""
     if not isinstance(pedido, dict) or not isinstance(pedido.get("cabos", []), list) or not isinstance(pedido.get("outros", []), list):
         return None
@@ -115,6 +115,10 @@ def pedido_limpo(pedido):
         saida["projeto"] = _texto(pedido["projeto"], 64)
     if isinstance(pedido.get("obra"), dict):
         saida["obra"] = _escalares(pedido["obra"])
+    tab = pedido.get("tabelas")
+    if isinstance(tab, dict):
+        saida["tabelas"] = {k: [_escalares(x) for x in (tab.get(k) or [])[:LIMITE_LINHAS_RESULTADO] if isinstance(x, dict)]
+                            for k in ("cabos", "outros") if isinstance(tab.get(k, []), list)}
     return saida
 
 

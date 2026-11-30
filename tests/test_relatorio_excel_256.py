@@ -9,7 +9,7 @@ import database
 from middleware.auth_middleware import create_jwt_token
 from services import icp_mapa as im
 from services import orcamento_calc as calc
-from services.exportar_relatorio_xlsx import conferir, gerar_relatorio_xlsx
+from services.exportar_relatorio_xlsx import gerar_relatorio_xlsx, totalizar_tabelas
 
 
 def L(ativo, comp="", cod="", fi=1.0, mdo="MATERIAL", **k):
@@ -142,30 +142,52 @@ def abrir(b):
     return load_workbook(io.BytesIO(b))
 
 
+TABELAS = {"cabos": [{"operacao": "I", "ativo": "3xA35P(7,94)-13,8kV 50 m"}, {"operacao": "*I", "ativo": "3xA35P(7,94)-13,8kV 60 m"},
+                      {"operacao": "M", "ativo": "3xC35-13,8kV 80 m"}, {"operacao": "*M", "ativo": "3xC25-13,8kV 60 m"},
+                      {"operacao": "R", "ativo": "3xS04-13,8kV 30 m"}],
+           "outros": [{"operacao": "I", "ativo": "12600D, CE4, FLABIT"}, {"operacao": "M", "ativo": "LD"}, {"operacao": "M", "ativo": "11600D, N1"},
+                      {"operacao": "*I", "ativo": "12600D CE4, FLBIT, IT-R"}, {"operacao": "*I", "ativo": "12600 CE2, FLABIT, IT-R"},
+                      {"operacao": "R", "ativo": "12400D"}, {"operacao": "F", "ativo": "N3"}]}
+
+
+def test_relatorio_odi_totaliza_as_tabelas_como_digitadas():
+    t = totalizar_tabelas(TABELAS)
+    assert [(x["ativo"], x["qtd"], x["modo"], x["obs"]) for x in t["cabos"]] == [
+        ("3xA35P(7,94)-13,8kV", 50, "LM", ""), ("3xC35-13,8kV", 80, "LM", "CABO REAPLICADO"),
+        ("3xA35P(7,94)-13,8kV", 60, "LV", ""), ("3xC25-13,8kV", 60, "LV", "CABO REAPLICADO")]
+    outros = {(x["ativo"], x["modo"], x["obs"]): x["qtd"] for x in t["outros"]}
+    assert outros == {("12600D", "LM", ""): 1, ("CE4", "LM", ""): 1, ("FLABIT", "LM", ""): 1,
+                      ("LD", "LM", "ITEM REAPLICADO"): 1, ("N1", "LM", "ITEM REAPLICADO"): 1,          # poste em linha M não conta (como no cálculo)
+                      ("12600D CE4", "LV", ""): 1, ("FLBIT", "LV", ""): 1, ("IT-R", "LV", ""): 2,       # separados como o cálculo separa: sem vírgula é um item só
+                      ("CE2", "LV", ""): 12600, ("FLABIT", "LV", ""): 1}
+
+
 def test_abas_e_relatorios():
-    wb = abrir(gerar_relatorio_xlsx(ODI, ODD, {"titulo": "OBRA X", "bairro": "VASCO DA GAMA"}, CALC))
+    cab = {"titulo": "OBRA X", "nota": "5040035", "bairro": "VASCO DA GAMA", "area": "URBANO", "id_investimento": "INV-1"}
+    wb = abrir(gerar_relatorio_xlsx(ODI, ODD, cab, CALC, tabelas=TABELAS))
     assert wb.sheetnames == ["Título", "ODI", "ODD", "Relatório ODI", "Relatório ODD", "Relatório unificado"]
     assert [c.value for c in wb["ODI"][1]] == ["TIPO MDO", "CÓDIGO", "QUANTIDADE", "CENTRO", "DESCRIÇÃO"]       # layout SAP de sempre
-    assert [wb["Relatório ODD"].cell(2, j).value for j in range(1, 6)] == ["POSTE", "POSTE_DT", "PT_DT_9 A 14 METROS", 1, "LM"]
+    t = wb["Título"]
+    assert [t.cell(i, 1).value for i in range(1, 10)] == ["Nº da nota", "Título", "Nº SAP", "Bairro", "Município", "UTD", "UTEP", "Projetista", "Data"]
+    assert t.max_row == 9 and t["B1"].value == "5040035"                                              # só o cabeçalho, sem área/ICP/explicações
+    r = wb["Relatório ODI"]
+    assert [c.value for c in r[1]] == ["ATIVO", "QTD", "MODO", "OBSERVAÇÃO"] and r["A2"].value == "CABOS (m)"
+    assert (r["A3"].value, r["B3"].value, r["C3"].value) == ("3xA35P(7,94)-13,8kV", 50, "LM")
+    d = wb["Relatório ODD"]
+    assert [d.cell(2, j).value for j in range(1, 6)] == ["POSTE", "POSTE_DT", "PT_DT_9 A 14 METROS", 1, "LM"]
+    assert d.max_row == 2 and d.max_column == 5                                                       # sem explicações nem colunas extras
     u = wb["Relatório unificado"]
     assert u["A1"].value == "TÍTULO:" and u["B1"].value.startswith("=IF('Título'!$B$")
     assert u["B8"].value == "='ODI'!B2" and u["C10"].value == "='ODI'!C4"
-    textos = [c.value for row in wb["Título"].iter_rows() for c in row if isinstance(c.value, str)]
-    assert "Não encontrado na base: XYZ" in textos and "C4" in textos
-    rel = [c.value for row in wb["Relatório ODI"].iter_rows() for c in row]
-    assert "A32" in rel and "G36" in rel
+    assert u["F2"].value == "ID INVESTIMENTO - INV-1"                                                  # campo fora do Título: o valor do cabeçalho
 
 
-def test_conferencia_mostra_quantidade_editada():
-    odi = [dict(ODI[0], qtd=2)] + ODI[1:]
-    assert conferir(odi, ODD, CALC["entidades"]) == [{"ordem": "ODI", "codigo": "3300082", "calculado": 1.0, "exportado": 2.0}]
-    assert conferir(ODI, ODD, CALC["entidades"]) == []
-
-
-def test_sem_pedido_ainda_gera():
+def test_sem_tabelas_usa_os_ativos_do_calculo():
+    wb = abrir(gerar_relatorio_xlsx(ODI, [], None, CALC))
+    r = wb["Relatório ODI"]
+    assert (r["A2"].value, r["A3"].value, r["B3"].value, r["C3"].value) == ("DEMAIS ATIVOS", "12600D", 1, "LM")
     wb = abrir(gerar_relatorio_xlsx(ODI, [], None, None))
-    assert wb["Relatório ODD"]["A2"].value == "Sem o pedido do cálculo: refaça o Montar Orçamento."
-    assert "ODD" not in str(wb["Relatório unificado"]["F2"].value or "")
+    assert wb["Relatório ODD"].max_row == 1
 
 
 # ── rota ──
@@ -181,16 +203,13 @@ def client(tmp_path, monkeypatch):
 
 def test_rota_simples_e_detalhado(client):
     h = {"Authorization": f"Bearer {create_jwt_token('u', 'u@x.com', 'operador')}"}
-    corpo = {"odi": [{"mdo": "M", "codigo": "k1c", "desc": "x", "qtd": 2}, {"mdo": "M", "codigo": "k1d", "desc": "y", "qtd": 1}], "odd": [],
-             "cabecalho": {"titulo": "T"}, "pedido": {"cabos": [], "outros": [{"ativo": "2-N1(C)", "operacao": "I"}, {"ativo": "1-N1(D)", "operacao": "I"}], "projeto": ""}}
+    corpo = {"odi": [{"mdo": "M", "codigo": "k1c", "desc": "x", "qtd": 2}], "odd": [], "cabecalho": {"titulo": "T"},
+             "pedido": {"cabos": [], "outros": [{"ativo": "2-N1(C)", "operacao": "I"}], "projeto": "",
+                        "tabelas": {"cabos": [], "outros": [{"operacao": "I", "ativo": "2 N1(C)"}, {"operacao": "I", "ativo": "N1(D)"}]}}}
     exp = lambda **k: client.post("/api/orcamento/exportar-xlsx", json=dict(corpo, **k), headers=h)
     assert abrir(exp(formato="simples").content).sheetnames == ["ODI", "ODD"]
-    wb = abrir(exp(formato="detalhado").content)                                      # padrão do detalhado: uma linha por ativo, quantidades somadas
-    assert wb["Relatório ODI"]["C1"].value == "MODO" and (wb["Relatório ODI"]["B3"].value, wb["Relatório ODI"]["D3"].value) == ("N1", 3)
-    assert wb["Relatório ODI"]["B4"].value != "N1"
-    wb = abrir(exp(formato="detalhado", parametros=True).content)                    # com parâmetros: uma linha por combinação
-    linhas = [(r[1], r[2], r[4]) for r in wb["Relatório ODI"].iter_rows(min_row=3, max_row=4, values_only=True)]
-    assert sorted(linhas) == [("N1", "tipo=C", 2), ("N1", "tipo=D", 1)]
+    r = abrir(exp(formato="detalhado").content)["Relatório ODI"]
+    assert [(r.cell(i, 1).value, r.cell(i, 2).value) for i in (3, 4)] == [("N1(C)", 2), ("N1(D)", 1)]   # o texto das tabelas, como foi digitado
     assert exp(formato="outro").status_code == 400
     assert exp(formato="detalhado", pedido="x").status_code == 400
     assert exp(formato="detalhado", cabecalho="x").status_code == 400
@@ -209,9 +228,9 @@ def test_quantidade_pedida_e_respeitada():
 def test_obra_guarda_o_pedido_do_resultado():
     from services import projeto_obra as po
     ped = {"cabos": [{"ativo": "S04 3 120", "operacao": "*I", "qtdAtivos": 3, "lixo": {"x": 1}}], "outros": [{"ativo": "1-N1(C)", "operacao": "I"}, "x"],
-           "projeto": "229", "obra": {"municipio": "RECIFE", "x": [1]}}
+           "projeto": "229", "obra": {"municipio": "RECIFE", "x": [1]}, "tabelas": {"cabos": [{"operacao": "I", "ativo": "3xS04 10 m"}], "outros": "x"}}
     r = po.resultado_limpo({"assinatura": "a", "linhas": [], "pedido": ped})
     assert r["pedido"] == {"cabos": [{"ativo": "S04 3 120", "operacao": "*I", "qtdAtivos": 3}], "outros": [{"ativo": "1-N1(C)", "operacao": "I"}],
-                           "projeto": "229", "obra": {"municipio": "RECIFE"}}
+                           "projeto": "229", "obra": {"municipio": "RECIFE"}, "tabelas": {"cabos": [{"operacao": "I", "ativo": "3xS04 10 m"}]}}
     assert "pedido" not in po.resultado_limpo({"assinatura": "a", "linhas": []})        # .obra antigo continua valendo
     assert "pedido" not in po.resultado_limpo({"assinatura": "a", "linhas": [], "pedido": {"cabos": "x"}})
