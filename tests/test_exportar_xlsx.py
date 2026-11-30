@@ -63,7 +63,7 @@ def test_rota_devolve_xlsx(client):
     h = {"Authorization": f"Bearer {create_jwt_token('u', 'u@x.com', 'operador')}"}
     r = client.post("/api/orcamento/exportar-xlsx", json={"odi": ODI, "odd": ODD}, headers=h)
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.openxmlformats")
-    assert abrir(r.content).sheetnames == ["ODI", "ODD"]
+    assert abrir(r.content).sheetnames == ["ODI", "ODD"]                                  # TASK-256: sem `formato` = simples, como sempre
     assert client.post("/api/orcamento/exportar-xlsx", json={"odi": "x"}, headers=h).status_code == 400
     assert client.post("/api/orcamento/exportar-xlsx", content=b"nao-json", headers=h).status_code == 400
     assert client.post("/api/orcamento/exportar-xlsx", json={"odi": ODI}).status_code == 401
