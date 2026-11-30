@@ -5,6 +5,7 @@ Demais Ativos, por nome e LM/LV, com a unidade; reaplicados marcados; em vermelh
 leem as abas ODI e ODD).
 """
 import io
+import re
 
 from services import icp_mapa
 from services import perfil_exportacao as pe
@@ -86,21 +87,69 @@ def _aba_titulo(wb, cab, perfil, s):
 # ─────────────────────────── Relatório ODI ───────────────────────────
 
 OPS_ODI = {"I": ("LM", False), "*I": ("LV", False), "M": ("LM", True), "*M": ("LV", True)}
+QTD_FORA_DO_COMUM = 100          # demais ativos: quantidade a partir disso numa linha é quase sempre erro de digitação (ex.: "12600 CE2" = 12600 × CE2)
+SECOES_CABOS = ("CABOS MT", "CABOS BT", "CABOS REAPLICADOS")
+SECOES_OUTROS = ("POSTES", "ESTRUTURA MT", "ESTRUTURA BT", "EQUIPAMENTOS", "ATERRAMENTO", "PARA-RAIOS", "DEMAIS")
+SECAO_DO_FILTRO = {"1": "POSTES", "3": "ESTRUTURA MT", "4": "ESTRUTURA BT", "5": "EQUIPAMENTOS", "6": "EQUIPAMENTOS", "7": "PARA-RAIOS", "8": "ATERRAMENTO"}
+_RE_PARAMS = re.compile(r"\(([^()]*)\)")
+_RE_KV = re.compile(r"KV", re.I)
 
 
-def _itens_da_linha_outros(texto, conv_postes=None):
-    """Itens de uma linha de Demais Ativos com o nome COMO FOI DIGITADO e a quantidade, separados como o cálculo separa (services/anotacao_outros)."""
-    from services.anotacao_outros import dividir_linha
-    from services.orcamento_calc import _classico_outros
-    return dividir_linha(texto, _classico_outros, conv_postes)
+def separar_parametros(nome):
+    """"CE4(cabot=544)" → ("CE4", "cabot=544"): o que está entre parênteses na tabela Demais Ativos é parâmetro, não nome."""
+    nome = str(nome or "")
+    params = [p.strip() for p in _RE_PARAMS.findall(nome) if p.strip()]
+    return _RE_PARAMS.sub("", nome).strip(), ", ".join(params)
 
 
-def totalizar_tabelas(tabelas, conv_postes=None) -> dict:
-    """Relatório ODI a partir das tabelas Cabos e Demais Ativos: {"cabos": [...], "outros": [...]}, cada linha {ativo, qtd, modo, obs}, somando todas as
-    ocorrências do mesmo nome no mesmo modo. I/M = LM, *I/*M = LV; M/*M = reaplicado (cabo: comprimento em m; poste em linha M não conta, como no cálculo)."""
+def secoes_da_base(base, projeto="", convencao_postes=None) -> dict:
+    """{"ctx": contexto da notação (apelidos, nomes, postes), "secao": {NOME DO ATIVO: seção}} — a seção vem da FILTRO que a maioria das linhas do ativo tem."""
+    if not base:
+        return {"ctx": {"convencao_postes": convencao_postes}, "secao": {}}
+    from services.anotacao_outros import contexto_da_base
+    from services.ativo_parametros import nome_base
+    contagem = {}
+    for r in base:
+        filtro = str(r.get("filtro") or "").split(".")[0].strip()
+        for chave in {str(r.get("componente") or "").split(".")[0].strip().upper(), nome_base(str(r.get("ativo") or "").split("=")[0]).upper()}:
+            if chave and filtro:
+                c = contagem.setdefault(chave, {})
+                c[filtro] = c.get(filtro, 0) + 1
+    secao = {k: SECAO_DO_FILTRO.get(max(v, key=v.get), "DEMAIS") for k, v in contagem.items()}
+    return {"ctx": contexto_da_base(base, projeto, convencao_postes), "secao": secao}
+
+
+def _secao_outros(nome, info):
+    """Seção de um item de Demais Ativos: pelo nome oficial na base (apelido e notação compacta de poste resolvidos); poste sem cadastro = POSTES; senão DEMAIS."""
+    from services.anotacao_outros import _resolver_nome, eh_poste
+    from services.ativo_parametros import nome_base
+    ctx = info.get("ctx") or {}
+    oficial = nome_base(_resolver_nome(nome, ctx)[0]).upper()
+    for k in (nome.upper(), oficial):
+        if k in info.get("secao", {}):
+            return info["secao"][k], oficial
+    return ("POSTES" if eh_poste(nome.upper(), ctx.get("convencao_postes")) else "DEMAIS"), oficial
+
+
+def _nome_do_relatorio(nome, oficial, nomes):
+    """Tabela ATIVO → NOME do projeto (Painel Admin): troca pelo NOME quando ele existe (procura o nome digitado e o oficial da base)."""
+    for k in (nome.upper(), (oficial or "").upper()):
+        if k and nomes.get(k):
+            return nomes[k]
+    return nome
+
+
+def totalizar_tabelas(tabelas, info=None, nomes=None, com_parametros=False) -> dict:
+    """Relatório ODI pelas tabelas Cabos e Demais Ativos: {seção: [linhas]}, cada linha {ativo, params, qtd, un, modo, obs, oficial}.
+    Cabos: MT (com kV na anotação), BT e REAPLICADOS (M/*M). Demais: pela seção da base; parâmetros (entre parênteses) fora do nome — com `com_parametros`
+    eles separam as linhas e saem na coluna própria. Soma as ocorrências do mesmo nome, seção e modo; I/M = LM, *I/*M = LV; poste em linha M não conta."""
     from services.anotacao_cabos import _RE_SEPARA
-    from services.anotacao_outros import eh_poste
-    saida = {"cabos": {}, "outros": {}}
+    from services.anotacao_outros import dividir_linha, eh_poste
+    from services.orcamento_calc import _classico_outros
+    info = info or {}
+    conv = (info.get("ctx") or {}).get("convencao_postes")
+    nomes = {str(k).strip().upper(): str(v).strip() for k, v in (nomes or {}).items() if str(k).strip()}
+    saida = {}
     for tipo in ("cabos", "outros"):
         for row in (tabelas or {}).get(tipo) or []:
             if not isinstance(row, dict):
@@ -112,73 +161,89 @@ def totalizar_tabelas(tabelas, conv_postes=None) -> dict:
             modo_, reaplicado = OPS_ODI[op]
             if tipo == "cabos":
                 m = _RE_SEPARA.match(texto)
-                itens = [(m.group(1).strip(), float(m.group(2).replace(",", ".")))] if m else [(texto, 0.0)]
-                obs = "CABO REAPLICADO" if reaplicado else ""
+                nome, q = (m.group(1).strip(), float(m.group(2).replace(",", "."))) if m else (texto, 0.0)
+                secao = "CABOS REAPLICADOS" if reaplicado else ("CABOS MT" if _RE_KV.search(nome) else "CABOS BT")
+                itens = [(secao, _nome_do_relatorio(nome, "", nomes), "", q, "m", "CABO REAPLICADO" if reaplicado else "", nome.upper())]
             else:
-                itens = [(n, q) for n, q in _itens_da_linha_outros(texto, conv_postes) if not (reaplicado and eh_poste(n.upper(), conv_postes))]
-                obs = "ITEM REAPLICADO" if reaplicado else ""
-            for nome, q in itens:
-                k = (nome.upper(), modo_, obs)
-                x = saida[tipo].setdefault(k, {"ativo": nome, "qtd": 0.0, "modo": modo_, "obs": obs})
+                itens = []
+                for bruto, q in dividir_linha(texto, _classico_outros, conv):
+                    nome, params = separar_parametros(bruto)
+                    if reaplicado and eh_poste(nome.upper(), conv):
+                        continue
+                    secao, oficial = _secao_outros(nome, info)
+                    itens.append((secao, _nome_do_relatorio(nome, oficial, nomes), params if com_parametros else "", q, "UN",
+                                  "ITEM REAPLICADO" if reaplicado else "", oficial))
+            for secao, nome, params, q, un, obs, oficial in itens:
+                k = (secao, nome.upper(), params.upper(), modo_, obs)
+                x = saida.setdefault(secao, {}).setdefault(k, {"ativo": nome, "params": params, "qtd": 0.0, "un": un, "modo": modo_, "obs": obs,
+                                                                 "digitados": set()})
                 x["qtd"] += q
-    ordem = lambda x: (x["modo"] != "LM", x["obs"] != "")
-    return {t: sorted(v.values(), key=ordem) for t, v in saida.items()}
+                x["digitados"].update({nome.upper(), oficial})
+    return {sec: sorted(v.values(), key=lambda x: x["modo"] != "LM") for sec, v in saida.items()}
 
 
-def _totalizar_entidades(entidades) -> dict:
-    """Sem as tabelas (pedido de um .obra antigo): o mesmo total, pelos ativos que o cálculo leu."""
-    saida = {"cabos": {}, "outros": {}}
+def _totalizar_entidades(entidades, nomes=None) -> dict:
+    """Sem as tabelas (pedido de um .obra antigo): o mesmo total, pelos ativos que o cálculo leu (seção pela FILTRO)."""
+    nomes = {str(k).strip().upper(): str(v).strip() for k, v in (nomes or {}).items() if str(k).strip()}
+    saida = {}
     for e in entidades or []:
         if not icp_mapa.instalando(e.get("operacao")):
             continue
-        tipo = "cabos" if e.get("origem") == "CABOS" else "outros"
+        cabo = e.get("origem") == "CABOS"
+        secao = "CABOS" if cabo else SECAO_DO_FILTRO.get(str(e.get("filtro") or "").split(".")[0].strip(), "DEMAIS")
         modo_ = icp_mapa.modo(e.get("operacao"))
-        q = float(e.get("comprimento") or 0) if tipo == "cabos" and e.get("comprimento") else float(e.get("qtd") or 0)
-        x = saida[tipo].setdefault((e["ativo"], modo_), {"ativo": e["ativo"], "qtd": 0.0, "modo": modo_, "obs": ""})
+        q = float(e.get("comprimento") or 0) if cabo and e.get("comprimento") else float(e.get("qtd") or 0)
+        nome = nomes.get(e["ativo"].upper()) or e["ativo"]
+        x = saida.setdefault(secao, {}).setdefault((nome, modo_), {"ativo": nome, "params": "", "qtd": 0.0, "un": "m" if cabo else "UN", "modo": modo_,
+                                                                   "obs": "", "digitados": {e["ativo"].upper()}})
         x["qtd"] += q
-    return {t: sorted(v.values(), key=lambda x: x["modo"] != "LM") for t, v in saida.items()}
+    return {sec: sorted(v.values(), key=lambda x: x["modo"] != "LM") for sec, v in saida.items()}
 
 
-QTD_FORA_DO_COMUM = 100          # demais ativos: quantidade a partir disso numa linha é quase sempre erro de digitação (ex.: "12600 CE2" = 12600 × CE2)
-
-
-def _alertas(x, tipo, nao_encontrados) -> list:
-    """Avisos da linha do Relatório ODI: ativo que o cálculo não achou na base e quantidade fora do comum (demais ativos)."""
+def _alertas(x, nao_encontrados) -> list:
+    """Avisos da linha: ativo que o cálculo não achou na base e quantidade fora do comum (demais ativos)."""
     saida = []
-    if x["ativo"].strip().upper() in nao_encontrados:
+    if x["digitados"] & nao_encontrados:
         saida.append("NÃO ENCONTRADO NA BASE")
-    if tipo == "outros" and x["qtd"] >= QTD_FORA_DO_COMUM:
+    if x["un"] == "UN" and x["qtd"] >= QTD_FORA_DO_COMUM:
         saida.append("QUANTIDADE FORA DO COMUM")
     return saida
 
 
-def _aba_rel_odi(wb, total, s, nao_encontrados=()):
-    """Totalizador dos ativos instalando: CABOS e DEMAIS ATIVOS, cada um com ATIVO · QTD · UN (m ou UN) · MODO · OBSERVAÇÃO.
-    Linha em vermelho: ativo não encontrado na base ou quantidade fora do comum (erro de digitação na tabela)."""
+def _aba_rel_odi(wb, total, s, nao_encontrados=(), com_parametros=False):
+    """Totalizador dos ativos instalando, por seção (cabos MT/BT/reaplicados; postes, estruturas MT/BT, equipamentos, aterramento, para-raios, demais),
+    LM antes de LV: ATIVO · [PARÂMETROS] · QTD · UN · MODO · OBSERVAÇÃO. Linha em vermelho: não encontrado na base ou quantidade fora do comum."""
+    from services.ativo_parametros import nome_base
     ws = wb.create_sheet("Relatório ODI")
-    _cab(ws, 1, ["ATIVO", "QTD", "UN", "MODO", "OBSERVAÇÃO"], s)
-    nao = {str(n).split(" (")[0].strip().upper() for n in nao_encontrados or ()}
+    cols = ["ATIVO"] + (["PARÂMETROS"] if com_parametros else []) + ["QTD", "UN", "MODO", "OBSERVAÇÃO"]
+    _cab(ws, 1, cols, s)
+    nao = set()
+    for n in nao_encontrados or ():
+        t = str(n).split(" (")[0].strip().upper()
+        nao.update({t, nome_base(t).upper()})
     vermelho = s["Fill"]("solid", fgColor="FFC7CE")
+    k = 1 if com_parametros else 0
     l = 2
-    for tipo, titulo, un in (("cabos", "CABOS", "m"), ("outros", "DEMAIS ATIVOS", "UN")):
-        linhas = (total or {}).get(tipo) or []
+    for secao in SECOES_CABOS + ("CABOS",) + SECOES_OUTROS:
+        linhas = (total or {}).get(secao) or []
         if not linhas:
             continue
-        ws.merge_cells(start_row=l, start_column=1, end_row=l, end_column=5)
-        c = ws.cell(l, 1, titulo)
+        ws.merge_cells(start_row=l, start_column=1, end_row=l, end_column=len(cols))
+        c = ws.cell(l, 1, secao)
         c.font = s["Font"](name=FONTE, bold=True)
         c.fill = s["Fill"]("solid", fgColor=CINZA_CLARO)
         l += 1
         for x in linhas:
-            alertas = _alertas(x, tipo, nao)
+            alertas = _alertas(x, nao)
             obs = "; ".join([o for o in [x["obs"]] if o] + alertas)
-            _linha(ws, l, [x["ativo"], _num(x["qtd"]), un, x["modo"], obs], s, centro=(2, 3, 4), cor="9C0006" if alertas else None)
+            _linha(ws, l, [x["ativo"]] + ([x["params"]] if com_parametros else []) + [_num(x["qtd"]), x["un"], x["modo"], obs], s,
+                   centro=tuple(c + k for c in (2, 3, 4)), cor="9C0006" if alertas else None)
             if alertas:
-                for j in range(1, 6):
+                for j in range(1, len(cols) + 1):
                     ws.cell(l, j).fill = vermelho
             l += 1
     ws.freeze_panes = "A2"
-    _larguras(ws, [30, 9, 6, 8, 44])
+    _larguras(ws, [30] + ([28] if com_parametros else []) + [9, 6, 8, 44])
 
 
 # ─────────────────────────── Relatório ODD ───────────────────────────
@@ -303,10 +368,12 @@ def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s, cab=None):
     ws.oddFooter.center.text, ws.oddFooter.center.size, ws.oddFooter.center.font, ws.oddFooter.center.color = rod, 12, "Calibri", "008000"
 
 
-def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, tabelas=None, convencao_postes=None) -> bytes:
+def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, tabelas=None, convencao_postes=None, base=None, projeto="", nomes=None,
+                         com_parametros=False) -> bytes:
     """Bytes do .xlsx detalhado: Título · ODI · ODD · Relatório ODI · Relatório ODD · Relatório unificado.
     `tabelas` = linhas das tabelas Cabos e Demais Ativos ({cabos, outros}: {operacao, ativo}) para o Relatório ODI; sem elas, o total sai dos ativos do cálculo.
-    `calculo` = saída do processar_calculo(com_entidades=True) do pedido (Relatório ODD)."""
+    `base` (+ `projeto`, `convencao_postes`) = a base técnica, para a seção de cada ativo; `nomes` = {ATIVO: NOME} do projeto (Painel Admin);
+    `com_parametros` = os parâmetros saem em coluna própria. `calculo` = saída do processar_calculo(com_entidades=True) do pedido (Relatório ODD)."""
     odi, odd = _validar("ODI", odi), _validar("ODD", odd)
     if cabecalho is not None and not isinstance(cabecalho, dict):
         raise ErroExportacao("cabecalho: precisa ser um objeto.")
@@ -320,7 +387,11 @@ def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, ta
     refs = _aba_titulo(wb, cabecalho or {}, perfil_n, s)
     _planilha(wb.create_sheet("ODI"), odi, perfil)
     _planilha(wb.create_sheet("ODD"), odd, perfil)
-    _aba_rel_odi(wb, totalizar_tabelas(tabelas, convencao_postes) if tabelas else _totalizar_entidades(entidades), s, (calculo or {}).get("nao_encontrados") or ())
+    if tabelas:
+        total = totalizar_tabelas(tabelas, secoes_da_base(base, projeto, convencao_postes), nomes, com_parametros)
+    else:
+        total = _totalizar_entidades(entidades, nomes)
+    _aba_rel_odi(wb, total, s, (calculo or {}).get("nao_encontrados") or (), com_parametros and bool(tabelas))
     _aba_rel_odd(wb, icp_mapa.mapear_odd(entidades) if entidades is not None else None, s)
     _aba_unificado(wb, perfil_n, refs, len(odi), len(odd), s, cabecalho or {})
     buf = io.BytesIO()

@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-11-30 — Relatório ODI por seções, parâmetros opcionais e tabela de nomes
+
+O Relatório ODI do Excel detalhado sai em seções:
+- **cabos:** MT (com kV), BT e reaplicados;
+- **demais ativos:** POSTES, ESTRUTURA MT, ESTRUTURA BT, EQUIPAMENTOS, ATERRAMENTO, PARA-RAIOS e DEMAIS, pela FILTRO da base.
+
+Dentro de cada seção, LM vem antes de LV. Os parênteses de Demais Ativos são parâmetros e saem do nome; a opção na janela de exportação os mostra numa coluna PARÂMETROS. A tabela ATIVO → NOME por projeto fica no Painel Admin (`/api/vinculacao-config/nomes-relatorio`, chave `nomes_relatorio` da configuração do projeto). [TASK-257](tasks/TASK-257-30-11-2026.md).
+
 ## 2026-11-30 — Exportar Excel detalhado simplificado
 
 O detalhado ficou mais enxuto:

@@ -319,7 +319,7 @@ def _perfil_do_corpo(corpo):
 @router.post("/exportar-xlsx")
 async def exportar_xlsx(request: Request):
     """TASK-070/256: Excel do Resultado do Orçamento. Corpo: {odi: [...], odd: [...], projeto, formato?: "simples"|"detalhado", cabecalho?: {...},
-    pedido?: {cabos, outros, projeto, obra, tabelas}}; cada linha {mdo, codigo, desc, qtd}.
+    parametros?: bool, pedido?: {cabos, outros, projeto, obra, tabelas}}; cada linha {mdo, codigo, desc, qtd}.
     simples (padrão): só as abas ODI e ODD no layout SAP. detalhado: + Título, Relatório ODI (total das tabelas Cabos e Demais Ativos), Relatório ODD
     (DESAT2, refazendo o cálculo do `pedido`) e Relatório unificado."""
     try:
@@ -338,7 +338,7 @@ async def exportar_xlsx(request: Request):
             raise HTTPException(status_code=400, detail=str(e))
         return Response(content=conteudo, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": 'attachment; filename="SAP.xlsx"'})
-    calculo = None
+    calculo, base_usuario = None, None
     pedido = corpo.get("pedido")
     if pedido is not None:
         if not isinstance(pedido, dict) or not isinstance(pedido.get("cabos", []), list) or not isinstance(pedido.get("outros", []), list):
@@ -347,14 +347,16 @@ async def exportar_xlsx(request: Request):
         from routers.vinculacao_config import perfil_do_projeto, postes_do_projeto
         proj = pedido.get("projeto") or corpo.get("projeto")
         obra = pedido.get("obra") if isinstance(pedido.get("obra"), dict) else None
-        calculo = processar_calculo(pedido.get("cabos") or [], pedido.get("outros") or [], proj, get_merged_orcamento(user["user_id"] if user else None), obra=obra,
+        base_usuario = get_merged_orcamento(user["user_id"] if user else None)
+        calculo = processar_calculo(pedido.get("cabos") or [], pedido.get("outros") or [], proj, base_usuario, obra=obra,
                                     convencao_postes=postes_do_projeto(proj), perfil_exportacao=perfil_do_projeto(proj), com_entidades=True)
     try:
         tabelas = pedido.get("tabelas") if isinstance(pedido, dict) and isinstance(pedido.get("tabelas"), dict) else None
         proj_conv = (pedido or {}).get("projeto") or corpo.get("projeto")
-        from routers.vinculacao_config import postes_do_projeto as _postes
+        from routers.vinculacao_config import nomes_relatorio_do_projeto, postes_do_projeto as _postes
         conteudo = gerar_relatorio_xlsx(corpo.get("odi", []), corpo.get("odd", []), corpo.get("cabecalho"), calculo, _perfil_do_corpo(corpo),
-                                        tabelas=tabelas, convencao_postes=_postes(proj_conv))
+                                        tabelas=tabelas, convencao_postes=_postes(proj_conv), base=base_usuario, projeto=proj_conv or "",
+                                        nomes=nomes_relatorio_do_projeto(proj_conv), com_parametros=corpo.get("parametros") is True)
     except ErroExportacao as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(content=conteudo, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
