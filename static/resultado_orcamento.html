@@ -2326,6 +2326,10 @@
             });
             atualizarContadorSap(); atualizarBlocosSap();
         }
+        /** TASK-256: TODAS as linhas da tabela ODI/ODD (o resultado do ORÇACORE, com as edições), sem os filtros nem as ocultas da comparação — o Excel não pode perder itens. */
+        function linhasTodasSap(tipo) {
+            return Array.from(sapBody(tipo).querySelectorAll('tr[data-uid]')).map(linhaSapDoDom);
+        }
         function linhasVisiveisSap(tipo) {
             return Array.from(sapBody(tipo).querySelectorAll('tr[data-uid]')).filter(tr => tr.style.display !== 'none' && !tr.classList.contains('cmp-oculta')).map(linhaSapDoDom);
         }
@@ -2699,7 +2703,7 @@
         }
         function opcoesExcelLidas() { try { return JSON.parse(localStorage.getItem('exportar_excel_opcoes') || '{}') || {}; } catch (e) { return {}; } }
         function exportarExcelSap() {
-            if (!linhasVisiveisSap('odi').length && !linhasVisiveisSap('odd').length) return alert('Não há dados para exportar.');
+            if (!linhasTodasSap('odi').length && !linhasTodasSap('odd').length) return alert('Não há dados para exportar.');
             const op = opcoesExcelLidas();
             document.querySelectorAll('input[name="xl-formato"]').forEach(r => { r.checked = r.value === (op.formato === 'detalhado' ? 'detalhado' : 'simples'); });
             document.getElementById('xl-parametros').checked = !!op.parametros;
@@ -2720,7 +2724,7 @@
             await exportarExcel(formato, parametros);
         }
         async function exportarExcel(formato, parametros) {
-            const odi = linhasVisiveisSap('odi'), odd = linhasVisiveisSap('odd');
+            const odi = linhasTodasSap('odi'), odd = linhasTodasSap('odd');
             if (!odi.length && !odd.length) return alert('Não há dados para exportar.');
             const numObra = document.getElementById('obra-numero').value.trim() || 'EXPORT';
             const selectUf = document.getElementById('obra-uf');

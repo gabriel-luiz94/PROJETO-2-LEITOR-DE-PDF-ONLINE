@@ -194,7 +194,9 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
                 continue
             if tipo_da_entidade(e) not in ("POSTE", "CONDUTOR") and not any(_nome(bloco["aba"]).startswith(n) for n in nomes):
                 g["obs"].add("bloco escolhido pelos códigos (a ICP não tem aba com o nome do ativo): confira")
-            m = {"bloco": bloco, "linha": bloco["l"], "valor": _qtd_do_bloco(bloco, tot, float(e.get("qtd") or 0)), "unidade": "", "obs": "", "cabo": False}
+            pedida = float(e.get("qtd") or 0)                              # a quantidade do pedido (tabelas de Cabos e Demais Ativos) vai na célula A;
+            m = {"bloco": bloco, "linha": bloco["l"], "valor": pedida or _qtd_do_bloco(bloco, tot, 0.0),   # os fatores G acertam o resto
+                 "unidade": "", "obs": "", "cabo": False}
         b = m["bloco"]
         ref = (b["aba"], b["l"])
         acc = blocos.setdefault(ref, {"aba": b["aba"], "titulo": b["titulo"], "bloco": b, "celulas": {}, "totais": {}, "ativos": set(), "cabo": m["cabo"]})
@@ -329,6 +331,12 @@ def _diferencas(x, tot, modo_):
     return "; ".join(obs)
 
 
+def _razao(x, tot):
+    """Quantidade do item da DESAT que reproduz os totais orçados (mediana de total ÷ fator)."""
+    r = [tot[c][1] / i["f"] for i in x["itens"] for c in tot if c.upper() == i["cod"].upper() and i["f"]]
+    return median(r) if r else None
+
+
 def mapear_odd(entidades) -> dict:
     """Linhas da DESAT2 (tipo, categoria, item, qtd, LM/LV) somadas por item e modo, e os ativos removidos sem item na lista da ICP."""
     dados = carregar()
@@ -348,8 +356,12 @@ def mapear_odd(entidades) -> dict:
                 sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"]),
                                  "qtd": float(e.get("qtd") or 0), "itens": tot})
                 continue
-            razoes = [tot[c][1] / i["f"] for i in x["itens"] for c in tot if c.upper() == i["cod"].upper() and i["f"]]
-            achado = (x, round(median(razoes), 4) if razoes else float(e.get("qtd") or 0))
+            pedida = float(e.get("qtd") or 0)
+            gemeos = [y for y in candidatos if y["categoria"] == x["categoria"] and set(y["_cods"]) == set(x["_cods"])]
+            if pedida and len(gemeos) > 1:                                 # mesmos códigos (CHAVE FUSIVEL 1F × 3F): fica o que, com a quantidade pedida, dá o total orçado
+                x = min(gemeos, key=lambda y: abs((_razao(y, tot) or pedida) - pedida))
+            razao = _razao(x, tot)
+            achado = (x, pedida or (round(razao, 4) if razao else 0.0))    # a quantidade pedida na tabela
         x, qtd = achado
         chave = (x["item"], modo(e["operacao"]))
         l = linhas.setdefault(chave, {"tipo": x["tipo"], "categoria": x["categoria"], "item": x["item"], "qtd": 0.0, "modo": chave[1], "ativos": [], "totais": {}})

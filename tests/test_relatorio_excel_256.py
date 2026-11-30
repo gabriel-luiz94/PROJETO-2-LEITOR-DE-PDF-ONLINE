@@ -194,3 +194,13 @@ def test_rota_simples_e_detalhado(client):
     assert exp(formato="outro").status_code == 400
     assert exp(formato="detalhado", pedido="x").status_code == 400
     assert exp(formato="detalhado", cabecalho="x").status_code == 400
+
+
+def test_quantidade_pedida_e_respeitada():
+    # o valor na ICP é a quantidade da tabela (2 postes), não um número deduzido dos códigos
+    dois = ent("12600D", "I", {"3300082": 2, "SDEMU1004II": 2}, {"FASES": "TRI"}, qtd=2.0, filtro="1.POSTE")
+    assert bloco(im.mapear_odi([dois]), "PT DT")["celulas"] == [{"celula": "A32", "valor": 2.0}]
+    # 1 CFU pedida (3 chaves): na DESAT2 "1F" e "3F" têm os mesmos códigos; com a quantidade pedida (1) o total só fecha no 3F
+    cfu = ent("CFU", "R", {"7942038": 3, "SDEMU3601RD": 3}, {"CABO": "S04"}, filtro="6.CHAVE")
+    linha = im.mapear_odd([cfu])["linhas"][0]
+    assert (linha["item"], linha["qtd"]) == ("CHAVE FUSIVEL 3F", 1.0)
