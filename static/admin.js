@@ -215,9 +215,15 @@ async function iniciarNomesRelatorio() {
             let ref = tr;
             pares.slice(1).forEach(p => { const novo = linha(p[0].trim(), (p[1] || '').trim()); ref.after(novo); ref = novo; });
         });
-        const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Remover'; x.className = 'text-[#8b949e] hover:text-red-400';
+        const x = document.createElement('button');
+        x.type = 'button'; x.textContent = '✕'; x.title = 'Remover';
+        x.className = 'text-[#8b949e] hover:text-red-400';
         x.onclick = () => tr.remove();
-        [a, n, x].forEach(el => { const td = document.createElement('td'); td.className = 'px-3 py-1'; td.appendChild(el); tr.appendChild(td); });
+        [a, n, x].forEach(el => {
+            const td = document.createElement('td');
+            td.className = 'px-3 py-1';
+            td.appendChild(el); tr.appendChild(td);
+        });
         return tr;
     }
     async function carregar() {
