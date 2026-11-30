@@ -318,10 +318,10 @@ def _perfil_do_corpo(corpo):
 
 @router.post("/exportar-xlsx")
 async def exportar_xlsx(request: Request):
-    """TASK-070/256: Excel do Resultado do Orçamento. Corpo: {odi: [...], odd: [...], projeto, formato?: "simples"|"detalhado", parametros?: bool,
-    cabecalho?: {...}, pedido?: {cabos, outros, projeto, obra}}; cada linha {mdo, codigo, desc, qtd}.
-    simples (padrão): só as abas ODI e ODD no layout SAP. detalhado: + Título, Relatório ODI/ODD com o preenchimento da ICP e Relatório unificado;
-    com o `pedido` (o mesmo do Montar Orçamento) o servidor refaz o cálculo para saber de que ativo veio cada código. `parametros`: o Relatório ODI separa por parâmetros."""
+    """TASK-070/256: Excel do Resultado do Orçamento. Corpo: {odi: [...], odd: [...], projeto, formato?: "simples"|"detalhado", cabecalho?: {...},
+    pedido?: {cabos, outros, projeto, obra, tabelas}}; cada linha {mdo, codigo, desc, qtd}.
+    simples (padrão): só as abas ODI e ODD no layout SAP. detalhado: + Título, Relatório ODI (total das tabelas Cabos e Demais Ativos), Relatório ODD
+    (DESAT2, refazendo o cálculo do `pedido`) e Relatório unificado."""
     try:
         corpo = await request.json()
     except Exception:
@@ -350,8 +350,11 @@ async def exportar_xlsx(request: Request):
         calculo = processar_calculo(pedido.get("cabos") or [], pedido.get("outros") or [], proj, get_merged_orcamento(user["user_id"] if user else None), obra=obra,
                                     convencao_postes=postes_do_projeto(proj), perfil_exportacao=perfil_do_projeto(proj), com_entidades=True)
     try:
+        tabelas = pedido.get("tabelas") if isinstance(pedido, dict) and isinstance(pedido.get("tabelas"), dict) else None
+        proj_conv = (pedido or {}).get("projeto") or corpo.get("projeto")
+        from routers.vinculacao_config import postes_do_projeto as _postes
         conteudo = gerar_relatorio_xlsx(corpo.get("odi", []), corpo.get("odd", []), corpo.get("cabecalho"), calculo, _perfil_do_corpo(corpo),
-                                        com_parametros=corpo.get("parametros") is True)
+                                        tabelas=tabelas, convencao_postes=_postes(proj_conv))
     except ErroExportacao as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(content=conteudo, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

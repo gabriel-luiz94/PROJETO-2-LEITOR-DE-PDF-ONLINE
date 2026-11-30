@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-11-30 — Exportar Excel detalhado simplificado
+
+O detalhado ficou mais enxuto:
+- **Título:** só o cabeçalho.
+- **Relatório ODI:** total das tabelas Cabos e Demais Ativos como digitadas (ATIVO · QTD · UN · MODO · OBSERVAÇÃO; UN = m nos cabos, UN nos demais), com M/*M marcados como reaplicados e sem parâmetros nem preenchimento da ICP. Em vermelho: ativo não encontrado na base e quantidade ≥ 100 em demais ativos.
+- **Relatório ODD:** a lista da DESAT2 sem explicações.
+
+O pedido do Montar Orçamento leva as `tabelas` (gravadas também no `.obra`). A separação das linhas é a do cálculo (`anotacao_outros.dividir_linha`). [TASK-256](tasks/TASK-256-30-11-2026.md).
+
 ## 2026-11-30 — Exportar Excel: relatório completo e preenchimento da ICP
 
 O botão Exportar Excel pergunta o formato: **Simples** (só ODI e ODD, como antes; é o padrão da rota sem `formato`) ou **Detalhado**, com a opção de separar o Relatório ODI por parâmetros (por padrão, uma linha por ativo com a quantidade somada). ODI e ODD saem com todas as linhas da tela de resultados (o filtro da tela não tira mais itens do Excel). Os relatórios usam a quantidade pedida nas tabelas de Cabos e Demais Ativos. O `.obra` passa a gravar, junto com o resultado, o pedido que o gerou (`resultado.pedido`), e assim o Excel detalhado sai completo ao reabrir o arquivo na tela do Resultado; um `.obra` antigo precisa de um Montar Orçamento. No detalhado, `POST /api/orcamento/exportar-xlsx` recebe o `pedido` do Montar Orçamento e o `cabecalho`. O servidor refaz o cálculo com `processar_calculo(com_entidades=True)` (nova saída `entidades`: cada ativo do pedido com os parâmetros resolvidos e os códigos que gerou; sem a opção nada muda). O Excel ganha as abas Título, Relatório ODI (onde cada ativo entra na ICP: aba, bloco, célula A, fatores G, avisos e itens à parte), Relatório ODD (layout da DESAT2) e Relatório unificado (formato do PDF da nota, com fórmulas que leem ODI/ODD). O mapeamento fica em `services/icp_mapa.py`, sobre `data/icp/icp_v162.json` (extraído da ICP por `scripts/extrair_icp.py`) e `data/icp/icp_cabos.json`. [TASK-256](tasks/TASK-256-30-11-2026.md).

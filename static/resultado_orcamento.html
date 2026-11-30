@@ -1115,10 +1115,8 @@
                 <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="simples" onchange="atualizarExportarExcel()">
                     <span><b>Simples</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Só as abas ODI e ODD, no layout do SAP.</span></span></label>
                 <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="detalhado" onchange="atualizarExportarExcel()">
-                    <span><b>Detalhado</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">ODI e ODD + Título, Relatório ODI (quantidade de cada ativo e onde entra na ICP), Relatório ODD (lista da DESAT2) e Relatório unificado.</span></span></label>
-                <p id="xl-sem-pedido" style="display:none; margin:0 0 0 26px; font-size:0.78rem; color:#d29922;">Este resultado foi aberto sem o pedido do cálculo (arquivo .obra gravado antes desta versão): os Relatórios ODI/ODD só saem depois de um <b>Montar Orçamento</b> no Resumo.</p>
-                <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
-                    Separar os ativos por parâmetros no Relatório ODI</label>
+                    <span><b>Detalhado</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">ODI e ODD + Título, Relatório ODI (total dos ativos instalando, LM e LV), Relatório ODD (lista da DESAT2) e Relatório unificado.</span></span></label>
+                <p id="xl-sem-pedido" style="display:none; margin:0 0 0 26px; font-size:0.78rem; color:#d29922;">Este resultado foi aberto sem o pedido do cálculo (arquivo .obra gravado antes desta versão): os Relatórios ODI e ODD só saem completos depois de um <b>Montar Orçamento</b> no Resumo.</p>
             </div>
             <div class="modal-footer">
                 <button onclick="fecharExportarExcel()" class="btn-action">Cancelar</button>
@@ -2707,25 +2705,22 @@
             if (!linhasTodasSap('odi').length && !linhasTodasSap('odd').length) return alert('Não há dados para exportar.');
             const op = opcoesExcelLidas();
             document.querySelectorAll('input[name="xl-formato"]').forEach(r => { r.checked = r.value === (op.formato === 'detalhado' ? 'detalhado' : 'simples'); });
-            document.getElementById('xl-parametros').checked = !!op.parametros;
             atualizarExportarExcel();
             document.getElementById('modal-exportar-excel').style.display = 'flex';
         }
         function formatoExcel() { const r = document.querySelector('input[name="xl-formato"]:checked'); return r ? r.value : 'simples'; }
         function atualizarExportarExcel() {
             const det = formatoExcel() === 'detalhado';
-            document.getElementById('xl-parametros').disabled = !det;
-            document.getElementById('xl-parametros-rotulo').style.opacity = det ? '1' : '0.45';
             document.getElementById('xl-sem-pedido').style.display = det && !pedidoDoResultado ? 'block' : 'none';
         }
         function fecharExportarExcel() { document.getElementById('modal-exportar-excel').style.display = 'none'; }
         async function confirmarExportarExcel() {
-            const formato = formatoExcel(), parametros = document.getElementById('xl-parametros').checked;
-            try { localStorage.setItem('exportar_excel_opcoes', JSON.stringify({ formato, parametros })); } catch (e) { /* sem localStorage: não lembra */ }
+            const formato = formatoExcel();
+            try { localStorage.setItem('exportar_excel_opcoes', JSON.stringify({ formato })); } catch (e) { /* sem localStorage: não lembra */ }
             fecharExportarExcel();
-            await exportarExcel(formato, parametros);
+            await exportarExcel(formato);
         }
-        async function exportarExcel(formato, parametros) {
+        async function exportarExcel(formato) {
             const odi = linhasTodasSap('odi'), odd = linhasTodasSap('odd');
             if (!odi.length && !odd.length) return alert('Não há dados para exportar.');
             const numObra = document.getElementById('obra-numero').value.trim() || 'EXPORT';
@@ -2737,7 +2732,7 @@
                 log('Gerando o Excel...', true);
                 // TASK-256: no detalhado o servidor refaz o cálculo do pedido desta tela para ligar cada código ao ativo (Relatório ODI/ODD e preenchimento da ICP)
                 const corpo = { odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '', formato };
-                if (detalhado) Object.assign(corpo, { parametros: !!parametros, cabecalho: cabecalhoDoExcel(), pedido: pedidoDoResultado || null });
+                if (detalhado) Object.assign(corpo, { cabecalho: cabecalhoDoExcel(), pedido: pedidoDoResultado || null });
                 const res = await fetch('/api/orcamento/exportar-xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
                 if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || ('HTTP ' + res.status)); }
                 const blob = await res.blob();

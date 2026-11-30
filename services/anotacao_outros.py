@@ -139,24 +139,16 @@ def _resolve_para_poste(token, ctx) -> bool:
     return erro is None and eh_poste(nome, (ctx or {}).get("convencao_postes")) and not re.match(r"^\*?\d+(?:[.,]\d+)?[-xX]", token)
 
 
-def interpretar_linha(texto, operacao, classico, ctx=None) -> dict:
-    """Traduz uma linha de Outros. Retorna {"formato": "compacto"|"antigo", "itens": [{"ativo","qtd","operacao"}], "erros": [{"cod","msg"}]}.
-
-    ``classico(texto)`` interpreta o formato ANTIGO como o chamador já fazia (lista de {"ativo","qtd"}); ``ctx`` (opcional) =
-    {"apelidos": {...}, "nomes": set, "postes": set, "assinaturas": {...}} vindo da base do projeto (contexto_da_base); opcional
-    "parametros_linha": {"CABO": "C"} = parâmetros que o vínculo cabo<->estrutura entrega a ESTA linha (TASK-084)."""
-    txt = str(texto if texto is not None else "").strip()
-    op = str(operacao if operacao is not None else "").strip().upper()
-    r = {"formato": "antigo", "itens": [], "erros": []}
-    if not txt:
-        return r
+def _separar(txt, classico, ctx=None):
+    """Divide a linha em itens SEM resolver nomes: (formato, [{"ativo" como digitado, "qtd"}], erros). É a primeira metade do interpretar_linha."""
+    r = {"formato": "antigo", "erros": []}
+    brutos = []
     virgulas = _virgulas(txt)
     ruins = [i for i, t in virgulas if t == "invalida"]
     if ruins:
         r["erros"].append({"cod": "VIRGULA", "msg": f"vírgula sem espaço em '{txt}': use vírgula + espaço para separar itens (decimal só entre dígitos, ex.: 0,5)"})
         r["formato"] = "compacto" if any(t == "separador" for _, t in virgulas) else "antigo"
-        return r
-    brutos = []
+        return r["formato"], [], r["erros"]
     if not virgulas and len(dividir_tokens(txt)) == 1 and _resolve_para_poste(txt, ctx):
         # TASK-082: poste sozinho na linha ("11300D", como o Leitor de Pernambuco entrega) = 1 poste, sem quantidade
         r["formato"] = "compacto"
@@ -185,6 +177,30 @@ def interpretar_linha(texto, operacao, classico, ctx=None) -> dict:
             brutos.append({"ativo": nome, "qtd": qtd})
     else:
         brutos = [{"ativo": i["ativo"], "qtd": i["qtd"]} for i in classico(txt)]
+    return r["formato"], brutos, r["erros"]
+
+
+def dividir_linha(texto, classico, convencao_postes=None) -> list:
+    """TASK-256: [(nome como foi digitado, quantidade)] de uma linha de Demais Ativos, separada como o cálculo separa (relatório do Excel). Erro de formato: []."""
+    txt = str(texto if texto is not None else "").strip()
+    if not txt:
+        return []
+    _formato, brutos, erros = _separar(txt, classico, {"convencao_postes": convencao_postes})
+    return [] if erros else [(b["ativo"], b["qtd"]) for b in brutos]
+
+
+def interpretar_linha(texto, operacao, classico, ctx=None) -> dict:
+    """Traduz uma linha de Outros. Retorna {"formato": "compacto"|"antigo", "itens": [{"ativo","qtd","operacao"}], "erros": [{"cod","msg"}]}.
+
+    ``classico(texto)`` interpreta o formato ANTIGO como o chamador já fazia (lista de {"ativo","qtd"}); ``ctx`` (opcional) =
+    {"apelidos": {...}, "nomes": set, "postes": set, "assinaturas": {...}} vindo da base do projeto (contexto_da_base); opcional
+    "parametros_linha": {"CABO": "C"} = parâmetros que o vínculo cabo<->estrutura entrega a ESTA linha (TASK-084)."""
+    txt = str(texto if texto is not None else "").strip()
+    op = str(operacao if operacao is not None else "").strip().upper()
+    r = {"formato": "antigo", "itens": [], "erros": []}
+    if not txt:
+        return r
+    r["formato"], brutos, r["erros"] = _separar(txt, classico, ctx)
     if r["erros"]:
         return r
     # nomes: apelido / notação compacta → nome oficial

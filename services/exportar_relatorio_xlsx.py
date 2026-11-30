@@ -1,9 +1,8 @@
 """services/exportar_relatorio_xlsx.py — "Exportar Excel" DETALHADO do Resultado do Orçamento (TASK-256); o SIMPLES é o services/exportar_xlsx.py (só ODI e ODD).
 
-Abas: Título (cabeçalho, onde vai cada campo no DASHBORD da ICP, conferência e avisos) · ODI e ODD (layout SAP de sempre, services/exportar_xlsx.py) ·
-Relatório ODI (ativos instalados e onde entram na ICP: bloco, célula, valor e ajustes) · Relatório ODD (lista da DESAT2 da ICP, pronta para colar) ·
-Relatório unificado (mesmo formato do PDF da nota do SAP, com fórmulas que leem as abas ODI e ODD).
-O ODI/ODD vêm da tela (o que o usuário vê, com as edições); os relatórios vêm do cálculo (`entidades` do processar_calculo).
+Abas: Título (o cabeçalho) · ODI e ODD (layout SAP de sempre, com as linhas da tela) · Relatório ODI (totalizador dos ativos instalando das tabelas Cabos e
+Demais Ativos, por nome e LM/LV, com a unidade; reaplicados marcados; em vermelho o não encontrado na base e a quantidade fora do comum) · Relatório ODD (lista da DESAT2 da ICP) · Relatório unificado (formato do PDF da nota, com fórmulas que
+leem as abas ODI e ODD).
 """
 import io
 
@@ -12,10 +11,7 @@ from services import perfil_exportacao as pe
 from services.exportar_xlsx import ErroExportacao, _planilha, _validar
 
 FONTE = "Arial"
-AZUL, AMARELO, CINZA_CLARO, CINZA_TXT = "305496", "FFF2CC", "D9E1F2", "7F7F7F"
-DASHBORD = [("bairro", "Local (bairro)", "C4"), ("area", "Área", "H13"), ("tipo_nota", "Tipo da nota", "H14"), ("municipio", "Município", "H15"), ("plano", "Plano", "H17")]
-EXTRAS = [("area", "Área (URBANO/RURAL)"), ("tipo_nota", "Tipo da nota"), ("plano", "Plano"), ("barramento", "Barramento")]
-ORDEM_TIPO = ("POSTE", "ESTRUTURA", "EQUIPAMENTO", "CONDUTOR", "DIVERSOS")
+AZUL, CINZA_CLARO, CINZA_TXT = "305496", "D9E1F2", "7F7F7F"
 
 
 def _estilos():
@@ -43,11 +39,6 @@ def _linha(ws, linha, valores, s, centro=(), negrito=False, cor=None):
         c.alignment = s["Al"](horizontal="center" if j in centro else "left", vertical="top", wrap_text=True)
 
 
-def _titulo(ws, linha, texto, s, tam=12):
-    c = ws.cell(linha, 1, texto)
-    c.font = s["Font"](name=FONTE, bold=True, size=tam)
-
-
 def _nota(ws, linha, texto, col=1):
     from openpyxl.styles import Font
     c = ws.cell(linha, col, texto)
@@ -70,132 +61,130 @@ def _num(v):
 
 # ─────────────────────────── Título ───────────────────────────
 
-def _aba_titulo(wb, cab, perfil, conferencia, avisos, s):
+CAMPOS_TITULO = ("nota", "titulo", "sap", "bairro", "municipio", "utd", "utep", "projetista", "data")
+
+
+def _aba_titulo(wb, cab, perfil, s):
+    """Só o cabeçalho do relatório: nº da nota, título, nº SAP, bairro, município, UTD, UTEP, projetista e data (rótulos do perfil)."""
     ws = wb.active
     ws.title = "Título"
-    _titulo(ws, 1, "ORÇAMENTO – CONFERÊNCIA", s, 14)
-    _nota(ws, 2, "Células amarelas: preencha se o projeto não trouxe o valor. A coluna C diz onde o campo vai no DASHBORD da ICP.")
-    _cab(ws, 4, ["CAMPO", "VALOR", "NA ICP (DASHBORD)"], s)
-    refs, l = {}, 5
-    na_icp = {k: c for k, _r, c in DASHBORD}
-    campos = [(x["chave"], x["tela"]) for x in perfil["cabecalho"]] + [(k, r) for k, r in EXTRAS if k not in {x["chave"] for x in perfil["cabecalho"]}]
-    for chave, rotulo in campos:
-        valor = str(cab.get(chave) or "").strip()
-        _linha(ws, l, [rotulo, valor, na_icp.get(chave, "")], s, centro=(3,))
-        if not valor:
-            ws.cell(l, 2).fill = s["Fill"]("solid", fgColor=AMARELO)
-            ws.cell(l, 2).font = s["Font"](name=FONTE, color="0000FF")
+    rotulos = {x["chave"]: x["tela"] for x in perfil["cabecalho"]}
+    refs = {}
+    for l, chave in enumerate([c for c in CAMPOS_TITULO if c in rotulos], 1):
+        a = ws.cell(l, 1, rotulos[chave])
+        a.font = s["Font"](name=FONTE, bold=True)
+        a.fill = s["Fill"]("solid", fgColor=CINZA_CLARO)
+        a.border = s["borda"]
+        b = ws.cell(l, 2, str(cab.get(chave) or "").strip())
+        b.font = s["Font"](name=FONTE)
+        b.border = s["borda"]
         refs[chave] = f"'Título'!$B${l}"
-        l += 1
-    l += 1
-    _titulo(ws, l, "Conferência: o que foi exportado × o que o cálculo deu", s)
-    l += 1
-    if conferencia is None:
-        _nota(ws, l, "Sem o pedido do cálculo: refaça o Montar Orçamento para conferir.")
-        l += 1
-    elif not conferencia:
-        _nota(ws, l, "ODI e ODD exportados iguais ao cálculo (nenhuma quantidade editada na tela).")
-        l += 1
-    else:
-        _cab(ws, l, ["ORDEM", "CÓDIGO", "CALCULADO", "EXPORTADO"], s)
-        l += 1
-        for x in conferencia:
-            _linha(ws, l, [x["ordem"], x["codigo"], x["calculado"], x["exportado"]], s, centro=(1, 2, 3, 4))
-            l += 1
-        _nota(ws, l, "Diferença = quantidade editada na tela depois do cálculo. Os relatórios ODI/ODD (e a ICP) seguem o cálculo.")
-        l += 1
-    if avisos:
-        l += 1
-        _titulo(ws, l, "Avisos do cálculo", s)
-        l += 1
-        for a in avisos:
-            _linha(ws, l, [a], s)
-            ws.merge_cells(start_row=l, start_column=1, end_row=l, end_column=4)
-            l += 1
-    l += 1
-    _titulo(ws, l, "Para preencher a ICP (V1.62)", s)
-    l += 1
-    for t in ("1. DASHBORD: os campos com célula na coluna C acima.",
-              "2. Relatório ODI → tabela PREENCHIMENTO DA ICP: em cada aba, digite a quantidade na célula A e os fatores da coluna G indicados; os itens em vermelho vão à parte.",
-              "3. Relatório ODD: copie A2 até a última linha da coluna E e cole em DESAT2!B2.",
-              "A ICP ainda soma sozinha alguns itens fora dos blocos (ex.: cartucho das chaves fusíveis, transporte e distribuição de postes): confira esses no ODI dela."):
-        _nota(ws, l, t)
-        l += 1
-    _larguras(ws, [26, 52, 22, 14])
+    _larguras(ws, [16, 44])
     return refs
 
 
 # ─────────────────────────── Relatório ODI ───────────────────────────
 
-def _aba_rel_odi(wb, mapa, s, com_parametros=False):
-    """Uma linha por ativo com a quantidade somada (por modo); com `com_parametros`, uma linha por combinação de parâmetros."""
+OPS_ODI = {"I": ("LM", False), "*I": ("LV", False), "M": ("LM", True), "*M": ("LV", True)}
+
+
+def _itens_da_linha_outros(texto, conv_postes=None):
+    """Itens de uma linha de Demais Ativos com o nome COMO FOI DIGITADO e a quantidade, separados como o cálculo separa (services/anotacao_outros)."""
+    from services.anotacao_outros import dividir_linha
+    from services.orcamento_calc import _classico_outros
+    return dividir_linha(texto, _classico_outros, conv_postes)
+
+
+def totalizar_tabelas(tabelas, conv_postes=None) -> dict:
+    """Relatório ODI a partir das tabelas Cabos e Demais Ativos: {"cabos": [...], "outros": [...]}, cada linha {ativo, qtd, modo, obs}, somando todas as
+    ocorrências do mesmo nome no mesmo modo. I/M = LM, *I/*M = LV; M/*M = reaplicado (cabo: comprimento em m; poste em linha M não conta, como no cálculo)."""
+    from services.anotacao_cabos import _RE_SEPARA
+    from services.anotacao_outros import eh_poste
+    saida = {"cabos": {}, "outros": {}}
+    for tipo in ("cabos", "outros"):
+        for row in (tabelas or {}).get(tipo) or []:
+            if not isinstance(row, dict):
+                continue
+            op = str(row.get("operacao") or "").strip().upper()
+            texto = str(row.get("ativo") or "").strip()
+            if op not in OPS_ODI or not texto:
+                continue
+            modo_, reaplicado = OPS_ODI[op]
+            if tipo == "cabos":
+                m = _RE_SEPARA.match(texto)
+                itens = [(m.group(1).strip(), float(m.group(2).replace(",", ".")))] if m else [(texto, 0.0)]
+                obs = "CABO REAPLICADO" if reaplicado else ""
+            else:
+                itens = [(n, q) for n, q in _itens_da_linha_outros(texto, conv_postes) if not (reaplicado and eh_poste(n.upper(), conv_postes))]
+                obs = "ITEM REAPLICADO" if reaplicado else ""
+            for nome, q in itens:
+                k = (nome.upper(), modo_, obs)
+                x = saida[tipo].setdefault(k, {"ativo": nome, "qtd": 0.0, "modo": modo_, "obs": obs})
+                x["qtd"] += q
+    ordem = lambda x: (x["modo"] != "LM", x["obs"] != "")
+    return {t: sorted(v.values(), key=ordem) for t, v in saida.items()}
+
+
+def _totalizar_entidades(entidades) -> dict:
+    """Sem as tabelas (pedido de um .obra antigo): o mesmo total, pelos ativos que o cálculo leu."""
+    saida = {"cabos": {}, "outros": {}}
+    for e in entidades or []:
+        if not icp_mapa.instalando(e.get("operacao")):
+            continue
+        tipo = "cabos" if e.get("origem") == "CABOS" else "outros"
+        modo_ = icp_mapa.modo(e.get("operacao"))
+        q = float(e.get("comprimento") or 0) if tipo == "cabos" and e.get("comprimento") else float(e.get("qtd") or 0)
+        x = saida[tipo].setdefault((e["ativo"], modo_), {"ativo": e["ativo"], "qtd": 0.0, "modo": modo_, "obs": ""})
+        x["qtd"] += q
+    return {t: sorted(v.values(), key=lambda x: x["modo"] != "LM") for t, v in saida.items()}
+
+
+QTD_FORA_DO_COMUM = 100          # demais ativos: quantidade a partir disso numa linha é quase sempre erro de digitação (ex.: "12600 CE2" = 12600 × CE2)
+
+
+def _alertas(x, tipo, nao_encontrados) -> list:
+    """Avisos da linha do Relatório ODI: ativo que o cálculo não achou na base e quantidade fora do comum (demais ativos)."""
+    saida = []
+    if x["ativo"].strip().upper() in nao_encontrados:
+        saida.append("NÃO ENCONTRADO NA BASE")
+    if tipo == "outros" and x["qtd"] >= QTD_FORA_DO_COMUM:
+        saida.append("QUANTIDADE FORA DO COMUM")
+    return saida
+
+
+def _aba_rel_odi(wb, total, s, nao_encontrados=()):
+    """Totalizador dos ativos instalando: CABOS e DEMAIS ATIVOS, cada um com ATIVO · QTD · UN (m ou UN) · MODO · OBSERVAÇÃO.
+    Linha em vermelho: ativo não encontrado na base ou quantidade fora do comum (erro de digitação na tabela)."""
     ws = wb.create_sheet("Relatório ODI")
-    cols = ["TIPO", "ATIVO"] + (["PARÂMETROS"] if com_parametros else []) + ["MODO", "QTD", "UNID", "ABA NA ICP", "BLOCO NA ICP", "CÉLULA", "VALOR NA ICP", "OBSERVAÇÃO"]
-    _cab(ws, 1, cols, s)
+    _cab(ws, 1, ["ATIVO", "QTD", "UN", "MODO", "OBSERVAÇÃO"], s)
+    nao = {str(n).split(" (")[0].strip().upper() for n in nao_encontrados or ()}
+    vermelho = s["Fill"]("solid", fgColor="FFC7CE")
     l = 2
-    if mapa is None:
-        _nota(ws, l, "Sem o pedido do cálculo: refaça o Montar Orçamento e exporte de novo.")
-        _larguras(ws, [13, 12, 34, 7, 9, 6, 14, 30, 9, 12, 40])
-        return
-    for m in ("LV", "LM"):
-        linhas = [x for x in mapa["linhas"] if x["modo"] == m]
+    for tipo, titulo, un in (("cabos", "CABOS", "m"), ("outros", "DEMAIS ATIVOS", "UN")):
+        linhas = (total or {}).get(tipo) or []
         if not linhas:
             continue
-        ws.merge_cells(start_row=l, start_column=1, end_row=l, end_column=len(cols))
-        c = ws.cell(l, 1, "LINHA VIVA (LV)" if m == "LV" else "LINHA MORTA (LM)")
+        ws.merge_cells(start_row=l, start_column=1, end_row=l, end_column=5)
+        c = ws.cell(l, 1, titulo)
         c.font = s["Font"](name=FONTE, bold=True)
         c.fill = s["Fill"]("solid", fgColor=CINZA_CLARO)
         l += 1
-        k = 1 if com_parametros else 0
         for x in linhas:
-            valor = _num(x["valor"].replace(",", ".")) if x["valor"] and ";" not in x["valor"] else x["valor"]
-            _linha(ws, l, [x["tipo"], x["ativo"]] + ([x["parametros"]] if com_parametros else []) + [x["modo"], _num(x["qtd"]), x["unidade"], x["aba"], x["bloco"],
-                           x["celula"], valor, x["obs"]], s, centro=tuple(c + k for c in (1, 3, 4, 5, 8, 9)))
+            alertas = _alertas(x, tipo, nao)
+            obs = "; ".join([o for o in [x["obs"]] if o] + alertas)
+            _linha(ws, l, [x["ativo"], _num(x["qtd"]), un, x["modo"], obs], s, centro=(2, 3, 4), cor="9C0006" if alertas else None)
+            if alertas:
+                for j in range(1, 6):
+                    ws.cell(l, j).fill = vermelho
             l += 1
-    _nota(ws, l, ("Agrupado por modo, tipo, ativo e parâmetros" if com_parametros else "Quantidade somada de cada ativo, por modo")
-          + " (linhas iguais somam a QTD). Cabos: QTD em metros de linha; na ICP o valor vai em km (o bloco multiplica pelas 3 fases).")
-    l += 2
-
-    _titulo(ws, l, "PREENCHIMENTO DA ICP (para a ICP dar o mesmo ODI)", s)
-    l += 1
-    _cab(ws, l, ["ABA", "BLOCO", "CÉLULA", "VALOR", "O QUE É", "ATIVOS"], s, cor="00A443")
-    l += 1
-    for b in mapa["blocos"]:
-        ativos = ", ".join(b["ativos"])
-        for c in b["celulas"]:
-            linha_viva = b["cabo"] and c["celula"] != f"A{b['l']}"
-            _linha(ws, l, [b["aba"], b["titulo"], c["celula"], _num(c["valor"]), "quantidade em linha viva" if linha_viva else "quantidade do bloco", ativos], s, centro=(3, 4))
-            l += 1
-        for a in b["ajustes"]:
-            o_que = (f"fator do {a['codigo']}: " + (f"era {_num(a['de'])}" if a["de"] != "" else "estava vazio") + (" → apagar (deixar vazio)" if a["valor"] == "" else ""))
-            _linha(ws, l, [b["aba"], b["titulo"], a["celula"], _num(a["valor"]) if a["valor"] != "" else "(vazio)", o_que, ativos], s, centro=(3, 4))
-            l += 1
-        for a in b["avisos"]:
-            _linha(ws, l, [b["aba"], b["titulo"], "", "", "atenção: " + a, ativos], s, cor="C00000")
-            l += 1
-        for a in b["avulsos"]:
-            _linha(ws, l, [b["aba"], b["titulo"], "", _num(a["qtd"]), f"{a['codigo']} ({a['mdo']}) não está no bloco: lançar à parte na ICP", ativos], s, centro=(4,), cor="C00000")
-            l += 1
-    if not mapa["blocos"]:
-        _nota(ws, l, "Nenhum ativo instalado.")
-        l += 1
-    if mapa["sem_bloco"]:
-        l += 1
-        _titulo(ws, l, "SEM BLOCO NA ICP (lançar os códigos à parte)", s)
-        l += 1
-        _cab(ws, l, ["ATIVO", "MODO", "CÓDIGO", "MDO", "QTD"], s, cor="C00000")
-        l += 1
-        for x in mapa["sem_bloco"]:
-            for cod, (mdo, q) in sorted(x["itens"].items()):
-                _linha(ws, l, [x["ativo"], x["modo"], cod, mdo, _num(q)], s, centro=(2, 3, 4, 5))
-                l += 1
     ws.freeze_panes = "A2"
-    _larguras(ws, [16, 30, 34, 9, 34, 30, 14, 30, 9, 12, 44])
+    _larguras(ws, [30, 9, 6, 8, 44])
 
 
 # ─────────────────────────── Relatório ODD ───────────────────────────
 
 def _aba_rel_odd(wb, mapa, s):
+    """Lista da DESAT2 da ICP (TIPO · CATEGORIA · ITEM · QTD · TIPO SERVIÇO), pronta para colar em DESAT2!B2; abaixo, em vermelho, o que não tem item na lista."""
     ws = wb.create_sheet("Relatório ODD")
     verde = s["Fill"]("solid", fgColor="00B050")
     ponto = s["Side"](style="dotted", color="7F7F7F")
@@ -209,46 +198,30 @@ def _aba_rel_odd(wb, mapa, s):
         c.font = s["Font"](name=FONTE, bold=True, color="FFFFFF")
         c.alignment = s["Al"](horizontal="center", vertical="center", wrap_text=True)
     ws.row_dimensions[1].height = 32
-    for col, t in (("G", "ATIVOS NO ORÇAMENTO"), ("H", "OBSERVAÇÃO")):
-        ws[f"{col}1"] = t
-        ws[f"{col}1"].font = s["Font"](name=FONTE, bold=True, color=CINZA_TXT)
     l = 2
-    linhas = (mapa or {}).get("linhas") or []
-    for x in linhas:
-        for j, v in enumerate([x["tipo"], x["categoria"], x["item"], _num(x["qtd"]), x["modo"]], 1):
+
+    def linha(valores, cor="000000"):
+        for j, v in enumerate(valores, 1):
             c = ws.cell(l, j, v)
-            c.font = s["Font"](name=FONTE)
+            c.font = s["Font"](name=FONTE, color=cor)
             c.alignment = s["Al"](horizontal="center")
             c.border = borda
-        ws.cell(l, 7, x["ativos"]).font = s["Font"](name=FONTE, color=CINZA_TXT)
-        ws.cell(l, 8, x["obs"]).font = s["Font"](name=FONTE, color="C00000" if x["obs"] else CINZA_TXT)
-        l += 1
-    if not linhas:
-        _nota(ws, l, "Sem o pedido do cálculo: refaça o Montar Orçamento." if mapa is None else "Nenhum item removido.")
-        l += 1
-    l += 1
-    for t in ("Mesmo layout da lista de remoção da ICP (aba DESAT2, colunas B a F): copie de A2 até a última linha da coluna E e cole em DESAT2!B2.",
-              "TIPO SERVIÇO: LM (linha morta, o padrão da ICP) ou LV (linha viva). Cabos: QTD em km de linha.",
-              "OBSERVAÇÃO: códigos em que a ICP e o orçamento diferem para o mesmo item."):
-        _nota(ws, l, t)
+
+    for x in (mapa or {}).get("linhas") or []:
+        linha([x["tipo"], x["categoria"], x["item"], _num(x["qtd"]), x["modo"]])
         l += 1
     sem = (mapa or {}).get("sem_item") or []
     if sem:
         l += 1
-        _titulo(ws, l, "SEM ITEM NA LISTA DA ICP (lançar à parte)", s)
-        l += 1
-        _cab(ws, l, ["TIPO", "ATIVO", "PARÂMETROS", "QTD", "MODO", "", "CÓDIGOS"], s, cor="C00000")
-        l += 1
         for x in sem:
-            cods = ", ".join(f"{c} ×{_num(q)}" for c, (_m, q) in sorted(x["itens"].items()))
-            _linha(ws, l, [x["tipo"], x["ativo"], x["parametros"], _num(x["qtd"]), x["modo"], "", cods], s, centro=(4, 5))
+            linha([x["tipo"], "", x["ativo"], _num(x["qtd"]), x["modo"]], cor="C00000")
             l += 1
-    _larguras(ws, [16, 18, 34, 9, 12, 3, 34, 60])
+    _larguras(ws, [16, 18, 34, 9, 12])
 
 
 # ─────────────────────────── Relatório unificado ───────────────────────────
 
-def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s):
+def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s, cab=None):
     """Mesmo formato do PDF (services/exportar_sap_pdf.py): cabeçalho, tabela verde TIPO · CÓDIGO · QTD · CENTRO · DESCRIÇÃO, ODI e ODD em páginas separadas."""
     from openpyxl.worksheet.pagebreak import Break
     ws = wb.create_sheet("Relatório unificado")
@@ -262,9 +235,11 @@ def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s):
     esq = [x for x in perfil["cabecalho"] if x["coluna"] == "esq"][:5]
     meio = [x for x in perfil["cabecalho"] if x["coluna"] == "meio"][:4]
 
+    cab = cab or {}
+
     def ref(ch):
         r = refs.get(ch)
-        return f'=IF({r}="","",{r})' if r else ""
+        return f'=IF({r}="","",{r})' if r else str(cab.get(ch) or "").strip()          # campo fora da aba Título: o valor do cabeçalho
 
     def secao(tipo, origem, n, r0):
         for k, x in enumerate(esq):
@@ -279,7 +254,8 @@ def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s):
         elif id_odi:
             f_id = f'="{perfil["pdf"]["rotulo_id"]} - "&{id_odi}'
         else:
-            f_id = f'{perfil["pdf"]["rotulo_id"]} - '
+            v_id = str((cab.get("id_investimento_odd") if tipo == "ODD" else "") or cab.get("id_investimento") or "").strip()
+            f_id = f'{perfil["pdf"]["rotulo_id"]} - {v_id}'
         ws.cell(r0 + 1, 6, f_id).font = s["Font"](name=cal, bold=True, size=11, color="404040")
         ws.cell(r0 + 2, 6, f'{perfil["pdf"]["rotulo_ordem"]}  -  {tipo}').font = s["Font"](name=cal, bold=True, size=11, color="404040")
         h = r0 + 6
@@ -327,50 +303,26 @@ def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s):
     ws.oddFooter.center.text, ws.oddFooter.center.size, ws.oddFooter.center.font, ws.oddFooter.center.color = rod, 12, "Calibri", "008000"
 
 
-# ─────────────────────────── conferência ───────────────────────────
-
-def conferir(odi, odd, entidades) -> list:
-    """Diferenças entre o que a tela exportou e o que o cálculo deu, por ordem (ODI/ODD), código e MDO (edições feitas depois do cálculo)."""
-    calc = {}
-    for e in entidades or []:
-        for it in e.get("itens") or []:
-            k = ("ODI" if it["operacao"] == "I" else "ODD", str(it["codigo"]).strip().upper(), icp_mapa._mdo(it["mdo"]))
-            calc[k] = calc.get(k, 0.0) + float(it["qtd"])
-    tela = {}
-    from services.exportar_xlsx import _MDO, _qtd, _texto
-    for ordem, linhas in (("ODI", odi), ("ODD", odd)):
-        for x in linhas:
-            mdo = _MDO.get(_texto(x.get("mdo")).upper(), _texto(x.get("mdo")).upper()[:1] or "N")
-            k = (ordem, _texto(x.get("codigo")).upper(), "M" if mdo == "M" else "N")
-            tela[k] = tela.get(k, 0.0) + _qtd(x.get("qtd"))
-    saida = []
-    for k in sorted(set(calc) | set(tela)):
-        a, b = round(calc.get(k, 0.0), 2), round(tela.get(k, 0.0), 2)
-        if abs(a - b) > 0.005:
-            saida.append({"ordem": k[0], "codigo": k[1], "calculado": a, "exportado": b})
-    return saida
-
-
-def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, com_parametros=False) -> bytes:
-    """Bytes do .xlsx detalhado. `calculo` = saída do processar_calculo(com_entidades=True) para o pedido da tela (None: só ODI/ODD e o cabeçalho).
-    `com_parametros`: o Relatório ODI separa o ativo por parâmetros (padrão: uma linha por ativo, quantidades somadas)."""
+def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, tabelas=None, convencao_postes=None) -> bytes:
+    """Bytes do .xlsx detalhado: Título · ODI · ODD · Relatório ODI · Relatório ODD · Relatório unificado.
+    `tabelas` = linhas das tabelas Cabos e Demais Ativos ({cabos, outros}: {operacao, ativo}) para o Relatório ODI; sem elas, o total sai dos ativos do cálculo.
+    `calculo` = saída do processar_calculo(com_entidades=True) do pedido (Relatório ODD)."""
     odi, odd = _validar("ODI", odi), _validar("ODD", odd)
     if cabecalho is not None and not isinstance(cabecalho, dict):
         raise ErroExportacao("cabecalho: precisa ser um objeto.")
+    if tabelas is not None and not isinstance(tabelas, dict):
+        raise ErroExportacao("tabelas: precisa ser {cabos: [...], outros: [...]}.")
     from openpyxl import Workbook
     s = _estilos()
     perfil_n = pe.normalizar(perfil)
     entidades = (calculo or {}).get("entidades") if calculo else None
-    avisos = []
-    if calculo:
-        avisos = [f"Não encontrado na base: {x}" for x in calculo.get("nao_encontrados") or []] + list(calculo.get("avisos") or [])
     wb = Workbook()
-    refs = _aba_titulo(wb, cabecalho or {}, perfil_n, conferir(odi, odd, entidades) if entidades is not None else None, avisos, s)
+    refs = _aba_titulo(wb, cabecalho or {}, perfil_n, s)
     _planilha(wb.create_sheet("ODI"), odi, perfil)
     _planilha(wb.create_sheet("ODD"), odd, perfil)
-    _aba_rel_odi(wb, icp_mapa.mapear_odi(entidades, com_parametros) if entidades is not None else None, s, com_parametros)
+    _aba_rel_odi(wb, totalizar_tabelas(tabelas, convencao_postes) if tabelas else _totalizar_entidades(entidades), s, (calculo or {}).get("nao_encontrados") or ())
     _aba_rel_odd(wb, icp_mapa.mapear_odd(entidades) if entidades is not None else None, s)
-    _aba_unificado(wb, perfil_n, refs, len(odi), len(odd), s)
+    _aba_unificado(wb, perfil_n, refs, len(odi), len(odd), s, cabecalho or {})
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
