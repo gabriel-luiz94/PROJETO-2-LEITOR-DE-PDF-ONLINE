@@ -1,0 +1,368 @@
+"""services/icp_mapa.py — Onde cada ativo orçado entra na planilha ICP V1.62 (TASK-256).
+
+Entrada: as "entidades" do processar_calculo(com_entidades=True) — cada ativo do pedido com os códigos que ele gerou.
+Saída: para o ODI, o bloco da ICP (aba, título, célula da quantidade) e os ajustes de célula (coluna G) que fazem a ICP dar o mesmo que o orçamento;
+para o ODD, a linha da lista de desativação (DESAT2: tipo, categoria, item, quantidade, LM/LV).
+
+O bloco certo é achado pelos CÓDIGOS (o ativo e o bloco que têm mais códigos em comum), não pelo nome: os nomes da base e as abas da ICP não batem
+sempre (N1 com poste circular é a aba "N1 R"). Cabos usam a tabela data/icp/icp_cabos.json (todos os blocos de cabo nu têm os mesmos serviços).
+Dados da ICP: data/icp/icp_v162.json (gerado por scripts/extrair_icp.py).
+"""
+import json
+import os
+import re
+from statistics import median
+
+import config
+
+_DADOS = None
+_TOL = 0.005
+AUTOMATICOS = ("SDETU",)                                                 # códigos que a ICP calcula fora dos blocos (distribuição de postes, transporte)
+TIPO_DO_FILTRO = {"1": "POSTE", "2": "CONDUTOR", "3": "ESTRUTURA", "4": "ESTRUTURA", "5": "EQUIPAMENTO", "6": "EQUIPAMENTO", "7": "EQUIPAMENTO"}
+
+
+def carregar():
+    global _DADOS
+    if _DADOS is None:
+        pasta = config._get_resource_path(os.path.join("data", "icp"))
+        with open(os.path.join(pasta, "icp_v162.json"), encoding="utf-8") as a:
+            dados = json.load(a)
+        with open(os.path.join(pasta, "icp_cabos.json"), encoding="utf-8") as a:
+            dados["cabos"] = json.load(a)["cabos"]
+        for b in dados["blocos"]:
+            b["_cods"] = {_norm(i["cod"]): ("M" if i["mdo"] == "M" else "N") for i in b["itens"]}
+        for x in dados["desat"]:
+            x["_cods"] = {_norm(i["cod"]): ("M" if i["mdo"] == "M" else "N") for i in x["itens"]}
+        _DADOS = dados
+    return _DADOS
+
+
+def _norm(cod) -> str:
+    """Serviço de linha morta e de linha viva contam como o mesmo código na hora de achar o bloco (SDEMU3203II ~ SDEVU3203II)."""
+    return re.sub(r"^(SD[A-Z])[MV]U", r"\1*U", str(cod or "").strip().upper())
+
+
+def _nome(t) -> str:
+    return re.sub(r"[^A-Z0-9/]", "", str(t or "").upper())
+
+
+def _mdo(m) -> str:
+    return "M" if str(m or "").strip().upper().startswith("M") and "OBRA" not in str(m).upper() else "N"
+
+
+def modo(operacao) -> str:
+    return "LV" if str(operacao or "").strip().startswith("*") else "LM"
+
+
+def instalando(operacao) -> bool:
+    return str(operacao or "").strip().lstrip("*").upper() == "I"
+
+
+def tipo_da_entidade(e) -> str:
+    if e.get("origem") == "CABOS":
+        return "CONDUTOR"
+    return TIPO_DO_FILTRO.get(str(e.get("filtro") or "").split(".")[0].strip(), "DIVERSOS")
+
+
+def parametros(e) -> str:
+    return ", ".join(f"{k.lower()}={v}" for k, v in (e.get("params") or {}).items())
+
+
+def _fmt(v) -> str:
+    v = round(float(v), 4)
+    return str(int(v)) if v == int(v) else f"{v:.4f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def _totais(e, op) -> dict:
+    """{codigo: (mdo, qtd)} dos itens da entidade na operação (I ou R)."""
+    saida = {}
+    for it in e.get("itens") or []:
+        if it["operacao"] == op:
+            m, q = saida.get(it["codigo"], (_mdo(it["mdo"]), 0.0))
+            saida[it["codigo"]] = (m, q + float(it["qtd"]))
+    return saida
+
+
+def nomes_preferidos(e) -> list:
+    """Nomes (normalizados) da aba/item da ICP com o nome do ativo, na ordem de preferência: a variante do poste primeiro (N3 em poste circular = "N3 R",
+    em poste de fibra = "N3 FIBRA"), depois o nome puro."""
+    base = _nome(e.get("ativo"))
+    poste = str((e.get("params") or {}).get("POSTE") or "").strip().upper()
+    nomes = []
+    if poste.endswith("R"):
+        nomes.append(base + "R")
+    elif poste.endswith("F") or poste.endswith("FV"):
+        nomes.append(base + "FIBRA")
+    return nomes + [base]
+
+
+def _melhor(candidatos, tot, nomes=()):
+    """Candidato (bloco ou item da DESAT) para os códigos do ativo. Nota = códigos em comum ÷ todos (material pesa 2, serviço 1); precisa ter material em
+    comum quando o ativo tem material. Se a aba/item com o NOME do ativo (`nomes`, em ordem de preferência) tiver nota mínima, ela vence: blocos de
+    estruturas vizinhas têm quase os mesmos códigos (N3 e N4, U3 e U3-3) e só o nome desempata com segurança."""
+    ent = {}
+    for c, (m, _q) in tot.items():
+        ent[_norm(c)] = m
+    if not ent:
+        return None, 0.0
+    tem_mat = "M" in ent.values()
+    notas = []
+    for cand in candidatos:
+        comum = set(ent) & set(cand["_cods"])
+        if not comum or (tem_mat and not any(ent[c] == "M" for c in comum)):
+            continue
+        todos = dict(cand["_cods"], **ent)
+        peso = lambda cods: sum(2 if todos.get(c) == "M" else 1 for c in cods)
+        notas.append((peso(comum) / peso(set(ent) | set(cand["_cods"])), cand))
+    validas = [(n, c) for n, c in notas if n >= 0.25]
+    if not validas:
+        return None, max((n for n, _c in notas), default=0.0)
+    for nome in nomes:
+        pelo_nome = [(n, c) for n, c in validas if nome and _nome(c.get("aba") or c.get("item")) == nome]
+        if pelo_nome:
+            n, c = max(pelo_nome, key=lambda x: x[0])
+            return c, n
+    for nome in nomes:                                                    # depois, aba que começa com o nome (CE3 → "CE-3 FIM", "CE-3 DER")
+        pelo_nome = [(n, c) for n, c in validas if nome and _nome(c.get("aba") or c.get("item")).startswith(nome)]
+        if pelo_nome:
+            n, c = max(pelo_nome, key=lambda x: x[0])
+            return c, n
+    n, c = max(validas, key=lambda x: x[0])
+    return c, n
+
+
+def _qtd_do_bloco(bloco, tot, padrao) -> float:
+    """Quantidade a digitar na célula do bloco, deduzida dos códigos: total ÷ fator (linhas G×A) ou o total (linhas que repetem a quantidade)."""
+    razoes = []
+    for i in bloco["itens"]:
+        q = tot.get(i["cod"], (None, 0.0))[1]
+        if not q:
+            continue
+        if i["d"] == "GxA" and isinstance(i["g"], float) and i["g"] > 0:
+            razoes.append(q / i["g"])
+        elif i["d"] == "A":
+            razoes.append(q)
+    return round(median(razoes), 4) if razoes else padrao
+
+
+# ───────────────────────────── ODI ─────────────────────────────
+
+def _cabo_odi(e):
+    d = carregar()["cabos"].get(e["ativo"])
+    if not d or "odi" not in d:
+        return None
+    fases = int(round(float(e.get("fases") or 3)))
+    alvo = d["odi"].get(str(fases)) or d["odi"].get("*") or d["odi"].get("3")
+    aba, titulo, unidade = alvo
+    bloco = next((b for b in carregar()["blocos"] if b["aba"] == aba and b["titulo"].strip() == titulo.strip()), None)
+    if not bloco:
+        return None
+    qtd = float(e.get("qtd") or 0)
+    valor = {"KM3": qtd / 3000, "KM1": qtd / 1000, "M3": qtd / 3}.get(unidade, qtd)
+    lv = modo(e["operacao"]) == "LV"
+    obs = ""
+    if lv and unidade == "M":
+        lv, obs = False, "o bloco de multiplexado não tem linha viva: lançado em LM"
+    return {"bloco": bloco, "linha": bloco["l"] + (1 if lv else 0), "valor": valor, "unidade": {"KM3": "km de linha", "KM1": "km", "M3": "m de linha", "M": "m"}[unidade], "obs": obs, "cabo": True}
+
+
+def mapear_odi(entidades) -> dict:
+    """Linhas do relatório (uma por tipo + ativo + parâmetros + modo) e o preenchimento por bloco (célula da quantidade, ajustes da coluna G, itens avulsos)."""
+    dados = carregar()
+    grupos, blocos = {}, {}
+    sem_bloco = []
+    for e in entidades or []:
+        if not instalando(e.get("operacao")):
+            continue
+        tot = _totais(e, "I")
+        chave = (tipo_da_entidade(e), e["ativo"], parametros(e), modo(e["operacao"]))
+        g = grupos.setdefault(chave, {"tipo": chave[0], "ativo": chave[1], "parametros": chave[2], "modo": chave[3], "qtd": 0.0, "desc": e.get("desc", ""),
+                                      "origem": e.get("origem", ""), "icp": {}, "obs": set()})
+        g["qtd"] += float(e.get("comprimento") or 0) if e.get("origem") == "CABOS" and e.get("comprimento") else float(e.get("qtd") or 0)
+        if e.get("origem") == "CABOS":
+            g["unidade"] = "m"
+        m = _cabo_odi(e) if e.get("origem") == "CABOS" else None
+        if m is None:
+            nomes = nomes_preferidos(e)
+            bloco, _nota = _melhor(dados["blocos"], tot, nomes)
+            if bloco is None:
+                if tot:
+                    sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"]), "itens": tot})
+                    g["obs"].add("sem bloco correspondente na ICP")
+                else:
+                    g["obs"].add("não gerou itens no cálculo (confira os parâmetros)")
+                continue
+            if tipo_da_entidade(e) not in ("POSTE", "CONDUTOR") and not any(_nome(bloco["aba"]).startswith(n) for n in nomes):
+                g["obs"].add("bloco escolhido pelos códigos (a ICP não tem aba com o nome do ativo): confira")
+            m = {"bloco": bloco, "linha": bloco["l"], "valor": _qtd_do_bloco(bloco, tot, float(e.get("qtd") or 0)), "unidade": "", "obs": "", "cabo": False}
+        b = m["bloco"]
+        ref = (b["aba"], b["l"])
+        acc = blocos.setdefault(ref, {"aba": b["aba"], "titulo": b["titulo"], "bloco": b, "celulas": {}, "totais": {}, "ativos": set(), "cabo": m["cabo"]})
+        acc["celulas"][m["linha"]] = acc["celulas"].get(m["linha"], 0.0) + m["valor"]
+        acc["ativos"].add(e.get("texto") or e["ativo"])
+        for c, (mm, q) in tot.items():
+            m0, q0 = acc["totais"].get(c, (mm, 0.0))
+            acc["totais"][c] = (m0, q0 + q)
+        ic = g["icp"].setdefault((b["aba"], b["titulo"], f"A{m['linha']}"), 0.0)
+        g["icp"][(b["aba"], b["titulo"], f"A{m['linha']}")] = ic + m["valor"]
+        if m["obs"]:
+            g["obs"].add(m["obs"])
+
+    linhas = []
+    for g in grupos.values():
+        icp = sorted(g["icp"].items())
+        linhas.append({"tipo": g["tipo"], "ativo": g["ativo"], "parametros": g["parametros"], "modo": g["modo"], "qtd": round(g["qtd"], 4), "unidade": g.get("unidade", ""),
+                       "desc": g["desc"], "aba": "; ".join(k[0] for k, _ in icp), "bloco": "; ".join(k[1] for k, _ in icp),
+                       "celula": "; ".join(k[2] for k, _ in icp), "valor": "; ".join(_fmt(v) for _, v in icp), "obs": "; ".join(sorted(g["obs"]))})
+    ordem = {"POSTE": 0, "ESTRUTURA": 1, "EQUIPAMENTO": 2, "CONDUTOR": 3, "DIVERSOS": 4}
+    linhas.sort(key=lambda x: (x["modo"] != "LV", ordem.get(x["tipo"], 9), x["ativo"], x["parametros"]))
+    return {"linhas": linhas, "blocos": [_ajustes(acc) for acc in sorted(blocos.values(), key=lambda a: (a["aba"], a["bloco"]["l"]))], "sem_bloco": sem_bloco}
+
+
+def _ajustes(acc) -> dict:
+    """O que digitar no bloco para a ICP dar o que o orçamento deu: a(s) quantidade(s) na coluna A e os fatores da coluna G que mudam."""
+    b, tot = acc["bloco"], acc["totais"]
+    celulas = [{"celula": f"A{l}", "valor": round(v, 4)} for l, v in sorted(acc["celulas"].items())]
+    a = sum(acc["celulas"].values())
+    ajustes, avisos = [], []
+    if not acc["cabo"]:
+        derivados = {i["cod"] for i in b["itens"] if i["g"] == "F"}
+        vistos = set()
+        for i in b["itens"]:
+            cod = i["cod"]
+            if i["g"] == "F" or cod in derivados or i["d"] not in ("G", "GxA", "A"):
+                continue
+            alvo = 0.0 if cod in vistos else tot.get(cod, (None, 0.0))[1]
+            vistos.add(cod)
+            if i["d"] == "A":
+                if abs(alvo - a) > _TOL:
+                    avisos.append(f"{cod}: a ICP dá {_fmt(a)} (a quantidade do bloco); o orçamento tem {_fmt(alvo)}")
+                continue
+            g = i["g"] if isinstance(i["g"], float) else 0.0
+            atual = g * a if i["d"] == "GxA" else g
+            if abs(alvo - atual) <= _TOL:
+                continue
+            if i.get("trava"):                                             # aba protegida: o fator não pode ser mudado na ICP
+                avisos.append(f"{cod}: a ICP dá {_fmt(atual)} e o orçamento tem {_fmt(alvo)} (o fator G{i['l']} é travado na ICP)")
+                continue
+            novo = (alvo / a if a else 0.0) if i["d"] == "GxA" else alvo
+            ajustes.append({"celula": f"G{i['l']}", "valor": "" if abs(novo) <= 1e-9 else round(novo, 4), "codigo": cod,
+                            "de": "" if not g else g})
+    else:
+        extras = sorted({i["cod"] for i in b["itens"] if i["mdo"] == "M" and i["cod"] not in tot})
+        if extras:
+            avisos.append("a ICP também gera " + ", ".join(extras) + " (calculados pelo bloco do cabo; o orçamento não tem)")
+    codigos_bloco = {i["cod"] for i in b["itens"]}
+    avulsos = []
+    for c, (m, q) in sorted(tot.items()):
+        if c in codigos_bloco or not q:
+            continue
+        if c.upper().startswith(AUTOMATICOS):
+            avisos.append(f"{c} ×{_fmt(q)}: a ICP calcula sozinha (transporte/distribuição), confira o total")
+        else:
+            avulsos.append({"codigo": c, "mdo": m, "qtd": round(q, 4)})
+    return {"aba": acc["aba"], "titulo": acc["titulo"], "l": b["l"], "cabo": acc["cabo"], "celulas": celulas, "ajustes": ajustes, "avisos": avisos, "avulsos": avulsos, "ativos": sorted(acc["ativos"])}
+
+
+# ───────────────────────────── ODD ─────────────────────────────
+
+_ESFORCOS = ("100", "150", "200", "300", "400", "500", "600", "800", "1000", "1300", "1500", "2000", "3000")
+
+
+def altura_do_poste(nome):
+    """Altura (m) pelo nome do poste da base: 12600D → 12, 111000R → 11, 75150F → 7,5 (altura + esforço em daN + tipo). None se não for poste."""
+    m = re.match(r"^(\d+)([A-Z]+)$", str(nome or "").strip().upper())
+    if not m:
+        return None
+    num = m.group(1)
+    for n in (4, 3):
+        alt, esf = num[:-n], num[-n:]
+        if alt and esf in _ESFORCOS:
+            h = int(alt)
+            return h / 10 if h > 20 else h
+    return None
+
+
+def _cabe_na_altura(item, h) -> bool:
+    """O item da DESAT1 vale para a altura? "9 A 14 METROS" (9 ≤ h < 14), "14 METROS OU SUP" (h ≥ 14), "8 METROS" (h ≤ 8)."""
+    t = item.upper()
+    m = re.search(r"(\d+) A (\d+) METROS", t)
+    if m:
+        return int(m.group(1)) <= h < int(m.group(2))
+    m = re.search(r"(\d+) METROS OU SUP", t)
+    if m:
+        return h >= int(m.group(1))
+    m = re.search(r"(\d+) METROS", t)
+    return h <= int(m.group(1)) if m else True
+
+
+def _cabo_odd(e):
+    d = carregar()["cabos"].get(e["ativo"])
+    if not d or "odd" not in d:
+        return None
+    fases = int(round(float(e.get("fases") or 3)))
+    item, unidade = d["odd"].get(str(fases)) or d["odd"].get("*") or d["odd"].get("3")
+    x = next((x for x in carregar()["desat"] if x["item"] == item), None)
+    if not x:
+        return None
+    qtd = float(e.get("qtd") or 0)
+    return x, round({"KM3": qtd / 3000, "KM1": qtd / 1000, "M3": qtd / 3}.get(unidade, qtd), 4)
+
+
+def _diferencas(x, tot, modo_):
+    """Códigos que a ICP gera e o orçamento não (e o contrário), no modo pedido."""
+    lv = modo_ == "LV"
+    icp = set()
+    for i in x["itens"]:
+        c = i["cod"].upper()
+        viva = bool(re.match(r"^SD[A-Z]VU", c))
+        morta = bool(re.match(r"^SD[A-Z]MU", c))
+        if (lv and morta and any(_norm(j["cod"]) == _norm(c) and re.match(r"^SD[A-Z]VU", j["cod"].upper()) for j in x["itens"])) or (not lv and viva):
+            continue
+        icp.add(c)
+    orc = {c.upper() for c in tot}
+    obs = []
+    if icp - orc:
+        obs.append("a ICP também gera " + ", ".join(sorted(icp - orc)))
+    if orc - icp:
+        obs.append("o orçamento tem a mais " + ", ".join(sorted(orc - icp)))
+    return "; ".join(obs)
+
+
+def mapear_odd(entidades) -> dict:
+    """Linhas da DESAT2 (tipo, categoria, item, qtd, LM/LV) somadas por item e modo, e os ativos removidos sem item na lista da ICP."""
+    dados = carregar()
+    linhas, sem_item = {}, []
+    for e in entidades or []:
+        if instalando(e.get("operacao")) or not str(e.get("operacao") or "").strip():
+            continue
+        tot = _totais(e, "R")
+        achado = _cabo_odd(e) if e.get("origem") == "CABOS" else None
+        if achado is None:
+            candidatos = dados["desat"]
+            h = altura_do_poste(e["ativo"]) if tipo_da_entidade(e) == "POSTE" else None
+            if h is not None:                                              # postes do mesmo tipo têm os mesmos códigos: a altura escolhe o item
+                candidatos = [x for x in candidatos if x["tipo"] != "POSTE" or _cabe_na_altura(x["item"], h)]
+            x, _nota = _melhor(candidatos, tot, nomes_preferidos(e)[-1:])
+            if x is None:
+                sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"]),
+                                 "qtd": float(e.get("qtd") or 0), "itens": tot})
+                continue
+            razoes = [tot[c][1] / i["f"] for i in x["itens"] for c in tot if c.upper() == i["cod"].upper() and i["f"]]
+            achado = (x, round(median(razoes), 4) if razoes else float(e.get("qtd") or 0))
+        x, qtd = achado
+        chave = (x["item"], modo(e["operacao"]))
+        l = linhas.setdefault(chave, {"tipo": x["tipo"], "categoria": x["categoria"], "item": x["item"], "qtd": 0.0, "modo": chave[1], "ativos": [], "totais": {}})
+        l["qtd"] += qtd
+        l["ativos"].append(e.get("texto") or e["ativo"])
+        for c, (m, q) in tot.items():
+            m0, q0 = l["totais"].get(c, (m, 0.0))
+            l["totais"][c] = (m0, q0 + q)
+    saida = []
+    for l in linhas.values():
+        x = next(x for x in dados["desat"] if x["item"] == l["item"])
+        saida.append({"tipo": l["tipo"], "categoria": l["categoria"], "item": l["item"], "qtd": round(l["qtd"], 4), "modo": l["modo"],
+                      "ativos": ", ".join(dict.fromkeys(l["ativos"])), "obs": _diferencas(x, l["totais"], l["modo"])})
+    ordem = {"POSTE": 0, "ESTRUTURA": 1, "EQUIPAMENTO": 2, "CONDUTOR": 3, "DIVERSOS": 4}
+    saida.sort(key=lambda x: (ordem.get(x["tipo"], 9), x["categoria"], x["item"], x["modo"]))
+    return {"linhas": saida, "sem_item": sem_item}

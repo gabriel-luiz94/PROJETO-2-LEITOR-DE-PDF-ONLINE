@@ -936,7 +936,7 @@
                     Copiar
                 </button>
 
-                <button class="btn-action sap-only" id="btn-exportar-xlsx" onclick="exportarExcelSap()" title="Exportar um arquivo Excel com as planilhas ODI e ODD">
+                <button class="btn-action sap-only" id="btn-exportar-xlsx" onclick="exportarExcelSap()" title="Exportar o Excel: ODI e ODD (SAP), Título, Relatório ODI/ODD com o preenchimento da ICP e o Relatório unificado">
                     <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/></svg>
                     Exportar Excel
                 </button>
@@ -2665,6 +2665,16 @@
             } catch (err) { alert('Não guardou o caso: ' + (err.message || err)); }
         }
 
+        /* TASK-256: cabeçalho do Excel = o do relatório PDF (projeto aberto + o que foi lembrado), sem abrir o diálogo */
+        function cabecalhoDoExcel() {
+            const projetoAtivo = window.GridRProjeto && GridRProjeto.ativo();
+            const cab = Object.assign({}, relLer(), projetoAtivo ? GridRProjeto.sap() : {});
+            const nota = (projetoAtivo && GridRProjeto.numeroObra()) || document.getElementById('obra-numero').value.trim() || '';
+            if (nota) cab.nota = nota;
+            if (projetoAtivo && !cab.titulo) cab.titulo = GridRProjeto.sap().titulo || GridRProjeto.nome();
+            if (!cab.data) cab.data = new Date().toLocaleDateString('pt-BR');
+            return cab;
+        }
         async function exportarExcelSap() {
             const odi = linhasVisiveisSap('odi'), odd = linhasVisiveisSap('odd');
             if (!odi.length && !odd.length) return alert('Não há dados para exportar.');
@@ -2674,8 +2684,10 @@
             const filename = `${prefix}_${numObra}_SAP.xlsx`;
             try {
                 log('Gerando o Excel...', true);
+                // TASK-256: relatório completo — o servidor refaz o cálculo do pedido desta tela para ligar cada código ao ativo (Relatório ODI/ODD e preenchimento da ICP)
                 const res = await fetch('/api/orcamento/exportar-xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '' }) });
+                    body: JSON.stringify({ odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '',
+                        cabecalho: cabecalhoDoExcel(), pedido: pedidoDoResultado || null }) });
                 if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || ('HTTP ' + res.status)); }
                 const blob = await res.blob();
                 if (window.showSaveFilePicker) {

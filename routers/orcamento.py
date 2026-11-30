@@ -14,7 +14,8 @@ from services.orcamento_lv import normalizar_lv
 from services.orcamento_arred import normalizar_arred
 from services.fator_formula import normalizar_fator
 from services.ativo_parametros import preencher_componentes, validar_base, resumo_erros
-from services.exportar_xlsx import ErroExportacao, gerar_xlsx
+from services.exportar_xlsx import ErroExportacao
+from services.exportar_relatorio_xlsx import gerar_relatorio_xlsx
 from services.exportar_sap_pdf import ErroPdf, gerar_pdf, gerar_pdf_unico
 from services.rascunho_ativo import avaliar as avaliar_rascunho
 from services.sync_service import (
@@ -317,15 +318,28 @@ def _perfil_do_corpo(corpo):
 
 @router.post("/exportar-xlsx")
 async def exportar_xlsx(request: Request):
-    """TASK-070: planilhas ODI e ODD do Resultado do Orçamento (visão SAP). Corpo: {odi: [...], odd: [...]}, cada linha {mdo, codigo, desc, qtd}."""
+    """TASK-070/256: Excel do Resultado do Orçamento — ODI e ODD no layout SAP e o relatório completo (Título, Relatório ODI/ODD com o preenchimento da ICP,
+    Relatório unificado). Corpo: {odi: [...], odd: [...], projeto, cabecalho?: {...}, pedido?: {cabos, outros, projeto, obra}}; cada linha {mdo, codigo, desc, qtd}.
+    Com o `pedido` (o mesmo do Montar Orçamento) o servidor refaz o cálculo para saber de que ativo veio cada código."""
     try:
         corpo = await request.json()
     except Exception:
         raise HTTPException(status_code=400, detail="Corpo inválido.")
     if not isinstance(corpo, dict):
         raise HTTPException(status_code=400, detail="Corpo inválido.")
+    calculo = None
+    pedido = corpo.get("pedido")
+    if pedido is not None:
+        if not isinstance(pedido, dict) or not isinstance(pedido.get("cabos", []), list) or not isinstance(pedido.get("outros", []), list):
+            raise HTTPException(status_code=400, detail="pedido: precisa ser {cabos: [...], outros: [...]}.")
+        user = getattr(request.state, "user", None)
+        from routers.vinculacao_config import perfil_do_projeto, postes_do_projeto
+        proj = pedido.get("projeto") or corpo.get("projeto")
+        obra = pedido.get("obra") if isinstance(pedido.get("obra"), dict) else None
+        calculo = processar_calculo(pedido.get("cabos") or [], pedido.get("outros") or [], proj, get_merged_orcamento(user["user_id"] if user else None), obra=obra,
+                                    convencao_postes=postes_do_projeto(proj), perfil_exportacao=perfil_do_projeto(proj), com_entidades=True)
     try:
-        conteudo = gerar_xlsx(corpo.get("odi", []), corpo.get("odd", []), _perfil_do_corpo(corpo))
+        conteudo = gerar_relatorio_xlsx(corpo.get("odi", []), corpo.get("odd", []), corpo.get("cabecalho"), calculo, _perfil_do_corpo(corpo))
     except ErroExportacao as e:
         raise HTTPException(status_code=400, detail=str(e))
     return Response(content=conteudo, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -1,0 +1,25 @@
+{
+  "_leia": "TASK-256: cabo da base -> bloco da ICP (ODI) e item da DESAT2 (ODD). unidade: KM3 = km de linha trifásica (o bloco multiplica por 3), KM1 = km de condutor, M3 = metro de linha trifásica (o bloco multiplica por 3), M = metro (conferido na ICP preenchida). 'fases' escolhe o bloco/item quando há um de 1 fase.",
+  "cabos": {
+    "S04":    {"odi": {"3": ["CABO NU", "3#4 CAA SWAN - (PA) - KM", "KM3"], "1": ["CABO NU", "1#4 CAA SWAN - (PA) - KM", "KM1"]}, "odd": {"3": ["4 SWAN", "KM3"], "1": ["4 SWAN 1F", "KM1"]}},
+    "S1/0":   {"odi": {"3": ["CABO NU", "3#1/0 CAA RAVEN - (PA) - KM", "KM3"]}, "odd": {"3": ["1/0 RAVEN", "KM3"]}},
+    "S4/0":   {"odi": {"3": ["CABO NU", "3#4/0 CAA PENGUI - (PA) - KM", "KM3"]}, "odd": {"3": ["4/0 PENGUIN", "KM3"]}},
+    "S336,4": {"odi": {"3": ["CABO NU", "3#336,4 CAA LINNET - (PA) - KM", "KM3"]}, "odd": {"3": ["336,4 LINNET CAA", "KM3"]}},
+    "C16":    {"odd": {"3": ["COBRE 16MM2", "KM3"], "1": ["COBRE 16MM2 1F", "KM1"]}},
+    "C25":    {"odd": {"3": ["COBRE 25MM2", "KM3"]}},
+    "C35":    {"odi": {"3": ["CABO NU", "3#35mm² CU-13.8KV - (PA) - KM", "KM3"]}, "odd": {"3": ["COBRE 35MM2", "KM3"]}},
+    "C70":    {"odi": {"3": ["CABO NU", "3#70mm² CU-13.8KV - (PA) - KM", "KM3"]}, "odd": {"3": ["COBRE 70MM2", "KM3"]}},
+    "C120":   {"odi": {"3": ["CABO NU", "3#120mm² CU-13.8KV - (PA) - KM", "KM3"]}, "odd": {"3": ["COBRE 120MM2", "KM3"]}},
+    "W02":    {"odi": {"3": ["CABO NU", "CABO NU CAL  2 AWG AMES", "KM3"]}},
+    "W2/0":   {"odi": {"3": ["CABO NU", "CABO NU CAL 2/0 ANAHEIM", "KM3"]}},
+    "W246":   {"odi": {"3": ["CABO NU", "CABO ALUMINIO CAL 246,9 MCM ALLIANCE", "KM3"]}},
+    "W465":   {"odi": {"3": ["CABO NU", "CABO NU CAL 465,40MCM CAIRO", "KM3"]}},
+    "A35P":   {"odi": {"3": ["CABO SPACE", "CABO ALUM XLPE DUPLA CAM 35MM2 15KV", "M3"]}, "odd": {"3": ["XLPE AL 15KV 35MM2", "KM3"]}},
+    "A70P":   {"odi": {"3": ["CABO SPACE", "CABO ALUM XLPE DUPLA CAM 70MM2 15KV", "M3"]}, "odd": {"3": ["XLPE AL 15KV 70MM2", "KM3"]}},
+    "A185P":  {"odi": {"3": ["CABO SPACE", "CABO ALUM XLPE DUPLA CAM 185MM2 15KV", "M3"]}, "odd": {"3": ["XLPE AL 15KV 185MM2", "KM3"]}},
+    "RAMA25": {"odi": {"*": ["CABO BT MULT", "1X25+1X25mm² - METRO", "M"]}, "odd": {"*": ["1X 25RC+1X 25 NI", "M"]}},
+    "PB35":   {"odi": {"*": ["CABO BT MULT", "3X35+1X35mm² - METRO", "M"]}, "odd": {"*": ["3X1X35+35 RC NI", "M"]}},
+    "PB70":   {"odi": {"*": ["CABO BT MULT", "3X70+1X50mm² - METRO", "M"]}, "odd": {"*": ["3X1X70+70 RC NI", "M"]}},
+    "PB120":  {"odi": {"*": ["CABO BT MULT", "3X120+1X70mm²", "M"]}, "odd": {"*": ["3X1X120+70 RC NI", "M"]}}
+  }
+}

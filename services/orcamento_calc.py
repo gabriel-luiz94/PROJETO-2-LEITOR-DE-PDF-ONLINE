@@ -71,7 +71,7 @@ def extrair_ativo_cabo(item: dict):
     # A margem de perdas (ex: +5%) agora é gerida pela Tabela de Regras no frontend.
     qtd_final = comprimento * multiplicador
 
-    return {"ativo": nome_ativo, "qtd": qtd_final, "operacao": operacao, "origem": "CABOS"}
+    return {"ativo": nome_ativo, "qtd": qtd_final, "operacao": operacao, "origem": "CABOS", "fases": fases, "comprimento": comprimento}
 
 
 def tokenizar_outros(ativo_raw: str) -> list:
@@ -223,6 +223,22 @@ def _expandir_compostos(itens, compostos, avisos, profundidade_max=10, formais=N
     return saida
 
 
+def _entidade(av, descs, assinaturas, obra) -> dict:
+    """TASK-256: um ativo do pedido como o relatório mostra: nome normalizado, parâmetros resolvidos (informados + padrões da declaração e da obra) e a descrição."""
+    nome = sem_colchetes((av.get("ativo") or "").strip().upper())
+    base = nome_base(nome)
+    texto, params = nome, {}
+    if base in assinaturas or "(" in nome:
+        ped = resolver_pedido(nome, assinaturas, obra)
+        texto, params = ped["texto"], {nome_tela(k): v for k, v in ped["params"].items() if v not in (None, "")}
+    desc = descs.get(base) or descs.get(nome, "")
+    e = {"ativo": base, "texto": texto, "params": params, "desc": desc, "qtd": av.get("qtd", 0), "operacao": av.get("operacao", ""), "origem": av.get("origem", ""), "itens": {}}
+    for k in ("fases", "comprimento"):
+        if k in av:
+            e[k] = av[k]
+    return e
+
+
 def _fator_do_uso(row, qual, params, avisos) -> float:
     """TASK-109: fator da linha para ESTE uso — a fórmula (``=NUM(fios)/8``, com os parâmetros do pedido) se houver, senão o número. Fórmula com
     erro (parâmetro não informado, texto sem número…) avisa e a linha não soma neste uso."""
@@ -338,7 +354,10 @@ def limpar_cache_preparo():
         _CACHE_PREPARO.clear()
 
 
-def processar_calculo(req_cabos: list, req_outros: list, req_projeto: str, orcamento_rows: list, obra=None, convencao_postes=None, perfil_exportacao=None) -> dict:
+def processar_calculo(req_cabos: list, req_outros: list, req_projeto: str, orcamento_rows: list, obra=None, convencao_postes=None, perfil_exportacao=None,
+                      com_entidades=False) -> dict:
+    """`com_entidades` (TASK-256): a saída traz também "entidades" — cada ativo do pedido (antes de expandir compostos), com os parâmetros resolvidos e os códigos
+    que ele gerou (relatório do Excel e preenchimento da ICP). Sem a opção a saída é a de sempre."""
     req_proj = (req_projeto or "").strip().upper()
     valores_obra = montar_obra(obra, req_proj, perfil_exportacao)                          # TASK-165: OBRA.MUNICIPIO/BAIRRO/UTD/UTEP/REGIAO/CONTEXTO ({} quando a obra não tem nada)
     compostos, _param, ctx_outros, orcamento_rows, assinaturas, grupos_param = _preparo_da_base(orcamento_rows, req_proj, convencao_postes)
@@ -399,6 +418,18 @@ def processar_calculo(req_cabos: list, req_outros: list, req_projeto: str, orcam
         ativos_qtd.extend(ativos)
         if erros:
             erros_formato.append(f"{(item.get('ativo') or '').strip()} ({'; '.join(erros)})")
+
+    entidades = []
+    if com_entidades:
+        descs = {}
+        for r in orcamento_rows:
+            for chave in (r.get("componente"), r.get("ativo")):
+                chave = (chave or "").strip().upper()
+                if chave and r.get("desc_ativo"):
+                    descs.setdefault(chave, r["desc_ativo"])
+        for i, av in enumerate(ativos_qtd):
+            av["_ent"] = i                                                   # vai junto nas cópias (compostos e grupos que chamam ativos)
+            entidades.append(_entidade(av, descs, assinaturas, valores_obra))
 
     nao_encontrados_compostos = []
     if compostos or compostos_formais:
@@ -475,7 +506,7 @@ def processar_calculo(req_cabos: list, req_outros: list, req_projeto: str, orcam
             row_clone["fator_r"] = 1.0
             row_clone["arred"] = "NORMAL"                                   # código direto: fatores e arredondamento neutros
             row_clone["formula_i"] = row_clone["formula_r"] = ""
-            componentes_qtd.append({"qtd": av["qtd"], "operacao": av["operacao"], "row": row_clone, "params": params or {}})
+            componentes_qtd.append({"qtd": av["qtd"], "operacao": av["operacao"], "row": row_clone, "params": params or {}, "ent": av.get("_ent")})
             return True, None
 
         linhas_ativo = achado[1]
@@ -506,6 +537,7 @@ def processar_calculo(req_cabos: list, req_outros: list, req_projeto: str, orcam
                 "operacao": av["operacao"],
                 "row":      row,
                 "params":   params or {},                                  # TASK-109: parâmetros do pedido (para a fórmula do fator)
+                "ent":      av.get("_ent"),                                # TASK-256: ativo do pedido que gerou o item
             })
         return True, None
 
@@ -585,10 +617,13 @@ def processar_calculo(req_cabos: list, req_outros: list, req_projeto: str, orcam
                 "soma_r":    0.0,
             }
         arred = row.get("arred")                                                # TASK-107: arredonda a quantidade de CADA uso da linha (NORMAL = não arredonda)
-        if is_inst:
-            codigos[key]["soma_i"] += aplicar_arred(c["qtd"] * fator_i, arred)
-        else:
-            codigos[key]["soma_r"] += aplicar_arred(c["qtd"] * fator_r, arred)
+        qtd_uso = aplicar_arred(c["qtd"] * (fator_i if is_inst else fator_r), arred)
+        codigos[key]["soma_i" if is_inst else "soma_r"] += qtd_uso
+        if com_entidades and c.get("ent") is not None and qtd_uso:
+            entidades[c["ent"]].setdefault("filtro", row.get("filtro") or "")
+            itens_ent = entidades[c["ent"]]["itens"]
+            k_ent = (codigo, mdo, "I" if is_inst else "R")
+            itens_ent[k_ent] = itens_ent.get(k_ent, 0.0) + qtd_uso
 
     # ── 5. Montar resultado com uma linha por operação presente ──────────────
     resultado = []
@@ -614,6 +649,10 @@ def processar_calculo(req_cabos: list, req_outros: list, req_projeto: str, orcam
     resultado.sort(key=lambda x: (get_mdo_rank(x["mdo"]), x["operacao"], x["desc_codigo"].upper()))
 
     saida = {"resultado": resultado, "nao_encontrados": list(set(nao_encontrados))}
+    if com_entidades:
+        for e in entidades:
+            e["itens"] = [{"codigo": k[0], "mdo": k[1], "operacao": k[2], "qtd": round(v, 6)} for k, v in e["itens"].items()]
+        saida["entidades"] = entidades
     if avisos:
         saida["avisos"] = list(dict.fromkeys(avisos))
     return saida
