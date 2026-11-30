@@ -768,13 +768,13 @@
         const res = r && r.ok && r.projeto && r.projeto.resultado;
         return res && res.assinatura === assinatura && Array.isArray(res.linhas) && res.linhas.length ? res : null;
     }
-    /** Acompanha a tabela do Resultado: as linhas vão para o projeto (grava com o automático ligado; senão ficam pendentes até o Salvar). */
-    function acompanharResultado(tbody, coletar, assinatura) {
+    /** Acompanha a tabela do Resultado: as linhas (e o pedido que as gerou) vão para o projeto (grava com o automático ligado; senão ficam pendentes até o Salvar). */
+    function acompanharResultado(tbody, coletar, assinatura, pedido) {
         if (!ativo() || !tbody) return;
         pararAcompanharResultado();
         const dn = dono() || api;
         dn.__limparEdicaoResultado();                                          // TASK-180: resultado novo (calculado ou do arquivo) = sem edições ainda
-        const entregar = () => ({ assinatura, linhas: coletar() });
+        const entregar = () => (pedido ? { assinatura, linhas: coletar(), pedido } : { assinatura, linhas: coletar() });     // TASK-256: o pedido vai junto (Excel detalhado ao reabrir)
         const gravar = () => { try { if (ativo()) enviar({ resultado: entregar() }); } catch (x) { /* a tela segue valendo */ } };
         const agendar = () => { clearTimeout(termoResultado); termoResultado = setTimeout(gravar, ESPERA_MS); };
         const ehFantasma = n => !!(n && n.nodeType === 1 && ((n.classList && n.classList.contains('fantasma')) || (n.closest && n.closest('tr.fantasma'))));

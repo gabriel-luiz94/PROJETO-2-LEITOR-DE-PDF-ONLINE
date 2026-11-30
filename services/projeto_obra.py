@@ -3,7 +3,7 @@ services/projeto_obra.py — Arquivo `.obra` do PROJETO DE TRABALHO (TASK-154). 
 
 O `.obra` é o mesmo envelope do `.obra.json` (formato "leitor-obra", versão 1: `nome`, `projeto`, `dados` {cabos, outros, totalizadora}),
 mais o bloco `projeto_trabalho` com o que só existe quando se trabalha dentro de um projeto:
-    {"nome": "...", "numero_obra": "...", "sap": {bairro, municipio, utd, ...}, "resultado": {"assinatura": "...", "linhas": [...]}, "salvo_em": "..."}
+    {"nome": "...", "numero_obra": "...", "sap": {bairro, municipio, utd, ...}, "resultado": {"assinatura": "...", "linhas": [...], "pedido": {cabos, outros, projeto, obra}}, "salvo_em": "..."}
 Um `.obra`/`.obra.json` ANTIGO (sem esse bloco) abre normalmente: o nome vem do envelope e o resto fica vazio.
 TASK-163: o plugin do nanoCAD grava o MESMO arquivo (`<desenho>.obra`, na pasta do desenho) com a seção `cad` (a obra dele: geometria,
 vínculos, ajustes). Este programa não usa a `cad`, mas a PRESERVA ao gravar — senão o plugin perderia a obra dele.
@@ -92,12 +92,43 @@ def _linha_resultado(x):
     return saida
 
 
+def _escalares(d, limite=LIMITE_TEXTO):
+    """Só os valores simples de um objeto (texto cortado, número, bool, nulo): o que o pedido do cálculo usa."""
+    saida = {}
+    for k, v in list(d.items())[:50]:
+        if not isinstance(k, str):
+            continue
+        if isinstance(v, str):
+            saida[k[:64]] = v[:limite]
+        elif v is None or isinstance(v, (bool, int, float)):
+            saida[k[:64]] = v
+    return saida
+
+
+def pedido_limpo(pedido):
+    """TASK-256: o pedido do Montar Orçamento que gerou o resultado ({cabos, outros, projeto, obra}), para o Excel detalhado refazer o cálculo
+    ao abrir o `.obra` na tela do Resultado. None se não for um pedido."""
+    if not isinstance(pedido, dict) or not isinstance(pedido.get("cabos", []), list) or not isinstance(pedido.get("outros", []), list):
+        return None
+    saida = {k: [_escalares(x) for x in pedido.get(k, [])[:LIMITE_LINHAS_RESULTADO] if isinstance(x, dict)] for k in ("cabos", "outros")}
+    if isinstance(pedido.get("projeto"), str):
+        saida["projeto"] = _texto(pedido["projeto"], 64)
+    if isinstance(pedido.get("obra"), dict):
+        saida["obra"] = _escalares(pedido["obra"])
+    return saida
+
+
 def resultado_limpo(resultado):
-    """`{"assinatura": str, "linhas": [...]}` validado, ou None. A assinatura é a do cálculo que gerou as linhas (ver resultado_orcamento.html)."""
+    """`{"assinatura": str, "linhas": [...], "pedido"?: {...}}` validado, ou None. A assinatura é a do cálculo que gerou as linhas (ver resultado_orcamento.html);
+    o `pedido` (TASK-256) é o que foi calculado."""
     if not isinstance(resultado, dict) or not isinstance(resultado.get("linhas"), list):
         return None
     linhas = [_linha_resultado(x) for x in resultado["linhas"][:LIMITE_LINHAS_RESULTADO]]
-    return {"assinatura": _texto(resultado.get("assinatura"), 64), "linhas": [x for x in linhas if x is not None]}
+    saida = {"assinatura": _texto(resultado.get("assinatura"), 64), "linhas": [x for x in linhas if x is not None]}
+    pedido = pedido_limpo(resultado.get("pedido"))
+    if pedido is not None:
+        saida["pedido"] = pedido
+    return saida
 
 
 def montar(parcial: dict, existente: dict = None, projeto_codigo: str = "") -> str:

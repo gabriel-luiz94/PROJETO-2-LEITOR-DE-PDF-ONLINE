@@ -204,3 +204,14 @@ def test_quantidade_pedida_e_respeitada():
     cfu = ent("CFU", "R", {"7942038": 3, "SDEMU3601RD": 3}, {"CABO": "S04"}, filtro="6.CHAVE")
     linha = im.mapear_odd([cfu])["linhas"][0]
     assert (linha["item"], linha["qtd"]) == ("CHAVE FUSIVEL 3F", 1.0)
+
+
+def test_obra_guarda_o_pedido_do_resultado():
+    from services import projeto_obra as po
+    ped = {"cabos": [{"ativo": "S04 3 120", "operacao": "*I", "qtdAtivos": 3, "lixo": {"x": 1}}], "outros": [{"ativo": "1-N1(C)", "operacao": "I"}, "x"],
+           "projeto": "229", "obra": {"municipio": "RECIFE", "x": [1]}}
+    r = po.resultado_limpo({"assinatura": "a", "linhas": [], "pedido": ped})
+    assert r["pedido"] == {"cabos": [{"ativo": "S04 3 120", "operacao": "*I", "qtdAtivos": 3}], "outros": [{"ativo": "1-N1(C)", "operacao": "I"}],
+                           "projeto": "229", "obra": {"municipio": "RECIFE"}}
+    assert "pedido" not in po.resultado_limpo({"assinatura": "a", "linhas": []})        # .obra antigo continua valendo
+    assert "pedido" not in po.resultado_limpo({"assinatura": "a", "linhas": [], "pedido": {"cabos": "x"}})

@@ -1116,6 +1116,7 @@
                     <span><b>Simples</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Só as abas ODI e ODD, no layout do SAP.</span></span></label>
                 <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="detalhado" onchange="atualizarExportarExcel()">
                     <span><b>Detalhado</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">ODI e ODD + Título, Relatório ODI (quantidade de cada ativo e onde entra na ICP), Relatório ODD (lista da DESAT2) e Relatório unificado.</span></span></label>
+                <p id="xl-sem-pedido" style="display:none; margin:0 0 0 26px; font-size:0.78rem; color:#d29922;">Este resultado foi aberto sem o pedido do cálculo (arquivo .obra gravado antes desta versão): os Relatórios ODI/ODD só saem depois de um <b>Montar Orçamento</b> no Resumo.</p>
                 <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
                     Separar os ativos por parâmetros no Relatório ODI</label>
             </div>
@@ -1538,7 +1539,7 @@
                         log(`Orçamento gerado: ${data.resultado.length} item(ns) encontrado(s).`);
                         if (tinhaEdicoes) log('Recalculado com a base atual; as edições manuais do resultado anterior foram substituídas.');
                         renderRowsData(data.resultado);
-                        if (projetoAtivo) GridRProjeto.acompanharResultado(tbody, getRowsData, assinaturaCalculo);
+                        if (projetoAtivo) GridRProjeto.acompanharResultado(tbody, getRowsData, assinaturaCalculo, payload);
                     } else {
                         log('Cálculo finalizado. Nenhum item encontrado.');
                         tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:35px; color:var(--text-secondary);">Nenhum código encontrado na base para os itens selecionados.</td></tr>';
@@ -1591,7 +1592,7 @@
             revisaoCalculo++;
             calculando = false;
             assinaturaResultado = info?.resultado?.assinatura ?? null;
-            pedidoDoResultado = null;
+            pedidoDoResultado = (info && info.resultado && info.resultado.pedido) || null;          // TASK-256: .obra gravado com o pedido → Excel detalhado completo
             const linhas = info && info.resultado && Array.isArray(info.resultado.linhas) ? info.resultado.linhas : [];
             document.querySelectorAll('.alerta-calculo').forEach(n => n.remove());
             sapCopiadas.clear();
@@ -1599,7 +1600,7 @@
                 tbody.innerHTML = '';
                 renderRowsData(linhas);
                 log(`Resultado do projeto “${info.nome || ''}” (gravado no arquivo): ${linhas.length} item(ns).`);
-                GridRProjeto.acompanharResultado(tbody, getRowsData, info.resultado.assinatura || '');
+                GridRProjeto.acompanharResultado(tbody, getRowsData, info.resultado.assinatura || '', pedidoDoResultado);
             } else {
                 GridRProjeto.pararAcompanharResultado();
                 tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:35px; color:var(--text-secondary);">Este projeto não tem resultado gravado.<br>Volte ao Resumo e clique em "Montar Orçamento".</td></tr>';
@@ -2715,6 +2716,7 @@
             const det = formatoExcel() === 'detalhado';
             document.getElementById('xl-parametros').disabled = !det;
             document.getElementById('xl-parametros-rotulo').style.opacity = det ? '1' : '0.45';
+            document.getElementById('xl-sem-pedido').style.display = det && !pedidoDoResultado ? 'block' : 'none';
         }
         function fecharExportarExcel() { document.getElementById('modal-exportar-excel').style.display = 'none'; }
         async function confirmarExportarExcel() {
@@ -3209,7 +3211,7 @@
                 if (modoVisao === 'rec') applyAllFilters();
                 requestAnimationFrame(() => { document.querySelector('#visao-rec-wrap .table-scroll-wrapper').scrollTop = estado.scroll; });
                 if (estado.assinatura !== null && window.GridRProjeto?.ativo()) {
-                    GridRProjeto.acompanharResultado(tbody, getRowsData, estado.assinatura);
+                    GridRProjeto.acompanharResultado(tbody, getRowsData, estado.assinatura, estado.pedido);
                 }
             },
             suspender() {
