@@ -152,14 +152,15 @@ TABELAS = {"cabos": [{"operacao": "I", "ativo": "3xA35P(7,94)-13,8kV 50 m"}, {"o
 
 def test_relatorio_odi_totaliza_as_tabelas_como_digitadas():
     t = totalizar_tabelas(TABELAS)
-    assert [(x["ativo"], x["qtd"], x["modo"], x["obs"]) for x in t["cabos"]] == [
-        ("3xA35P(7,94)-13,8kV", 50, "LM", ""), ("3xC35-13,8kV", 80, "LM", "CABO REAPLICADO"),
-        ("3xA35P(7,94)-13,8kV", 60, "LV", ""), ("3xC25-13,8kV", 60, "LV", "CABO REAPLICADO")]
-    outros = {(x["ativo"], x["modo"], x["obs"]): x["qtd"] for x in t["outros"]}
+    assert [(x["ativo"], x["qtd"], x["modo"]) for x in t["CABOS MT"]] == [("3xA35P(7,94)-13,8kV", 50, "LM"), ("3xA35P(7,94)-13,8kV", 60, "LV")]
+    assert [(x["ativo"], x["qtd"], x["modo"], x["obs"]) for x in t["CABOS REAPLICADOS"]] == [
+        ("3xC35-13,8kV", 80, "LM", "CABO REAPLICADO"), ("3xC25-13,8kV", 60, "LV", "CABO REAPLICADO")]
+    outros = {(x["ativo"], x["modo"], x["obs"]): x["qtd"] for sec, ls in t.items() if not sec.startswith("CABOS") for x in ls}
     assert outros == {("12600D", "LM", ""): 1, ("CE4", "LM", ""): 1, ("FLABIT", "LM", ""): 1,
                       ("LD", "LM", "ITEM REAPLICADO"): 1, ("N1", "LM", "ITEM REAPLICADO"): 1,          # poste em linha M não conta (como no cálculo)
                       ("12600D CE4", "LV", ""): 1, ("FLBIT", "LV", ""): 1, ("IT-R", "LV", ""): 2,       # separados como o cálculo separa: sem vírgula é um item só
                       ("CE2", "LV", ""): 12600, ("FLABIT", "LV", ""): 1}
+    assert [x["ativo"] for x in t["POSTES"]] == ["12600D"]                                    # poste sem base: reconhecido pela notação compacta
 
 
 def test_abas_e_relatorios():
@@ -171,11 +172,13 @@ def test_abas_e_relatorios():
     assert [t.cell(i, 1).value for i in range(1, 10)] == ["Nº da nota", "Título", "Nº SAP", "Bairro", "Município", "UTD", "UTEP", "Projetista", "Data"]
     assert t.max_row == 9 and t["B1"].value == "5040035"                                              # só o cabeçalho, sem área/ICP/explicações
     r = wb["Relatório ODI"]
-    assert [c.value for c in r[1]] == ["ATIVO", "QTD", "UN", "MODO", "OBSERVAÇÃO"] and r["A2"].value == "CABOS"
+    assert [c.value for c in r[1]] == ["ATIVO", "QTD", "UN", "MODO", "OBSERVAÇÃO"] and r["A2"].value == "CABOS MT"
     assert [r.cell(3, j).value for j in range(1, 5)] == ["3xA35P(7,94)-13,8kV", 50, "m", "LM"]
+    col_a = [row[0] for row in r.iter_rows(values_only=True)]
+    assert [x for x in col_a if x in ("CABOS MT", "CABOS REAPLICADOS", "POSTES", "DEMAIS")] == ["CABOS MT", "CABOS REAPLICADOS", "POSTES", "DEMAIS"]
     linhas = {row[0]: row for row in r.iter_rows(min_row=1, values_only=True)}
     assert linhas["12600D"][2] == "UN"
-    assert linhas["CE2"][4] == "QUANTIDADE FORA DO COMUM" and r.cell([row[0] for row in r.iter_rows(values_only=True)].index("CE2") + 1, 1).fill.fgColor.rgb.endswith("FFC7CE")
+    assert linhas["CE2"][4] == "QUANTIDADE FORA DO COMUM" and r.cell(col_a.index("CE2") + 1, 1).fill.fgColor.rgb.endswith("FFC7CE")
     assert linhas["12600D CE4"][4] == "NÃO ENCONTRADO NA BASE"                                      # vem do nao_encontrados do cálculo
     assert linhas["LD"][4] == "ITEM REAPLICADO" and not r.cell(3, 1).fill.fgColor.rgb.endswith("FFC7CE")
     d = wb["Relatório ODD"]
@@ -188,9 +191,9 @@ def test_abas_e_relatorios():
 
 
 def test_sem_tabelas_usa_os_ativos_do_calculo():
-    wb = abrir(gerar_relatorio_xlsx(ODI, [], None, CALC))
+    wb = abrir(gerar_relatorio_xlsx(ODI, [], None, CALC, nomes={"12600D": "POSTE 12/600"}))
     r = wb["Relatório ODI"]
-    assert (r["A2"].value, r["A3"].value, r["B3"].value, r["C3"].value, r["D3"].value) == ("DEMAIS ATIVOS", "12600D", 1, "UN", "LM")
+    assert (r["A2"].value, r["A3"].value, r["B3"].value, r["C3"].value, r["D3"].value) == ("POSTES", "POSTE 12/600", 1, "UN", "LM")
     wb = abrir(gerar_relatorio_xlsx(ODI, [], None, None))
     assert wb["Relatório ODD"].max_row == 1
 
@@ -214,10 +217,28 @@ def test_rota_simples_e_detalhado(client):
     exp = lambda **k: client.post("/api/orcamento/exportar-xlsx", json=dict(corpo, **k), headers=h)
     assert abrir(exp(formato="simples").content).sheetnames == ["ODI", "ODD"]
     r = abrir(exp(formato="detalhado").content)["Relatório ODI"]
-    assert [(r.cell(i, 1).value, r.cell(i, 2).value) for i in (3, 4)] == [("N1(C)", 2), ("N1(D)", 1)]   # o texto das tabelas, como foi digitado
+    assert (r["A2"].value, r["A3"].value, r["B3"].value) == ("ESTRUTURA MT", "N1", 3)               # parênteses = parâmetros: fora do nome, quantidades somadas
+    r = abrir(exp(formato="detalhado", parametros=True).content)["Relatório ODI"]
+    assert [c.value for c in r[1]][:2] == ["ATIVO", "PARÂMETROS"]
+    assert [(r.cell(i, 1).value, r.cell(i, 2).value, r.cell(i, 3).value) for i in (3, 4)] == [("N1", "C", 2), ("N1", "D", 1)]
     assert exp(formato="outro").status_code == 400
     assert exp(formato="detalhado", pedido="x").status_code == 400
     assert exp(formato="detalhado", cabecalho="x").status_code == 400
+
+
+def test_rota_nomes_do_projeto(client):
+    h = {"Authorization": f"Bearer {create_jwt_token('u', 'u@x.com', 'operador')}"}
+    url = "/api/vinculacao-config/nomes-relatorio"
+    assert client.get(url + "?projeto_codigo=XYZ", headers=h).json()["nomes"] == []
+    r = client.post(url, json={"projeto_codigo": "XYZ", "nomes": [{"ativo": "n1", "nome": "ESTRUTURA N1"}, {"ativo": "LD", "nome": ""}, {"ativo": " ", "nome": "x"}]}, headers=h)
+    assert r.status_code == 200 and r.json()["nomes"] == [{"ativo": "N1", "nome": "ESTRUTURA N1"}, {"ativo": "LD", "nome": ""}]
+    assert client.get(url + "?projeto_codigo=XYZ", headers=h).json()["nomes"][0] == {"ativo": "N1", "nome": "ESTRUTURA N1"}
+    from routers.vinculacao_config import nomes_relatorio_do_projeto
+    assert nomes_relatorio_do_projeto("XYZ") == {"N1": "ESTRUTURA N1"}                               # NOME vazio = fica o ativo
+    corpo = {"odi": [], "odd": [], "formato": "detalhado", "projeto": "XYZ",
+             "pedido": {"cabos": [], "outros": [], "projeto": "XYZ", "tabelas": {"cabos": [], "outros": [{"operacao": "I", "ativo": "N1(C), LD"}]}}}
+    r = abrir(client.post("/api/orcamento/exportar-xlsx", json=corpo, headers=h).content)["Relatório ODI"]
+    assert {row[0] for row in r.iter_rows(min_row=3, values_only=True)} >= {"ESTRUTURA N1", "LD"}
 
 
 def test_quantidade_pedida_e_respeitada():

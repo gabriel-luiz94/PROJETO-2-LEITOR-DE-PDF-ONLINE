@@ -31,7 +31,7 @@ def _config_salva(projeto_codigo: str):
             res = supabase.table("vinculacao_config").select("config_json").eq("projeto_codigo", projeto_codigo).execute()
             if res.data:
                 cfg = json.loads(res.data[0]["config_json"])
-                if isinstance(cfg, dict) and (cfg.get("cabos") or cfg.get("estruturas") or cfg.get("scripts") or cfg.get("dicionario_cabos") or cfg.get("postes") or cfg.get("exportacao")):
+                if isinstance(cfg, dict) and (cfg.get("cabos") or cfg.get("estruturas") or cfg.get("scripts") or cfg.get("dicionario_cabos") or cfg.get("postes") or cfg.get("exportacao") or cfg.get("nomes_relatorio")):
                     return cfg
         except Exception as e:
             logger.warning(f"Falha ao buscar vinculacao_config no Supabase: {e}")
@@ -60,7 +60,13 @@ def perfil_do_projeto(nome_ou_codigo: str):
     return parte_do_projeto(nome_ou_codigo, "exportacao")
 
 
-def parte_do_projeto(nome_ou_codigo: str, parte: str):
+def nomes_relatorio_do_projeto(nome_ou_codigo: str) -> dict:
+    """TASK-257: {ATIVO: NOME} do Relatório ODI salvo para o projeto (só os que têm NOME)."""
+    lista = parte_do_projeto(nome_ou_codigo, "nomes_relatorio", list) or []
+    return {r["ativo"]: r["nome"] for r in vr.normalizar_nomes_relatorio(lista) if r["nome"]}
+
+
+def parte_do_projeto(nome_ou_codigo: str, parte: str, tipo=dict):
     chave = str(nome_ou_codigo or "").strip()
     if not chave:
         return None
@@ -76,7 +82,7 @@ def parte_do_projeto(nome_ou_codigo: str, parte: str):
         conn.close()
     for c in codigos:
         cfg = _config_salva(c)
-        if isinstance(cfg, dict) and isinstance(cfg.get(parte), dict):
+        if isinstance(cfg, dict) and isinstance(cfg.get(parte), tipo):
             return cfg[parte]
     return None
 
@@ -133,3 +139,23 @@ def get_vinculacao_config(projeto_codigo: str = "DEFAULT"):
 @router.post("")
 def post_vinculacao_config(payload: ConfigPayload):
     return salvar_config(payload.projeto_codigo, payload.config)
+
+
+class NomesPayload(BaseModel):
+    projeto_codigo: str
+    nomes: list
+
+
+@router.get("/nomes-relatorio")
+def get_nomes_relatorio(projeto_codigo: str = "DEFAULT"):
+    """TASK-257: a tabela ATIVO → NOME do Relatório ODI do projeto (Painel Admin)."""
+    return {"nomes": obter_config(projeto_codigo).get("nomes_relatorio") or []}
+
+
+@router.post("/nomes-relatorio")
+def post_nomes_relatorio(payload: NomesPayload):
+    """TASK-257: grava só a tabela de nomes; o resto da configuração do projeto fica como está (a efetiva, se ainda não havia uma salva)."""
+    cfg = obter_config(payload.projeto_codigo)
+    cfg["nomes_relatorio"] = vr.normalizar_nomes_relatorio(payload.nomes)
+    salvar_config(payload.projeto_codigo, cfg)
+    return {"status": "success", "nomes": cfg["nomes_relatorio"]}

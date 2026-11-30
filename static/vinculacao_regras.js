@@ -36,6 +36,7 @@
             if (Array.isArray(cfg.ordem_maior) && cfg.ordem_maior.length) c.ordem_maior = cfg.ordem_maior.map(x => trim(x).toUpperCase());
             else if (DC && DC.ordemMaiorPadrao(c.dicionario_cabos).length) c.ordem_maior = DC.ordemMaiorPadrao(c.dicionario_cabos);
             c.scripts = (cfg.scripts || []).filter(s => s && typeof s === 'object' && !Array.isArray(s));
+            if (Array.isArray(cfg.nomes_relatorio) && cfg.nomes_relatorio.length) c.nomes_relatorio = cfg.nomes_relatorio;      // TASK-257: salvar a vinculação não apaga a tabela de nomes do relatório
         }
         return c;
     }

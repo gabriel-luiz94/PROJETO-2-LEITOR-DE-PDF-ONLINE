@@ -64,6 +64,9 @@ def normalizar_config(cfg) -> dict:
             c["postes"] = cfg["postes"]
         if isinstance(cfg.get("exportacao"), dict):                                                      # TASK-176: perfil de exportação (sem ele, o de Neoenergia)
             c["exportacao"] = cfg["exportacao"]
+        nomes = normalizar_nomes_relatorio(cfg.get("nomes_relatorio"))
+        if nomes:                                                                                         # TASK-257: ATIVO → NOME no Relatório ODI do Excel
+            c["nomes_relatorio"] = nomes
         om = cfg.get("ordem_maior")
         if isinstance(om, list) and om:
             c["ordem_maior"] = [_trim(x).upper() for x in om]
@@ -88,10 +91,24 @@ def config_de_legado(regras_legadas) -> dict:
     return c
 
 
+LIMITE_NOMES_RELATORIO = 2000
+
+
+def normalizar_nomes_relatorio(nomes) -> list:
+    """TASK-257: tabela ATIVO → NOME do Relatório ODI: [{"ativo", "nome"}] sem linhas vazias nem ATIVO repetido (fica o último); NOME vazio = mantém o ativo."""
+    saida = {}
+    for r in nomes if isinstance(nomes, list) else []:
+        if isinstance(r, dict) and _trim(r.get("ativo")):
+            saida[_trim(r["ativo"]).upper()] = {"ativo": _trim(r["ativo"]).upper()[:120], "nome": _trim(r.get("nome"))[:200]}
+    return list(saida.values())[:LIMITE_NOMES_RELATORIO]
+
+
 def validar_config(cfg) -> list:
     erros = []
     if not isinstance(cfg, dict):
         return ["A configuração precisa ser um objeto."]
+    if cfg.get("nomes_relatorio") is not None and not isinstance(cfg.get("nomes_relatorio"), list):
+        erros.append("nomes_relatorio: precisa ser uma lista de {ativo, nome}.")
     erros.extend(_dc.validar(cfg.get("dicionario_cabos")))                                              # TASK-173
     erros.extend(_cp.validar(cfg.get("postes")))                                                         # TASK-174
     erros.extend(_pe.validar(cfg.get("exportacao")))                                                     # TASK-176

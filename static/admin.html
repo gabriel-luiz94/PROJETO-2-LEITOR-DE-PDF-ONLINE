@@ -87,6 +87,31 @@
         </div>
     </div>
 
+    <!-- TASK-257: nomes dos ativos no Relatório ODI do Excel detalhado, por projeto -->
+    <div class="max-w-5xl mx-auto glass rounded-xl p-6 shadow-2xl mt-8">
+        <div class="flex flex-wrap items-end gap-4 mb-3">
+            <div class="flex-1 min-w-[240px]">
+                <h2 class="text-lg font-semibold mb-1">Nomes no relatório do Excel</h2>
+                <p class="text-sm text-[#8b949e]">No <strong>Relatório ODI</strong> do Excel detalhado, o ativo da coluna ATIVO aparece com o NOME desta tabela. NOME vazio = fica o próprio ativo. Vale para o projeto escolhido. Dá para colar duas colunas do Excel (ATIVO e NOME) no primeiro campo.</p>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-[#c9d1d9] mb-1" for="nomesProjeto">Projeto</label>
+                <select id="nomesProjeto" class="block px-3 py-2 border border-[#30363d] bg-[#0d1117] text-white rounded-md"></select>
+            </div>
+        </div>
+        <table class="min-w-full text-left text-sm">
+            <thead class="uppercase tracking-wider border-b border-[#30363d]">
+                <tr><th class="px-3 py-2 w-2/5">Ativo</th><th class="px-3 py-2">Nome</th><th class="px-3 py-2 w-10"></th></tr>
+            </thead>
+            <tbody id="nomesCorpo" class="divide-y divide-[#30363d]"></tbody>
+        </table>
+        <div class="flex gap-3 mt-4">
+            <button type="button" id="nomesAdicionar" class="px-4 py-2 rounded-md border border-[#30363d] text-sm hover:bg-[#21262d]">+ Linha</button>
+            <button type="button" id="nomesSalvar" class="btn-primary px-4 py-2 rounded-md font-semibold text-sm">Salvar nomes</button>
+            <span id="nomesStatus" class="text-sm text-[#8b949e] self-center"></span>
+        </div>
+    </div>
+
     <!-- Modo autônomo (TASK-031): tela de controle em /autonomo -->
     <div class="max-w-5xl mx-auto glass rounded-xl p-6 shadow-2xl mt-8 flex flex-wrap items-center gap-4">
         <div class="flex-1 min-w-[240px]">
