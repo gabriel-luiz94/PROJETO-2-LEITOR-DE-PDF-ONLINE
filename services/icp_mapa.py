@@ -166,8 +166,8 @@ def _cabo_odi(e):
     return {"bloco": bloco, "linha": bloco["l"] + (1 if lv else 0), "valor": valor, "unidade": {"KM3": "km de linha", "KM1": "km", "M3": "m de linha", "M": "m"}[unidade], "obs": obs, "cabo": True}
 
 
-def mapear_odi(entidades) -> dict:
-    """Linhas do relatório (uma por tipo + ativo + parâmetros + modo) e o preenchimento por bloco (célula da quantidade, ajustes da coluna G, itens avulsos)."""
+def mapear_odi(entidades, com_parametros=True) -> dict:
+    """Linhas do relatório (uma por tipo + ativo + modo; com `com_parametros`, também por parâmetros) e o preenchimento por bloco (célula da quantidade, ajustes da coluna G, itens avulsos)."""
     dados = carregar()
     grupos, blocos = {}, {}
     sem_bloco = []
@@ -175,7 +175,7 @@ def mapear_odi(entidades) -> dict:
         if not instalando(e.get("operacao")):
             continue
         tot = _totais(e, "I")
-        chave = (tipo_da_entidade(e), e["ativo"], parametros(e), modo(e["operacao"]))
+        chave = (tipo_da_entidade(e), e["ativo"], parametros(e) if com_parametros else "", modo(e["operacao"]))
         g = grupos.setdefault(chave, {"tipo": chave[0], "ativo": chave[1], "parametros": chave[2], "modo": chave[3], "qtd": 0.0, "desc": e.get("desc", ""),
                                       "origem": e.get("origem", ""), "icp": {}, "obs": set()})
         g["qtd"] += float(e.get("comprimento") or 0) if e.get("origem") == "CABOS" and e.get("comprimento") else float(e.get("qtd") or 0)

@@ -72,6 +72,7 @@ def test_n1_linha_viva_isoladores_no_fator():
     assert [(a["celula"], a["valor"]) for a in b["ajustes"]] == [("G12", 3.0)]     # a ICP deixa o isolador para o projetista; LV já é o padrão
     assert not b["avisos"] and not b["avulsos"]
     assert m["linhas"][0]["modo"] == "LV" and m["linhas"][0]["parametros"] == "poste=12600D, cabo=S04"
+    assert im.mapear_odi([N1_LV], com_parametros=False)["linhas"][0]["parametros"] == ""
 
 
 def test_n1_linha_morta_troca_a_mao_de_obra():
@@ -178,13 +179,18 @@ def client(tmp_path, monkeypatch):
     return TestClient(appmod.app)
 
 
-def test_rota_refaz_o_calculo_do_pedido(client):
+def test_rota_simples_e_detalhado(client):
     h = {"Authorization": f"Bearer {create_jwt_token('u', 'u@x.com', 'operador')}"}
-    corpo = {"odi": [{"mdo": "M", "codigo": "k1c", "desc": "x", "qtd": 2}], "odd": [], "cabecalho": {"titulo": "T"},
-             "pedido": {"cabos": [], "outros": [{"ativo": "2-N1(C)", "operacao": "I"}], "projeto": ""}}
-    r = client.post("/api/orcamento/exportar-xlsx", json=corpo, headers=h)
-    assert r.status_code == 200
-    wb = abrir(r.content)
-    assert wb["Relatório ODI"]["B3"].value == "N1" and wb["Relatório ODI"]["C3"].value == "tipo=C"
-    assert client.post("/api/orcamento/exportar-xlsx", json=dict(corpo, pedido="x"), headers=h).status_code == 400
-    assert client.post("/api/orcamento/exportar-xlsx", json=dict(corpo, cabecalho="x"), headers=h).status_code == 400
+    corpo = {"odi": [{"mdo": "M", "codigo": "k1c", "desc": "x", "qtd": 2}, {"mdo": "M", "codigo": "k1d", "desc": "y", "qtd": 1}], "odd": [],
+             "cabecalho": {"titulo": "T"}, "pedido": {"cabos": [], "outros": [{"ativo": "2-N1(C)", "operacao": "I"}, {"ativo": "1-N1(D)", "operacao": "I"}], "projeto": ""}}
+    exp = lambda **k: client.post("/api/orcamento/exportar-xlsx", json=dict(corpo, **k), headers=h)
+    assert abrir(exp(formato="simples").content).sheetnames == ["ODI", "ODD"]
+    wb = abrir(exp(formato="detalhado").content)                                      # padrão do detalhado: uma linha por ativo, quantidades somadas
+    assert wb["Relatório ODI"]["C1"].value == "MODO" and (wb["Relatório ODI"]["B3"].value, wb["Relatório ODI"]["D3"].value) == ("N1", 3)
+    assert wb["Relatório ODI"]["B4"].value != "N1"
+    wb = abrir(exp(formato="detalhado", parametros=True).content)                    # com parâmetros: uma linha por combinação
+    linhas = [(r[1], r[2], r[4]) for r in wb["Relatório ODI"].iter_rows(min_row=3, max_row=4, values_only=True)]
+    assert sorted(linhas) == [("N1", "tipo=C", 2), ("N1", "tipo=D", 1)]
+    assert exp(formato="outro").status_code == 400
+    assert exp(formato="detalhado", pedido="x").status_code == 400
+    assert exp(formato="detalhado", cabecalho="x").status_code == 400

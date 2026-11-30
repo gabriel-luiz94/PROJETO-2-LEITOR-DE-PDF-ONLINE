@@ -1,4 +1,4 @@
-"""services/exportar_relatorio_xlsx.py — "Exportar Excel" do Resultado do Orçamento com o relatório completo (TASK-256).
+"""services/exportar_relatorio_xlsx.py — "Exportar Excel" DETALHADO do Resultado do Orçamento (TASK-256); o SIMPLES é o services/exportar_xlsx.py (só ODI e ODD).
 
 Abas: Título (cabeçalho, onde vai cada campo no DASHBORD da ICP, conferência e avisos) · ODI e ODD (layout SAP de sempre, services/exportar_xlsx.py) ·
 Relatório ODI (ativos instalados e onde entram na ICP: bloco, célula, valor e ajustes) · Relatório ODD (lista da DESAT2 da ICP, pronta para colar) ·
@@ -127,9 +127,10 @@ def _aba_titulo(wb, cab, perfil, conferencia, avisos, s):
 
 # ─────────────────────────── Relatório ODI ───────────────────────────
 
-def _aba_rel_odi(wb, mapa, s):
+def _aba_rel_odi(wb, mapa, s, com_parametros=False):
+    """Uma linha por ativo com a quantidade somada (por modo); com `com_parametros`, uma linha por combinação de parâmetros."""
     ws = wb.create_sheet("Relatório ODI")
-    cols = ["TIPO", "ATIVO", "PARÂMETROS", "MODO", "QTD", "UNID", "ABA NA ICP", "BLOCO NA ICP", "CÉLULA", "VALOR NA ICP", "OBSERVAÇÃO"]
+    cols = ["TIPO", "ATIVO"] + (["PARÂMETROS"] if com_parametros else []) + ["MODO", "QTD", "UNID", "ABA NA ICP", "BLOCO NA ICP", "CÉLULA", "VALOR NA ICP", "OBSERVAÇÃO"]
     _cab(ws, 1, cols, s)
     l = 2
     if mapa is None:
@@ -145,11 +146,14 @@ def _aba_rel_odi(wb, mapa, s):
         c.font = s["Font"](name=FONTE, bold=True)
         c.fill = s["Fill"]("solid", fgColor=CINZA_CLARO)
         l += 1
+        k = 1 if com_parametros else 0
         for x in linhas:
-            _linha(ws, l, [x["tipo"], x["ativo"], x["parametros"], x["modo"], _num(x["qtd"]), x["unidade"], x["aba"], x["bloco"], x["celula"],
-                           _num(x["valor"].replace(",", ".")) if x["valor"] and ";" not in x["valor"] else x["valor"], x["obs"]], s, centro=(1, 4, 5, 6, 9, 10))
+            valor = _num(x["valor"].replace(",", ".")) if x["valor"] and ";" not in x["valor"] else x["valor"]
+            _linha(ws, l, [x["tipo"], x["ativo"]] + ([x["parametros"]] if com_parametros else []) + [x["modo"], _num(x["qtd"]), x["unidade"], x["aba"], x["bloco"],
+                           x["celula"], valor, x["obs"]], s, centro=tuple(c + k for c in (1, 3, 4, 5, 8, 9)))
             l += 1
-    _nota(ws, l, "Agrupado por modo, tipo, ativo e parâmetros (linhas iguais somam a QTD). Cabos: QTD em metros de linha; na ICP o valor vai em km (o bloco multiplica pelas 3 fases).")
+    _nota(ws, l, ("Agrupado por modo, tipo, ativo e parâmetros" if com_parametros else "Quantidade somada de cada ativo, por modo")
+          + " (linhas iguais somam a QTD). Cabos: QTD em metros de linha; na ICP o valor vai em km (o bloco multiplica pelas 3 fases).")
     l += 2
 
     _titulo(ws, l, "PREENCHIMENTO DA ICP (para a ICP dar o mesmo ODI)", s)
@@ -347,8 +351,9 @@ def conferir(odi, odd, entidades) -> list:
     return saida
 
 
-def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None) -> bytes:
-    """Bytes do .xlsx completo. `calculo` = saída do processar_calculo(com_entidades=True) para o pedido da tela (None: só ODI/ODD e o cabeçalho)."""
+def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, com_parametros=False) -> bytes:
+    """Bytes do .xlsx detalhado. `calculo` = saída do processar_calculo(com_entidades=True) para o pedido da tela (None: só ODI/ODD e o cabeçalho).
+    `com_parametros`: o Relatório ODI separa o ativo por parâmetros (padrão: uma linha por ativo, quantidades somadas)."""
     odi, odd = _validar("ODI", odi), _validar("ODD", odd)
     if cabecalho is not None and not isinstance(cabecalho, dict):
         raise ErroExportacao("cabecalho: precisa ser um objeto.")
@@ -363,7 +368,7 @@ def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None) ->
     refs = _aba_titulo(wb, cabecalho or {}, perfil_n, conferir(odi, odd, entidades) if entidades is not None else None, avisos, s)
     _planilha(wb.create_sheet("ODI"), odi, perfil)
     _planilha(wb.create_sheet("ODD"), odd, perfil)
-    _aba_rel_odi(wb, icp_mapa.mapear_odi(entidades) if entidades is not None else None, s)
+    _aba_rel_odi(wb, icp_mapa.mapear_odi(entidades, com_parametros) if entidades is not None else None, s, com_parametros)
     _aba_rel_odd(wb, icp_mapa.mapear_odd(entidades) if entidades is not None else None, s)
     _aba_unificado(wb, perfil_n, refs, len(odi), len(odd), s)
     buf = io.BytesIO()

@@ -8,7 +8,7 @@
 
 ## Exportar Excel com relatório completo e preenchimento da ICP · TASK-256
 
-O Exportar Excel do Resultado gera as abas Título, ODI e ODD (SAP), Relatório ODI, Relatório ODD e Relatório unificado. O servidor refaz o cálculo do pedido da tela para saber de qual ativo veio cada código e diz onde cada ativo entra na ICP V1.62: bloco, célula, fatores da coluna G e lista da DESAT2. Conferido aplicando o relatório na ICP pelo LibreOffice. Falta validar a tela no navegador e o arquivo no Excel do Windows. A ICP ainda soma sozinha alguns itens fora dos blocos (cartucho, transporte). [TASK-256](tasks/TASK-256-30-11-2026.md).
+O Exportar Excel do Resultado tem dois formatos. O Simples gera só ODI e ODD. O Detalhado gera Título, ODI e ODD (SAP), Relatório ODI (uma linha por ativo; separar por parâmetros é opcional), Relatório ODD e Relatório unificado. O servidor refaz o cálculo do pedido da tela para saber de qual ativo veio cada código e diz onde cada ativo entra na ICP V1.62: bloco, célula, fatores da coluna G e lista da DESAT2. Conferido aplicando o relatório na ICP pelo LibreOffice. Falta validar a tela no navegador e o arquivo no Excel do Windows. A ICP ainda soma sozinha alguns itens fora dos blocos (cartucho, transporte). [TASK-256](tasks/TASK-256-30-11-2026.md).
 
 ## Conversão visual CADSuite · TASK-255
 

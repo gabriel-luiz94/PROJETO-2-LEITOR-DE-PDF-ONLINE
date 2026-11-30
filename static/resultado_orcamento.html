@@ -936,7 +936,7 @@
                     Copiar
                 </button>
 
-                <button class="btn-action sap-only" id="btn-exportar-xlsx" onclick="exportarExcelSap()" title="Exportar o Excel: ODI e ODD (SAP), Título, Relatório ODI/ODD com o preenchimento da ICP e o Relatório unificado">
+                <button class="btn-action sap-only" id="btn-exportar-xlsx" onclick="exportarExcelSap()" title="Exportar Excel: simples (ODI e ODD) ou detalhado (relatório completo com o preenchimento da ICP)">
                     <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/></svg>
                     Exportar Excel
                 </button>
@@ -1100,6 +1100,28 @@
             <div class="modal-footer">
                 <button onclick="fecharRelatorioPdf()" class="btn-action">Cancelar</button>
                 <button onclick="gerarRelatoriosPdf()" class="btn-action" id="rel-gerar" style="font-weight:600">Gerar ODI e ODD</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TASK-256: Exportar Excel — simples (ODI e ODD) ou detalhado (relatório completo) -->
+    <div id="modal-exportar-excel" class="modal-backdrop">
+        <div class="modal-card" style="max-width:520px">
+            <div class="modal-header">
+                <h2 class="modal-title">Exportar Excel</h2>
+                <button class="modal-close-btn" onclick="fecharExportarExcel()">✕</button>
+            </div>
+            <div class="modal-body" style="display:flex; flex-direction:column; gap:10px;">
+                <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="simples" onchange="atualizarExportarExcel()">
+                    <span><b>Simples</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Só as abas ODI e ODD, no layout do SAP.</span></span></label>
+                <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="detalhado" onchange="atualizarExportarExcel()">
+                    <span><b>Detalhado</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">ODI e ODD + Título, Relatório ODI (quantidade de cada ativo e onde entra na ICP), Relatório ODD (lista da DESAT2) e Relatório unificado.</span></span></label>
+                <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
+                    Separar os ativos por parâmetros no Relatório ODI</label>
+            </div>
+            <div class="modal-footer">
+                <button onclick="fecharExportarExcel()" class="btn-action">Cancelar</button>
+                <button onclick="confirmarExportarExcel()" class="btn-action" id="xl-exportar" style="font-weight:600">Exportar</button>
             </div>
         </div>
     </div>
@@ -2675,19 +2697,42 @@
             if (!cab.data) cab.data = new Date().toLocaleDateString('pt-BR');
             return cab;
         }
-        async function exportarExcelSap() {
+        function opcoesExcelLidas() { try { return JSON.parse(localStorage.getItem('exportar_excel_opcoes') || '{}') || {}; } catch (e) { return {}; } }
+        function exportarExcelSap() {
+            if (!linhasVisiveisSap('odi').length && !linhasVisiveisSap('odd').length) return alert('Não há dados para exportar.');
+            const op = opcoesExcelLidas();
+            document.querySelectorAll('input[name="xl-formato"]').forEach(r => { r.checked = r.value === (op.formato === 'detalhado' ? 'detalhado' : 'simples'); });
+            document.getElementById('xl-parametros').checked = !!op.parametros;
+            atualizarExportarExcel();
+            document.getElementById('modal-exportar-excel').style.display = 'flex';
+        }
+        function formatoExcel() { const r = document.querySelector('input[name="xl-formato"]:checked'); return r ? r.value : 'simples'; }
+        function atualizarExportarExcel() {
+            const det = formatoExcel() === 'detalhado';
+            document.getElementById('xl-parametros').disabled = !det;
+            document.getElementById('xl-parametros-rotulo').style.opacity = det ? '1' : '0.45';
+        }
+        function fecharExportarExcel() { document.getElementById('modal-exportar-excel').style.display = 'none'; }
+        async function confirmarExportarExcel() {
+            const formato = formatoExcel(), parametros = document.getElementById('xl-parametros').checked;
+            try { localStorage.setItem('exportar_excel_opcoes', JSON.stringify({ formato, parametros })); } catch (e) { /* sem localStorage: não lembra */ }
+            fecharExportarExcel();
+            await exportarExcel(formato, parametros);
+        }
+        async function exportarExcel(formato, parametros) {
             const odi = linhasVisiveisSap('odi'), odd = linhasVisiveisSap('odd');
             if (!odi.length && !odd.length) return alert('Não há dados para exportar.');
             const numObra = document.getElementById('obra-numero').value.trim() || 'EXPORT';
             const selectUf = document.getElementById('obra-uf');
             const prefix = selectUf.options[selectUf.selectedIndex]?.dataset.codigo || '000';
-            const filename = `${prefix}_${numObra}_SAP.xlsx`;
+            const detalhado = formato === 'detalhado';
+            const filename = `${prefix}_${numObra}_${detalhado ? 'ORCAMENTO' : 'SAP'}.xlsx`;
             try {
                 log('Gerando o Excel...', true);
-                // TASK-256: relatório completo — o servidor refaz o cálculo do pedido desta tela para ligar cada código ao ativo (Relatório ODI/ODD e preenchimento da ICP)
-                const res = await fetch('/api/orcamento/exportar-xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '',
-                        cabecalho: cabecalhoDoExcel(), pedido: pedidoDoResultado || null }) });
+                // TASK-256: no detalhado o servidor refaz o cálculo do pedido desta tela para ligar cada código ao ativo (Relatório ODI/ODD e preenchimento da ICP)
+                const corpo = { odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '', formato };
+                if (detalhado) Object.assign(corpo, { parametros: !!parametros, cabecalho: cabecalhoDoExcel(), pedido: pedidoDoResultado || null });
+                const res = await fetch('/api/orcamento/exportar-xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
                 if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || ('HTTP ' + res.status)); }
                 const blob = await res.blob();
                 if (window.showSaveFilePicker) {
