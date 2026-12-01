@@ -941,6 +941,10 @@
                     Exportar Excel
                 </button>
 
+                <button class="btn-action sap-only" id="btn-conferir-icp" onclick="conferirComIcp()" style="display:none" title="Confere o orçamento com a lista que a própria ICP gera (código a código, com os ativos de origem), sem gerar arquivo">
+                    Conferir com a ICP
+                </button>
+
                 <button class="btn-action sap-only" id="btn-relatorio-pdf" onclick="abrirRelatorioPdf()" title="Gerar os relatórios ODI e ODD em PDF no formato da nota do SAP">
                     <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5L14 4.5zM9.5 3A1.5 1.5 0 0 0 11 4.5h2.5L9.5 0v3z"/></svg>
                     Relatórios PDF
@@ -1122,6 +1126,7 @@
                     <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera lançado como avulso no fim da ODI e da ODD. As macros continuam funcionando.</span></span></label>
                 <div id="xl-icp-campos" style="display:none; margin-left:26px; flex-direction:column; gap:6px; font-size:0.85rem;">
                     <label>Planilha ICP (.xlsb): <input type="file" id="xl-icp-arquivo" accept=".xlsb" class="form-file-input"></label>
+                    <div id="xl-icp-guardada" style="font-size:0.8rem; color:var(--text-secondary);"></div>
                     <div id="xl-icp-do-titulo" style="font-size:0.8rem; color:var(--text-secondary);"></div>
                     <label id="xl-icp-area-rotulo">Área: <select id="xl-icp-area" class="modal-input"></select></label>
                     <label id="xl-icp-tipo-rotulo">Tipo da nota: <select id="xl-icp-tipo" class="modal-input" onchange="atualizarExportarExcel()"></select></label>
@@ -1134,6 +1139,31 @@
             <div class="modal-footer">
                 <button onclick="fecharExportarExcel()" class="btn-action">Cancelar</button>
                 <button onclick="confirmarExportarExcel()" class="btn-action" id="xl-exportar" style="font-weight:600">Exportar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TASK-273: Conferir com a ICP — diferenças código a código entre a lista que a ICP gera e a do OrçaCore, com os ativos de origem -->
+    <div id="modal-conferir-icp" class="modal-backdrop">
+        <div class="modal-card" style="max-width:1000px; width:96vw;">
+            <div class="modal-header">
+                <h2 class="modal-title">Conferir com a ICP</h2>
+                <button class="modal-close-btn" onclick="fecharConferirIcp()">✕</button>
+            </div>
+            <div class="modal-body" style="display:flex; flex-direction:column; gap:8px;">
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:0.82rem;">
+                    <span id="cf-icp-nome" style="color:var(--text-secondary);"></span>
+                    <button class="btn-action" id="cf-icp-trocar" onclick="trocarIcpGuardada()">Trocar ICP</button>
+                    <input type="file" id="cf-icp-arquivo" accept=".xlsb" style="display:none">
+                </div>
+                <div id="cf-resumo" role="status" style="font-weight:600;"></div>
+                <div id="cf-filtro" style="font-size:0.78rem; color:var(--text-secondary);"></div>
+                <div id="cf-tabela" style="overflow:auto; max-height:56vh; border:1px solid var(--border-default,#30363d); border-radius:6px;"></div>
+            </div>
+            <div class="modal-footer">
+                <button onclick="copiarConferenciaIcp()" class="btn-action" id="cf-copiar">Copiar (TSV)</button>
+                <button onclick="baixarConferenciaIcp()" class="btn-action" id="cf-csv">Baixar CSV</button>
+                <button onclick="fecharConferirIcp()" class="btn-action">Fechar</button>
             </div>
         </div>
     </div>
@@ -2747,6 +2777,7 @@
             const op = opcoesExcelLidas();
             document.querySelectorAll('input[name="xl-formato"]').forEach(r => { r.checked = r.value === (['detalhado', 'icp'].includes(op.formato) ? op.formato : 'simples'); });
             carregarIcpTitulo().then(atualizarExportarExcel).catch(e => console.warn('Listas da ICP:', e));
+            icpGuardada(projetoDaTela()).then(f => { document.getElementById('xl-icp-guardada').textContent = f ? `ICP guardada neste navegador: ${f.name}${f.guardadaEm ? ' · ' + dataBr(f.guardadaEm) : ''} — será usada se você não escolher outra.` : ''; });
             document.getElementById('xl-parametros').checked = !!op.parametros;
             atualizarExportarExcel();
             document.getElementById('modal-exportar-excel').style.display = 'flex';
@@ -2776,8 +2807,11 @@
         function fecharExportarExcel() { document.getElementById('modal-exportar-excel').style.display = 'none'; }
         async function confirmarExportarExcel() {
             const formato = formatoExcel(), parametros = document.getElementById('xl-parametros').checked;
-            const icp = opcoesIcp(), arquivo = document.getElementById('xl-icp-arquivo').files[0];
+            const icp = opcoesIcp();
+            let arquivo = document.getElementById('xl-icp-arquivo').files[0];
             if (formato === 'icp') {
+                if (!arquivo) arquivo = await icpGuardada(projetoDaTela());            // TASK-273: a ICP guardada neste navegador (por projeto)
+                else icpGuardar(projetoDaTela(), arquivo);
                 if (!arquivo) return alert('Escolha o arquivo da planilha ICP (.xlsb).');
                 if (!pedidoDoResultado) return alert('Este resultado não tem o pedido do cálculo: faça um Montar Orçamento no Resumo e exporte de novo.');
             }
@@ -2817,12 +2851,146 @@
                 log(`ICP preenchida: ${r.blocos || 0} bloco(s), ${r.desat2 || 0} linha(s) na DESAT2; ODI ${odiR.gerados || 0} + ${odiR.avulsos || 0} avulso(s); ODD ${oddR.gerados || 0} + ${oddR.avulsos || 0} avulso(s).`);
                 (info.passos || []).forEach(p => log('ICP › ' + p));
                 (info.avisos || []).forEach(a => log('ICP: ' + a));
-                if ((info.avisos || []).length) alert(`ICP preenchida, com ${info.avisos.length} aviso(s) para conferir (veja o log):\n\n` + info.avisos.slice(0, 12).join('\n') + (info.avisos.length > 12 ? '\n…' : ''));
+                conferirComIcp(arquivo, { icp });                                        // TASK-273: a mesma tabela da conferência, em vez do alert com 12 linhas
             } catch (err) {
                 if (err.name !== 'AbortError') { console.error(err); log('Erro ao preencher a ICP.'); alert('Erro ao preencher a ICP: ' + err.message); }
                 else log('Exportação cancelada.');
             }
         }
+        /* ─── TASK-273: Conferir com a ICP ─────────────────────────────────────────────────────────
+           A ICP escolhida fica guardada NESTE navegador, por projeto (IndexedDB; nada vai para o servidor), com nome e data à vista. */
+        const ICP_BD = 'orcacore-icp', ICP_LOJA = 'icp';
+        function icpAbrirBd() {
+            return new Promise((ok, erro) => {
+                if (!window.indexedDB) return erro(new Error('sem IndexedDB'));
+                const rq = indexedDB.open(ICP_BD, 1);
+                rq.onupgradeneeded = () => rq.result.createObjectStore(ICP_LOJA);
+                rq.onsuccess = () => ok(rq.result); rq.onerror = () => erro(rq.error || new Error('IndexedDB indisponível'));
+            });
+        }
+        async function icpGuardada(proj) {                       // → File ou null
+            try {
+                const bd = await icpAbrirBd();
+                const reg = await new Promise((ok, erro) => { const rq = bd.transaction(ICP_LOJA).objectStore(ICP_LOJA).get(String(proj || '')); rq.onsuccess = () => ok(rq.result); rq.onerror = () => erro(rq.error); });
+                bd.close();
+                return reg && reg.bytes ? Object.assign(new File([reg.bytes], reg.nome || 'ICP.xlsb'), { guardadaEm: reg.data }) : null;
+            } catch (e) { return null; }
+        }
+        async function icpGuardar(proj, arquivo) {
+            try {
+                const bytes = await arquivo.arrayBuffer(), bd = await icpAbrirBd();
+                await new Promise((ok, erro) => { const tx = bd.transaction(ICP_LOJA, 'readwrite'); tx.objectStore(ICP_LOJA).put({ nome: arquivo.name, data: new Date().toISOString(), bytes }, String(proj || '')); tx.oncomplete = ok; tx.onerror = () => erro(tx.error); });
+                bd.close();
+                return true;
+            } catch (e) { console.warn('Não guardou a ICP neste navegador:', e); return false; }
+        }
+        const projetoDaTela = () => localStorage.getItem('projeto_selecionado_codigo') || '';
+        const dataBr = iso => { try { return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }); } catch (e) { return ''; } };
+        let conferenciaIcp = { difs: [], filtro: '', arquivo: null };
+        const TIPOS_ICP = [['qtd_diferente', 'Quantidade diferente'], ['so_na_icp', 'Só na ICP'], ['so_no_orcacore', 'Só no OrçaCore'], ['linha_repetida', 'Linha repetida na ICP']];
+        const fmtQtdIcp = q => (q === null || q === undefined) ? '—' : String(Math.round(q * 1e4) / 1e4).replace('.', ',');
+        function textoAtivos(d) { return (d.ativos || []).map(a => a.ativo + (a.operacao ? ' (' + a.operacao + (a.qtd !== undefined ? ' ' + fmtQtdIcp(Number(a.qtd)) : '') + ')' : '')).join(' · '); }
+        function sincIcpGuardada(arquivo) {
+            document.getElementById('cf-icp-nome').textContent = arquivo ? `ICP guardada: ${arquivo.name}${arquivo.guardadaEm ? ' · ' + dataBr(arquivo.guardadaEm) : ''}` : 'Nenhuma ICP guardada para este projeto: escolha o arquivo (.xlsb).';
+        }
+        async function conferirComIcp(arquivoNovo, opcoes) {
+            if (!pedidoDoResultado) return alert('Este resultado não tem o pedido do cálculo: faça um Montar Orçamento no Resumo e confira de novo.');
+            const proj = projetoDaTela();
+            let arq = arquivoNovo instanceof File ? arquivoNovo : null;
+            if (!arq) arq = await icpGuardada(proj);
+            if (!arq) {                                           // primeira vez: pede a ICP uma única vez (depois fica guardada)
+                const entrada = document.getElementById('cf-icp-arquivo');
+                entrada.onchange = async () => { const f = entrada.files[0]; entrada.value = ''; if (f) { await icpGuardar(proj, f); conferirComIcp(f); } };
+                entrada.click();
+                return;
+            }
+            if (arquivoNovo instanceof File) await icpGuardar(proj, arquivoNovo);
+            const modal = document.getElementById('modal-conferir-icp');
+            modal.style.display = 'flex';
+            sincIcpGuardada(arq.guardadaEm ? arq : Object.assign(arq, { guardadaEm: new Date().toISOString() }));
+            document.getElementById('cf-resumo').textContent = 'Conferindo com a ICP…';
+            document.getElementById('cf-tabela').replaceChildren();
+            try {
+                const fd = new FormData();
+                fd.append('file', arq, arq.name);
+                fd.append('dados', JSON.stringify({ odi: SAP.paraExcel(linhasTodasSap('odi')), odd: SAP.paraExcel(linhasTodasSap('odd')), projeto: proj,
+                    cabecalho: Object.assign(cabecalhoDoExcel(), (opcoes && opcoes.icp) || opcoesExcelLidas().icp || {}), pedido: pedidoDoResultado }));
+                const res = await fetch('/api/orcamento/conferir-icp', { method: 'POST', body: fd });
+                const j = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(typeof j.detail === 'string' ? j.detail : ('HTTP ' + res.status));
+                conferenciaIcp = { difs: j.diferencas || [], filtro: '', arquivo: arq, resumo: j.resumo || {} };
+                desenharConferenciaIcp();
+            } catch (err) {
+                document.getElementById('cf-resumo').textContent = 'Não foi possível conferir: ' + err.message;
+                document.getElementById('cf-resumo').style.color = '#f85149';
+            }
+        }
+        function desenharConferenciaIcp() {
+            const { difs, filtro } = conferenciaIcp, r = document.getElementById('cf-resumo');
+            r.style.color = difs.length ? '#d29922' : '#3fb950';
+            const cont = t => difs.filter(d => d.tipo === t).length;
+            r.textContent = difs.length ? `${difs.length} diferença(s): ${cont('qtd_diferente')} quantidade, ${cont('so_na_icp')} só na ICP, ${cont('so_no_orcacore')} só no OrçaCore` + (cont('linha_repetida') ? `, ${cont('linha_repetida')} linha(s) repetida(s)` : '') : 'Igual à ICP';
+            const f = document.getElementById('cf-filtro');
+            f.replaceChildren();
+            if (filtro) { f.append('Filtrado pelo ativo «' + filtro + '» ', Object.assign(document.createElement('a'), { href: '#', textContent: 'mostrar todos', onclick: e => { e.preventDefault(); conferenciaIcp.filtro = ''; desenharConferenciaIcp(); } })); }
+            const cx = document.getElementById('cf-tabela');
+            cx.replaceChildren();
+            if (!difs.length) return;
+            const tabela = document.createElement('table');
+            tabela.style.cssText = 'width:100%; border-collapse:collapse; font-size:0.8rem;';
+            const cab = document.createElement('tr');
+            ['Lista', 'Código', 'Descrição', 'ICP', 'OrçaCore', 'Diferença', 'Ativos de origem'].forEach(t => cab.append(Object.assign(document.createElement('th'), { textContent: t, style: 'text-align:left; padding:4px 6px; border-bottom:1px solid #30363d; position:sticky; top:0; background:var(--bg-canvas,#0d1117);' })));
+            tabela.append(cab);
+            for (const [tipo, rotulo] of TIPOS_ICP) {
+                const grupo = difs.filter(d => d.tipo === tipo && (!filtro || (d.ativos || []).some(a => a.ativo === filtro)));
+                if (!grupo.length) continue;
+                const t = document.createElement('tr');
+                t.append(Object.assign(document.createElement('td'), { colSpan: 7, textContent: `${rotulo} (${grupo.length})`, style: 'font-weight:700; padding:6px; background:rgba(110,118,129,.15);' }));
+                tabela.append(t);
+                for (const d of grupo) {
+                    const tr = document.createElement('tr');
+                    const dif = (d.icp === null || d.icp === undefined || d.orcacore === null || d.orcacore === undefined) ? '' : fmtQtdIcp(d.orcacore - d.icp);
+                    [d.lista, d.codigo, d.desc || '', fmtQtdIcp(d.icp), fmtQtdIcp(d.orcacore), dif].forEach((v, i) => tr.append(Object.assign(document.createElement('td'), { textContent: v, style: 'padding:3px 6px; border-bottom:1px solid #21262d;' + (i >= 3 ? ' text-align:right;' : '') })));
+                    const td = document.createElement('td');
+                    td.style.cssText = 'padding:3px 6px; border-bottom:1px solid #21262d;';
+                    (d.ativos || []).forEach((a, i) => {
+                        if (i) td.append(' · ');
+                        td.append(Object.assign(document.createElement('a'), { href: '#', textContent: a.ativo + (a.operacao ? ' (' + a.operacao + ')' : ''), title: 'Mostrar só as diferenças deste ativo',
+                            onclick: e => { e.preventDefault(); conferenciaIcp.filtro = a.ativo; desenharConferenciaIcp(); } }));
+                    });
+                    if (!(d.ativos || []).length) td.append(Object.assign(document.createElement('span'), { textContent: d.tipo === 'so_na_icp' ? '— (a ICP gera, nenhum ativo do pedido)' : '—', style: 'color:var(--text-secondary);' }));
+                    tr.append(td);
+                    tabela.append(tr);
+                }
+            }
+            cx.append(tabela);
+        }
+        function linhasConferenciaIcp() {
+            const nomes = Object.fromEntries(TIPOS_ICP);
+            return [['Lista', 'Tipo', 'Código', 'Descrição', 'ICP', 'OrçaCore', 'Diferença', 'Ativos de origem']].concat(conferenciaIcp.difs.map(d => [d.lista, nomes[d.tipo] || d.tipo, d.codigo, d.desc || '',
+                (d.icp ?? '') === '' ? '' : String(d.icp), (d.orcacore ?? '') === '' ? '' : String(d.orcacore),
+                (d.icp === null || d.orcacore === null || d.icp === undefined || d.orcacore === undefined) ? '' : String(Math.round((d.orcacore - d.icp) * 1e6) / 1e6), textoAtivos(d)]));
+        }
+        async function copiarConferenciaIcp() {
+            const txt = linhasConferenciaIcp().map(l => l.map(c => String(c).replace(/[\t\r\n]+/g, ' ')).join('\t')).join('\n');
+            try { await navigator.clipboard.writeText(txt); log('Conferência com a ICP copiada (TSV).'); } catch (e) { alert('Não foi possível copiar: ' + e.message); }
+        }
+        function baixarConferenciaIcp() {
+            const csv = '\ufeff' + linhasConferenciaIcp().map(l => l.map(c => { const t = String(c); return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }).join(';')).join('\r\n') + '\r\n';
+            const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
+            a.href = url; a.download = 'conferencia_icp.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+        }
+        function fecharConferirIcp() { document.getElementById('modal-conferir-icp').style.display = 'none'; }
+        function trocarIcpGuardada() {
+            const entrada = document.getElementById('cf-icp-arquivo');
+            entrada.onchange = () => { const f = entrada.files[0]; entrada.value = ''; if (f) conferirComIcp(f); };
+            entrada.click();
+        }
+        // o botão só aparece no projeto com perfil ICP (Pernambuco, 081)
+        function sincBotaoConferirIcp() { const b = document.getElementById('btn-conferir-icp'); if (b) b.style.display = projetoDaTela() === '081' ? '' : 'none'; }
+        sincBotaoConferirIcp();
+        document.addEventListener('DOMContentLoaded', sincBotaoConferirIcp);
+        window.addEventListener('storage', sincBotaoConferirIcp);
         async function exportarExcel(formato, parametros) {
             const odi = linhasTodasSap('odi'), odd = linhasTodasSap('odd');
             if (!odi.length && !odd.length) return alert('Não há dados para exportar.');

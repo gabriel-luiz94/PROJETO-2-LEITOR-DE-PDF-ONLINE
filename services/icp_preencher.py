@@ -113,6 +113,50 @@ def _n(x):
     return f"{x:g}".replace(".", ",")
 
 
+def _ativos_por_codigo(entidades, operacao):
+    """TASK-273: {codigo: [{"ativo", "operacao", "qtd", "contribuicao"}]} — os ativos do pedido cujos componentes geram o código na ODI (operacao "I") ou
+    na ODD ("R"). `entidades` = processar_calculo(com_entidades=True)["entidades"]; `contribuicao` = quanto do código esse ativo gera."""
+    por_codigo = {}
+    for e in entidades or []:
+        nome = str(e.get("texto") or e.get("ativo") or "").strip()
+        for it in e.get("itens") or []:
+            if it.get("operacao") != operacao:
+                continue
+            lista = por_codigo.setdefault(_cod(it.get("codigo")), [])
+            lista.append({"ativo": nome, "operacao": str(e.get("operacao") or ""), "qtd": e.get("qtd", 0), "contribuicao": round(float(it.get("qtd") or 0), 6)})
+    return por_codigo
+
+
+def _diferencas(orcado, lista_icp, rotulo, ativos):
+    """TASK-273: as diferenças entre a lista que a ICP gerou e o orçamento, uma por código — as mesmas que `_ajustar` corrige e avisa (mesma tolerância:
+    max(0,01; 0,1 % da quantidade); arredondamento não é diferença). Não muda nada: só descreve.
+    [{"lista", "codigo", "desc", "icp", "orcacore", "tipo": qtd_diferente|so_na_icp|so_no_orcacore|linha_repetida, "ativos": [...]}]"""
+    difs, vistos = [], set()
+
+    def item(tipo, cod, desc, icp, orc):
+        return {"lista": rotulo, "codigo": cod, "desc": desc, "icp": icp, "orcacore": orc, "tipo": tipo, "ativos": ativos.get(cod, [])}
+    for l in lista_icp:
+        cod = _cod(l[1])
+        q = l[2] if isinstance(l[2], (int, float)) and not isinstance(l[2], bool) else 0.0
+        desc = str(l[4] if len(l) > 4 and l[4] is not VAZIO else "").strip()
+        if cod not in orcado:
+            if abs(q) > 1e-9:
+                difs.append(item("so_na_icp", cod, desc, round(q, 6), None))
+            continue
+        if cod in vistos:
+            if abs(q) > 1e-9:
+                difs.append(item("linha_repetida", cod, desc or orcado[cod]["desc"], round(q, 6), round(orcado[cod]["qtd"], 6)))
+            continue
+        vistos.add(cod)
+        alvo = round(orcado[cod]["qtd"], 6)
+        if abs(alvo - q) > max(0.01, 0.001 * abs(alvo)):
+            difs.append(item("qtd_diferente", cod, desc or orcado[cod]["desc"], round(q, 6), alvo))
+    for cod, t in orcado.items():
+        if cod not in vistos and abs(t["qtd"]) > 1e-9:
+            difs.append(item("so_no_orcacore", cod, t["desc"], None, round(t["qtd"], 6)))
+    return difs
+
+
 def _local(ed, cab):
     """Valor para DASHBORD!C4: o bairro (do município da obra) na lista MUNICÍPIO_UTD, senão o município como local."""
     bairros = ed.coluna("MUNICÍPIO_UTD", "A", 2)
@@ -130,9 +174,10 @@ def _local(ed, cab):
     return None
 
 
-def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
+def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=True) -> dict:
     """`conteudo` = o .xlsb da ICP; `entidades` = processar_calculo(com_entidades=True)["entidades"]; `odi`/`odd` = linhas finais do orçamento
-    ({mdo, codigo, desc, qtd}). Devolve {"arquivo": bytes, "resumo": {...}, "avisos": [...], "passos": [...]}."""
+    ({mdo, codigo, desc, qtd}). Devolve {"arquivo": bytes, "resumo": {...}, "avisos": [...], "passos": [...], "diferencas": [...]} (TASK-273: as diferenças
+    estruturadas ICP × orçamento, com os ativos de origem). `salvar=False` pula a serialização do .xlsb (arquivo = None): é o que a conferência usa."""
     try:
         icp = ICPSimulada(conteudo)
     except Exception as e:                                             # noqa: BLE001
@@ -223,8 +268,11 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
 
     # 7. ajustes "à mão": a ODI e a ODD ficam iguais ao orçamento (quantidade corrigida na linha, linha a mais apagada, avulso no fim)
     resumo = {"blocos": blocos, "desat2": len(linhas_desat), "contrato": _texto(icp.valor("DASHBORD", "B10")) if local else ""}
+    diferencas = []
     for aba, linhas, lista in (("ODI", odi, lista_odi), ("ODD", odd, lista_odd)):
-        final, av, ajustes, cont = _ajustar(_somar(linhas), lista, aba)
+        orcado = _somar(linhas)
+        diferencas += _diferencas(orcado, lista, aba, _ativos_por_codigo(entidades, "I" if aba == "ODI" else "R"))
+        final, av, ajustes, cont = _ajustar(orcado, lista, aba)
         avisos += ajustes
         for i, (tipo, cod, q, centro, desc) in enumerate(final):
             r = LINHA_LISTA + i
@@ -238,7 +286,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
     if icp.livro.nao_suportadas:
         avisos.append(f"{len(icp.livro.nao_suportadas)} fórmula(s) da ICP não calculadas aqui (ex.: {sorted(icp.livro.nao_suportadas)[:3]}): confira as listas no Excel")
     resumo["do_titulo"] = do_titulo
-    return {"arquivo": ed.salvar(), "resumo": resumo, "avisos": avisos, "passos": icp.passos}
+    return {"arquivo": ed.salvar() if salvar else None, "resumo": resumo, "avisos": avisos, "passos": icp.passos, "diferencas": diferencas}
 
 
 def _texto(v):
