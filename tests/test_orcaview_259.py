@@ -75,6 +75,7 @@ def test_pdf_melhorado_260_embutido_e_valido(orcaview, tmp_path):
     r = subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert "'HATCH'" in pdf and "SOLID" in pdf and "[41," in pdf and "fluxoDeCores" in pdf
+    assert "function trechosPorCor" in pdf and "function posDoTexto" in pdf          # item com trechos de cores diferentes é dividido (não herda a cor do vizinho)
 
 
 def test_montar_projeto_260_embutido_cores_e_contrato(orcaview, tmp_path):
