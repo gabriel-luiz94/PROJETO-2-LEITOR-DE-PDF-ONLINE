@@ -363,6 +363,59 @@ async def exportar_xlsx(request: Request):
                     headers={"Content-Disposition": 'attachment; filename="SAP.xlsx"'})
 
 
+@router.get("/icp-titulo")
+async def icp_titulo():
+    """TASK-266: listas do título da ICP (área, tipo da nota, plano) para a janela de exportação."""
+    import json as _json
+    import os as _os
+    import config as _config
+    with open(_os.path.join(_config._get_resource_path(_os.path.join("data", "icp")), "icp_titulo.json"), encoding="utf-8") as a:
+        return _json.load(a)
+
+
+@router.post("/exportar-icp")
+async def exportar_icp(request: Request, file: UploadFile = File(...)):
+    """TASK-266: devolve a planilha ICP (.xlsb) enviada, preenchida com o orçamento: título, abas de estrutura e de cabo, DESAT2 e as listas ODI e ODD
+    (com os itens avulsos no fim). Formulário: `file` (a ICP .xlsb) e `dados` (JSON: {odi, odd, projeto, cabecalho, pedido}). Os avisos vão no cabeçalho
+    X-ICP-Avisos (JSON em base64)."""
+    import base64
+    import json as _json
+    from services.icp_preencher import ErroICP, preencher_icp
+    form = await request.form()
+    try:
+        corpo = _json.loads(form.get("dados") or "{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="dados: JSON inválido.")
+    if not isinstance(corpo, dict):
+        raise HTTPException(status_code=400, detail="dados: JSON inválido.")
+    if not (file.filename or "").lower().endswith(".xlsb"):
+        raise HTTPException(status_code=400, detail="Envie a planilha ICP no formato .xlsb.")
+    pedido = corpo.get("pedido")
+    if not isinstance(pedido, dict) or not isinstance(pedido.get("cabos", []), list) or not isinstance(pedido.get("outros", []), list):
+        raise HTTPException(status_code=400, detail="Falta o pedido do cálculo: faça um Montar Orçamento no Resumo e exporte de novo.")
+    user = getattr(request.state, "user", None)
+    from routers.vinculacao_config import perfil_do_projeto, postes_do_projeto
+    proj = pedido.get("projeto") or corpo.get("projeto")
+    obra = pedido.get("obra") if isinstance(pedido.get("obra"), dict) else None
+    base_usuario = get_merged_orcamento(user["user_id"] if user else None)
+    calculo = processar_calculo(pedido.get("cabos") or [], pedido.get("outros") or [], proj, base_usuario, obra=obra,
+                                convencao_postes=postes_do_projeto(proj), perfil_exportacao=perfil_do_projeto(proj), com_entidades=True)
+    cab = dict(corpo.get("cabecalho") or {}) if isinstance(corpo.get("cabecalho"), dict) else {}
+    if obra:
+        for k in ("bairro", "municipio"):
+            cab.setdefault(k, obra.get(k))
+    try:
+        r = preencher_icp(await file.read(), calculo.get("entidades") or [], corpo.get("odi") or [], corpo.get("odd") or [], cab)
+    except ErroICP as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    resumo = {k: ({kk: vv for kk, vv in v.items() if kk != "lista_avulsos"} if isinstance(v, dict) else v) for k, v in r["resumo"].items()}
+    avisos = r["avisos"][:80] + ([f"… e mais {len(r['avisos']) - 80} aviso(s)"] if len(r["avisos"]) > 80 else [])
+    info = {"avisos": avisos, "resumo": resumo}                       # cabeçalho HTTP: só contagens e avisos (limitados)
+    return Response(content=r["arquivo"], media_type="application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+                    headers={"Content-Disposition": 'attachment; filename="ICP.xlsb"', "Access-Control-Expose-Headers": "X-ICP-Avisos",
+                             "X-ICP-Avisos": base64.b64encode(_json.dumps(info, ensure_ascii=False).encode("utf-8")).decode("ascii")})
+
+
 @router.post("/exportar-sap-pdf")
 async def exportar_sap_pdf(request: Request):
     """TASK-140/161: relatório em PDF no formato da nota do SAP. Corpo: {cabecalho: {...}, odi: [...], odd: [...]} → UM PDF com o ODI e depois o ODD (seção sem itens é omitida),

@@ -263,7 +263,9 @@ def _ajustes(acc) -> dict:
             avisos.append(f"{c} ×{_fmt(q)}: a ICP calcula sozinha (transporte/distribuição), confira o total")
         else:
             avulsos.append({"codigo": c, "mdo": m, "qtd": round(q, 4)})
-    return {"aba": acc["aba"], "titulo": acc["titulo"], "l": b["l"], "cabo": acc["cabo"], "celulas": celulas, "ajustes": ajustes, "avisos": avisos, "avulsos": avulsos, "ativos": sorted(acc["ativos"])}
+    gerados = {c: round(q, 6) for c, (m, q) in tot.items() if c in codigos_bloco and q}                # TASK-266: o que a ICP gera por este bloco (preenchimento da ICP)
+    return {"aba": acc["aba"], "titulo": acc["titulo"], "l": b["l"], "cabo": acc["cabo"], "celulas": celulas, "ajustes": ajustes, "avisos": avisos, "avulsos": avulsos,
+            "ativos": sorted(acc["ativos"]), "gerados": gerados}
 
 
 # ───────────────────────────── ODD ─────────────────────────────
@@ -281,7 +283,9 @@ def altura_do_poste(nome):
         alt, esf = num[:-n], num[-n:]
         if alt and esf in _ESFORCOS:
             h = int(alt)
-            return h / 10 if h > 20 else h
+            h = h / 10 if h > 20 else h
+            if 5 <= h <= 30:                                               # TASK-266: 11300D = 11 m / 300 daN (não 1 m / 1300 daN)
+                return h
     return None
 
 
@@ -373,8 +377,10 @@ def mapear_odd(entidades) -> dict:
     saida = []
     for l in linhas.values():
         x = next(x for x in dados["desat"] if x["item"] == l["item"])
+        cods = {i["cod"].upper() for i in x["itens"]}
         saida.append({"tipo": l["tipo"], "categoria": l["categoria"], "item": l["item"], "qtd": round(l["qtd"], 4), "modo": l["modo"],
-                      "ativos": ", ".join(dict.fromkeys(l["ativos"])), "obs": _diferencas(x, l["totais"], l["modo"])})
+                      "ativos": ", ".join(dict.fromkeys(l["ativos"])), "obs": _diferencas(x, l["totais"], l["modo"]),
+                      "gerados": {c: round(q, 6) for c, (m, q) in l["totais"].items() if c.upper() in cods and q}})          # TASK-266
     ordem = {"POSTE": 0, "ESTRUTURA": 1, "EQUIPAMENTO": 2, "CONDUTOR": 3, "DIVERSOS": 4}
     saida.sort(key=lambda x: (ordem.get(x["tipo"], 9), x["categoria"], x["item"], x["modo"]))
     return {"linhas": saida, "sem_item": sem_item}
