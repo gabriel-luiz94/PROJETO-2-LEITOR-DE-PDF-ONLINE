@@ -187,6 +187,7 @@ def test_pdf_abre_no_orcaview_e_ir_para_o_orcacore_263():
     ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
     assert "d.formato === 'pdf'" in ponte and "$('arquivoPdf48')" in ponte and "entrada.files = dt.files" in ponte
     assert "ir: (nomeArquivo, texto)" in ponte and "ir: true" in ponte
+    assert "text: 'Ir para o OrçaCore'" in ponte and "oc-ir-exportacao" in ponte and "window.OrcaViewPonte.ir(obra.nome_arquivo" in ponte   # «Ler com o OrçaCore» e Exportar .obra
     montar = _ler(RAIZ, "tools", "orcaview", "montar.js")
     assert "'Ir para o OrçaCore'" in montar and "exportar('ir')" in montar
     app = _ler(STATIC, "orcaview_app.js")
