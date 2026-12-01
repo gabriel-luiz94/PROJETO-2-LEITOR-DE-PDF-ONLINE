@@ -64,9 +64,12 @@ namespace OrcamentoNanoCAD.Nucleo
             return OperacoesPorLayer().Where(x => x.Value == op).Select(x => x.Key).FirstOrDefault();
         }
 
-        public Dictionary<string,string> OperacoesPorLayer()
+        /// <summary>Operação de cada layer pelas regras de fase 3 "layer_em → operacao". TASK-269: também os padrões com curinga ("*INSTALANDO*"):
+        /// a consulta procura o nome exato e, se não achar, o primeiro padrão na ordem das regras (por isso "*INSTALANDO*_LV" vem antes de "*INSTALANDO*").
+        /// A lista (e LayerDaOperacao) só tem os nomes exatos — a layer para onde o plugin MOVE uma nota precisa ser um nome de verdade.</summary>
+        public MapaDeLayers OperacoesPorLayer()
         {
-            var mapa = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            var mapa = new MapaDeLayers();
             List<string> operacoes = Operacoes();
             foreach (JObj r in Processamento.OrderBy(x => x.Num("ordem") ?? 0))
             {
@@ -75,7 +78,11 @@ namespace OrcamentoNanoCAD.Nucleo
                     !string.IsNullOrEmpty(r.Str("texto_regex")) || !string.IsNullOrEmpty(r.Str("ativo_regex")) || r.Obj("vizinhanca") != null ||
                     new[] { "cor_em","cor_nao_em","cor_hex_em","cor_hex_nao_em" }.Any(k => Json.ListaDeTextos(r[k]).Count > 0)) continue;
                 foreach (string layer in Json.ListaDeTextos(r["layer_em"]))
-                    if (!string.IsNullOrEmpty(layer) && layer.IndexOfAny(new[] { '*','?' }) < 0 && !mapa.ContainsKey(layer)) mapa.Add(layer,op);
+                {
+                    if (string.IsNullOrEmpty(layer)) continue;
+                    if (MotorLeitor.TemCuringa(layer)) mapa.AdicionarPadrao(layer, op);
+                    else if (!mapa.TemExato(layer)) mapa.Add(layer, op);
+                }
             }
             return mapa;
         }
@@ -145,5 +152,54 @@ namespace OrcamentoNanoCAD.Nucleo
             }
             return lista;
         }
+    }
+
+    /// <summary>TASK-269: layer → operação com nomes exatos e padrões com curinga (ver RegrasProjeto.OperacoesPorLayer).
+    /// TryGetValue/ContainsKey/indexador olham o exato e depois os padrões; enumerar, Keys, Values e Count só os exatos.</summary>
+    public class MapaDeLayers : IDictionary<string, string>
+    {
+        private readonly Dictionary<string, string> _exatos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<KeyValuePair<string, string>> _padroes = new List<KeyValuePair<string, string>>();
+
+        public void AdicionarPadrao(string padrao, string operacao)
+        {
+            if (!_padroes.Any(p => string.Equals(p.Key, padrao, StringComparison.OrdinalIgnoreCase))) _padroes.Add(new KeyValuePair<string, string>(padrao, operacao));
+        }
+
+        public bool TemExato(string layer) { return _exatos.ContainsKey(layer ?? ""); }
+
+        public IList<KeyValuePair<string, string>> Padroes { get { return _padroes.AsReadOnly(); } }
+
+        public bool TryGetValue(string key, out string value)
+        {
+            string l = (key ?? "").Trim();
+            if (_exatos.TryGetValue(l, out value)) return true;
+            foreach (var p in _padroes)
+                if (MotorLeitor.Curinga(p.Key).IsMatch(l)) { value = p.Value; return true; }
+            value = null;
+            return false;
+        }
+
+        public bool ContainsKey(string key) { string v; return TryGetValue(key, out v); }
+
+        public string this[string key]
+        {
+            get { string v; if (TryGetValue(key, out v)) return v; throw new KeyNotFoundException(key); }
+            set { _exatos[key] = value; }
+        }
+
+        public void Add(string key, string value) { _exatos.Add(key, value); }
+        public bool Remove(string key) { return _exatos.Remove(key); }
+        public ICollection<string> Keys { get { return _exatos.Keys; } }
+        public ICollection<string> Values { get { return _exatos.Values; } }
+        public int Count { get { return _exatos.Count; } }
+        public bool IsReadOnly { get { return false; } }
+        public void Add(KeyValuePair<string, string> item) { _exatos.Add(item.Key, item.Value); }
+        public void Clear() { _exatos.Clear(); _padroes.Clear(); }
+        public bool Contains(KeyValuePair<string, string> item) { string v; return TryGetValue(item.Key, out v) && v == item.Value; }
+        public void CopyTo(KeyValuePair<string, string>[] array, int arrayIndex) { ((ICollection<KeyValuePair<string, string>>)_exatos).CopyTo(array, arrayIndex); }
+        public bool Remove(KeyValuePair<string, string> item) { return ((ICollection<KeyValuePair<string, string>>)_exatos).Remove(item); }
+        public IEnumerator<KeyValuePair<string, string>> GetEnumerator() { return _exatos.GetEnumerator(); }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() { return GetEnumerator(); }
     }
 }

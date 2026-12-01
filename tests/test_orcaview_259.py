@@ -93,7 +93,7 @@ def test_montar_projeto_260_embutido_cores_e_contrato(orcaview, tmp_path):
                        ("POSTE_REAPLICANDO_LV", "#000096"), ("POSTE_REMOVENDO", "#ff00ff"), ("POSTE_REMOVENDO_LV", "#8c008c")):
         assert f"{layer}:'{cor}'" in orcaview.split('id="orcacore-montar"')[0], layer                  # tabela do CADSuite
         assert f"{layer}: '{cor}'" in montar, layer                                                    # a mesma no Montar projeto
-    assert "'F': '#ffffff'" in montar and "return POR_LAYER[layer] || '#ffffff'" in montar            # o resto é branco
+    assert "'F': '#ffffff'" in montar and "return POR_LAYER[l] || (/INSTALANDO/.test(l)" in montar            # o resto é branco
     for op in ("'I'", "'*I'", "'R'", "'*R'", "'M'", "'*M'", "'F'"):
         assert op in montar
     for exigido in ("prepararExportacao41(modo, true)", "prepararExportacao41(modo, false)", "montarObraCad(base,", "orcaview_montagem", "grupoDecl", "grupoDe: gid"):
@@ -244,3 +244,20 @@ def test_qualidade_do_desenho_e_cabecalho_compacto_no_orcacore():
     assert "marca.after(grupo)" in pt and "display:inline-flex" in pt and "flex:0 0 auto" in pt
     assert pt.index("perf29.mode = 'full'") < pt.index("ativo = await carregarRegras()")        # antes do primeiro desenho
     assert "perf29={mode:'balanced'" in _ler(HTML)                                                # o padrão do arquivo baixado não mudou
+
+
+def test_al_e_montar_colorem_pela_layer_com_o_nome_269(orcaview, tmp_path):
+    """TASK-269: AL (AuditaLayer), operação da nota e «Montar projeto» também reconhecem layers pelo NOME (01_INSTALANDO, MT_REMOVENDO_LV…)."""
+    import re as _re
+    f1 = _re.search(r"function corLayerPorNome\(layer\)\{.*?\}\n", orcaview).group(0)
+    f2 = _re.search(r"function operacaoLayer52\(layer\)\{.*?\n\}\n", orcaview, _re.S).group(0)
+    assert "a.col=coresAuditarLayer[String(val(a.r,8)||'').trim().toUpperCase()]||corLayerPorNome(val(a.r,8));" in orcaview
+    from tools.gerar_orcaview import TROCAS
+    assert sum(1 for a, b, n in TROCAS if "corLayerPorNome" in b or "REALOCANDO|REAPLICANDO" in b) == 3          # o gerador refaz as mesmas trocas
+    if NODE:
+        arq = tmp_path / "al.js"
+        arq.write_text(f1 + f2 + "console.log(JSON.stringify(['POSTE_INSTALANDO','01_INSTALANDO','rede_instalando_lv','MT_REMOVENDO','POSTE_REMOVENDO_LV',"
+                       "'BT_REALOCANDO','X_REAPLICANDO_LV','TXT_RUAS'].map(l=>[corLayerPorNome(l),operacaoLayer52(l)])))", encoding="utf-8")
+        r = subprocess.run([NODE, str(arq)], capture_output=True, text=True)
+        assert json.loads(r.stdout) == [["#ff0000", "i"], ["#ff0000", "i"], ["#960000", "i"], ["#ff00ff", "r"], ["#8c008c", "r"],
+                                        ["#0000ff", "a"], ["#000096", "a"], ["#ffffff", ""]]

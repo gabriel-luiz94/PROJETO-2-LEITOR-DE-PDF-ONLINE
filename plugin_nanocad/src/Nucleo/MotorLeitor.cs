@@ -110,7 +110,30 @@ namespace OrcamentoNanoCAD.Nucleo
         {
             if (layerEm == null || layerEm.Count == 0) return true;
             string lr = (layerReal ?? "").Trim().ToUpperInvariant();
-            return layerEm.Any(l => l.ToUpperInvariant() == lr);
+            return layerEm.Any(l => TemCuringa(l) ? Curinga(l).IsMatch(lr) : (l ?? "").Trim().ToUpperInvariant() == lr);
+        }
+
+        /// <summary>TASK-269: layer com curinga, como no leitor da aplicação (static/regras_leitor_engine.js): "*INSTALANDO*", "*_LV", "POSTE_*".</summary>
+        public static bool TemCuringa(string padrao)
+        {
+            return padrao != null && padrao.IndexOfAny(new[] { '*', '?' }) >= 0;
+        }
+
+        private static readonly Dictionary<string, Regex> _curingas = new Dictionary<string, Regex>();
+
+        public static Regex Curinga(string padrao)
+        {
+            string t = (padrao ?? "").Trim().ToUpperInvariant();
+            Regex re;
+            lock (_curingas)
+            {
+                if (!_curingas.TryGetValue(t, out re))
+                {
+                    re = new Regex("^" + Regex.Escape(t).Replace("\\*", ".*").Replace("\\?", ".") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                    _curingas[t] = re;
+                }
+            }
+            return re;
         }
 
         private static readonly Regex _hifens = new Regex("[­‐-―−]");

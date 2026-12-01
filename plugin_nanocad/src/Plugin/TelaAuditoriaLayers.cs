@@ -20,7 +20,7 @@ namespace OrcamentoNanoCAD.UI
         private readonly VisibilidadeDeNotas _visibilidade = new VisibilidadeDeNotas();
         private HashSet<string> _ocultas = new HashSet<string>();
         private List<EntidadeBruta> _textos = new List<EntidadeBruta>();
-        private Dictionary<string, string> _operacoes;
+        private MapaDeLayers _operacoes;                                // TASK-269: nomes exatos e padrões (*INSTALANDO*)
         private bool _carregando;
         private ObjectId[] _enviadas;
         private string _acaoEnviada;

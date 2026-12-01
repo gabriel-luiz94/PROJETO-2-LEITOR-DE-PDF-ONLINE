@@ -159,7 +159,9 @@
     const corPath = a => {
         let layer = '';
         try { layer = String(val(a.r, 8) || ''); } catch (e) { /* entidade sem layer */ }
-        return POR_LAYER[layer] || '#ffffff';
+        const l = layer.trim().toUpperCase(), lv = /_LV$/.test(l);                       // TASK-269: também pela layer com o nome (01_INSTALANDO, MT_REMOVENDO_LV…)
+        return POR_LAYER[l] || (/INSTALANDO/.test(l) ? (lv ? '#960000' : '#ff0000') : /REMOVENDO/.test(l) ? (lv ? '#8c008c' : '#ff00ff')
+            : /REALOCANDO|REAPLICANDO/.test(l) ? (lv ? '#000096' : '#0000ff') : '#ffffff');
     };
     const buildAntes = build;
     // Cada texto já escolhido para o projeto ganha a cor da sua operação na hora; o resto fica branco.

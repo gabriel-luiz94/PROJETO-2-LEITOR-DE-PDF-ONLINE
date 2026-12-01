@@ -3161,6 +3161,7 @@ function anchor(r){if(r.type==='LINE'){let a=pt(r),b=pt(r,11);return [(a[0]+b[0]
 function guideTarget(g){let a=noteInfo(g),h=a.filter(t=>t[0]===1005).at(-1)?.[1];return items.find(r=>val(r,5)===h&&nid(r)!==nid(g))}
 function updateNotes(){for(let g of items.filter(r=>role(r)==='GUIA')){let target=guideTarget(g),p=noteGroup(g).find(r=>r.type==='MTEXT');if(!target||!p)continue;let a=anchor(target),b=pt(p),vs=g.tags.filter(t=>t[0]===10||t[0]===20);if(vs.length===4){vs[0][1]=String(b[0]);vs[1][1]=String(b[1]);vs[2][1]=String(a[0]);vs[3][1]=String(a[1]);}}}
 function noteDialog(source=null, picked=null){let base=selected;if(!base||!items.includes(base)){msg('Selecione o poste ou cabo antes de AP.');return}let old=noteGroup(base),g=old.find(r=>role(r)==='GUIA');if(g)base=guideTarget(g);if(!base){msg('Vinculo perdido.');return}let text=source; if(text===null||!text.trim())return;let h=apHeight;if(!(h>0))return;let fields=text.split('\n').filter(s=>s.trim()).map(s=>({mode:/^[miar]:/.test(s)?s[0]:'m',text:s.replace(/^[miar]:/,'')}));let a=picked||anchor(base),p=old.find(r=>r.type==='MTEXT')?pt(old.find(r=>r.type==='MTEXT')):[a[0]+8,a[1]+5],id=g?nid(g):'CS'+Date.now().toString(36);snapshot();appid('ANOTAPOSTE');for(let r of old)items.splice(items.indexOf(r),1);let pieces=[];function add(r,m,layer){noteLayer(layer);setTag(r,8,layer);r.tags.push([1001,'ANOTAPOSTE'],[1000,id],[1000,'PECA'],[1000,'G='+m]);items.push(r);pieces.push(r)}let y=p[1];for(let m of ['m','i','a','r']){let f=fields.filter(x=>x.mode===m);if(!f.length)continue;let t=f.map(x=>x.text).join('\\P'),w=Math.max(...f.map(x=>x.text.length))*h*.65,ht=h*f.length*1.5,lay=({m:'0',i:'POSTE_INSTALANDO',a:'POSTE_REAPLICANDO',r:'POSTE_REMOVENDO'})[m];add(record('MTEXT','AcDbMText',[...xy([p[0],y]),[40,h],[41,0],[71,1],[1,t],[7,'Standard']]),m,lay);if(m==='m')add(line([p[0],y-ht],[p[0]+w,y-ht]),m,lay);if(m==='i'||m==='a')add(pl([[p[0]-.2,y+.2],[p[0]+w+.2,y+.2],[p[0]+w+.2,y-ht],[p[0]-.2,y-ht]],true),m,lay);if(m==='r')for(let l of [line([p[0],y],[p[0]+w,y-ht]),line([p[0]+w,y],[p[0],y-ht])]){setTag(l,62,1);add(l,m,lay)}y-=ht+h*.4}let guide=pl([p,a]);guide.tags.push([1001,'ANOTAPOSTE'],[1000,id],[1000,'GUIA'],[1000,'M'.repeat(pieces.length)],[1000,val(guide,5)],[1010,String(a[0])],[1020,String(a[1])],[1030,'0'],[1070,String(pieces.length)],...pieces.map(r=>[1005,val(r,5)]),[1070,'1'],[1005,val(base,5)]);items.push(guide);selected=pieces[0];refresh();msg('Nota criada. Xrecord ainda não implementado.');}
+function corLayerPorNome(layer){const l=String(layer||'').trim().toUpperCase(),lv=/_LV$/.test(l);return /INSTALANDO/.test(l)?(lv?'#960000':'#ff0000'):/REMOVENDO/.test(l)?(lv?'#8c008c':'#ff00ff'):/REALOCANDO|REAPLICANDO/.test(l)?(lv?'#000096':'#0000ff'):'#ffffff'}
 const coresAuditarLayer={
  POSTE_INSTALANDO:'#ff0000',POSTE_INSTALANDO_LV:'#960000',
  POSTE_REAPLICANDO:'#0000ff',POSTE_REAPLICANDO_LV:'#000096',
@@ -3170,7 +3171,7 @@ let analysisOn=false;
 const originalBuild=build;
 build=function(){
  originalBuild();
- if(analysisOn)for(const a of paths)if(a.r.type==='MTEXT')a.col=coresAuditarLayer[val(a.r,8)]||'#ffffff';
+ if(analysisOn)for(const a of paths)if(a.r.type==='MTEXT')a.col=coresAuditarLayer[String(val(a.r,8)||'').trim().toUpperCase()]||corLayerPorNome(val(a.r,8));
 };
 const prevCommand=command;command=function(c){let k=c.trim().toUpperCase();if(['AP','AN','ANOTAPOSTE','EN','EDITANOTA'].includes(k))return noteDialog();if(k==='MN'||k==='MOVEANOTA'){let a=noteGroup(selected).filter(r=>role(r)==='PECA');if(!a.length)return msg('Selecione uma nota.');multi.clear();a.forEach(r=>multi.add(r));selected=a[0];return prevCommand('M')}if(k==='ATUALIZAGUIAS'){snapshot();updateNotes();refresh();return}if(k==='AL'||k==='AUDITALAYER'){analysisOn=!analysisOn;draw();return msg('Analise '+(analysisOn?'ligada':'desligada'))}return prevCommand(c)};
 button('AP',()=>command('AP'));button('EN',()=>command('EN'));button('MN',()=>command('MN'));button('AL',()=>command('AL'));button('Guias',()=>command('ATUALIZAGUIAS'));
@@ -4029,7 +4030,7 @@ function ativoPernambuco52(texto){
 function operacaoLayer52(layer){
  const l=String(layer).trim().toUpperCase().replace(/_LV$/,'');
  return ({POSTE_INSTALANDO:'i',POSTE_REMOVENDO:'r',POSTE_REAPLICANDO:'a',POSTE_REALOCANDO:'a',
-  POSTE_EXISTENTE:'m',POSTE_MANTENDO:'m','01_INSTALANDO':'i','01_REMOVER':'r','01_REAPLICANDO':'a'})[l]||'';
+  POSTE_EXISTENTE:'m',POSTE_MANTENDO:'m','01_INSTALANDO':'i','01_REMOVER':'r','01_REAPLICANDO':'a'})[l]||(/INSTALANDO/.test(l)?'i':/REMOVENDO/.test(l)?'r':/REALOCANDO|REAPLICANDO/.test(l)?'a':/EXISTENTE|MANTENDO/.test(l)?'m':'');
 }
 function operacaoNativa52(r,meta){
  if(!texto30(r)||nid(r)||meta?.PAPEL!=='ANOTACAO'||!(meta.ID||meta.GUID))return '';
@@ -11923,7 +11924,9 @@ Public License instead of this License.  But first, please read
     const corPath = a => {
         let layer = '';
         try { layer = String(val(a.r, 8) || ''); } catch (e) { /* entidade sem layer */ }
-        return POR_LAYER[layer] || '#ffffff';
+        const l = layer.trim().toUpperCase(), lv = /_LV$/.test(l);                       // TASK-269: também pela layer com o nome (01_INSTALANDO, MT_REMOVENDO_LV…)
+        return POR_LAYER[l] || (/INSTALANDO/.test(l) ? (lv ? '#960000' : '#ff0000') : /REMOVENDO/.test(l) ? (lv ? '#8c008c' : '#ff00ff')
+            : /REALOCANDO|REAPLICANDO/.test(l) ? (lv ? '#000096' : '#0000ff') : '#ffffff');
     };
     const buildAntes = build;
     // Cada texto já escolhido para o projeto ganha a cor da sua operação na hora; o resto fica branco.
