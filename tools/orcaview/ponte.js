@@ -84,7 +84,11 @@
     }
 
     const enviarAoOrcaCore = (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto }, location.origin); return true; };
-    window.OrcaViewPonte = { enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai };           // usado pelo «Montar projeto» (montar.js)
+    window.OrcaViewPonte = {
+        enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai,
+        // «Ir para o OrçaCore» (Montar projeto): o OrçaCore abre o Resumo já preenchido com a montagem
+        ir: (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto, ir: true }, location.origin); return true; }
+    };           // usado pelo «Montar projeto» (montar.js)
     function baixarTexto(nomeArquivo, texto) {
         const a = el('a', { download: nomeArquivo });
         a.href = URL.createObjectURL(new Blob([texto], { type: 'application/json' }));
@@ -164,6 +168,14 @@
         try {
             if (d.formato === 'dxf') { dizer('Lendo DXF…'); await openDxf27(new File([d.bytes], d.nome, { type: 'application/dxf' })); }
             else if (d.formato === 'dwg-convertido') { dizer('Abrindo o DWG convertido…'); carregarDwgConvertido49(new Uint8Array(d.bytes), d.nomeOriginal || d.nome); }
+            else if (d.formato === 'pdf') {                                          // abre o PDF pelo mesmo caminho do menu Abrir → PDF (ele pergunta a página)
+                const entrada = $('arquivoPdf48');
+                if (!entrada || !window.DataTransfer) throw new Error('este OrçaView não abre PDF');
+                const dt = new DataTransfer();
+                dt.items.add(new File([d.bytes], d.nome || 'desenho.pdf', { type: 'application/pdf' }));
+                entrada.files = dt.files;
+                entrada.dispatchEvent(new Event('change', { bubbles: true }));
+            }
             else if (d.formato === 'json') { loadProject27(JSON.parse(new TextDecoder('utf-8').decode(d.bytes)), d.nome); dizer('Projeto aberto.'); }
             else dizer(d.aviso || 'Abra o arquivo pelo menu Abrir do OrçaView.');
         } catch (err) { dizer('Não foi possível abrir o arquivo: ' + (err && err.message || err)); }

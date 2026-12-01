@@ -5420,6 +5420,32 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    /* TASK-263: «Ir para o OrçaCore» do OrçaView — a montagem entra nas tabelas da tela (o «projeto» padrão, sem salvar), como o «Carregar» do
+       Importar JSON; daí o usuário salva numa obra ou não (Ctrl+Z desfaz). O arquivo é validado no mesmo /api/obras/ler-arquivo. */
+    async function carregarObraDoOrcaView(texto, nome) {
+        try {
+            const projeto = localStorage.getItem('projeto_selecionado_codigo') || '229';
+            const r = await fetch(`/api/obras/ler-arquivo?projeto=${encodeURIComponent(projeto)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: texto });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                const erros = d.detail && Array.isArray(d.detail.erros) ? d.detail.erros : [typeof d.detail === 'string' ? d.detail : 'Falha ao ler o arquivo.'];
+                alert('Não foi possível abrir a montagem do OrçaView:\n' + erros.join('\n'));
+                return;
+            }
+            if (d.tipo === 'modelo') { showToast('Esta montagem é um modelo com variáveis; importe-a pelo Importar JSON.'); return; }
+            restoreObraSnapshot(d.dados);
+            showToast(`Montagem “${d.nome || nome}” carregada (${d.cabos} linha(s) de Cabos e ${d.outros} de Outros). Salve numa obra se quiser guardar.`);
+        } catch (e) {
+            showToast('Não foi possível abrir a montagem do OrçaView: ' + e.message);
+        }
+    }
+    window.carregarObraDoOrcaView = carregarObraDoOrcaView;
+    setTimeout(() => {                                                   // pedido deixado pelo OrçaView antes de abrir o Resumo
+        let pedido = null;
+        try { pedido = JSON.parse(localStorage.getItem('orcaview_obra_pendente') || 'null'); localStorage.removeItem('orcaview_obra_pendente'); } catch (e) { pedido = null; }
+        if (pedido && typeof pedido.texto === 'string' && pedido.texto) carregarObraDoOrcaView(pedido.texto, String(pedido.nome || 'montagem.obra'));
+    }, 600);
+
     /**
      * Payload de cálculo do orçamento (o mesmo que "Montar Orçamento" grava em orcamentoPayload):
      * sincroniza a Totalizadora no modo padrão e a converte para os formatos que o backend lê.

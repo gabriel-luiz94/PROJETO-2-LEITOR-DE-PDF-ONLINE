@@ -177,8 +177,23 @@ const f = (n, c) => new File([c || 'x'], n);
 """
     r = subprocess.run([NODE, "-e", script, os.path.join(STATIC, "orcaview_app.js")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == {"a.dxf": ["dxf", "a.dxf", False], "a.json": ["json", "a.json", False], "a.obra": ["json", "a.obra", False], "a.pdf": ["aviso", None, True],
+    assert json.loads(r.stdout) == {"a.dxf": ["dxf", "a.dxf", False], "a.json": ["json", "a.json", False], "a.obra": ["json", "a.obra", False], "a.pdf": ["pdf", "a.pdf", False],
                                     "a.txt": ["aviso", None, True], "dwgSemConversor": "aviso", "dwg": ["dwg-convertido", "Obra.dxf", "Obra.DWG", 3], "nenhum": None}
+
+
+def test_pdf_abre_no_orcaview_e_ir_para_o_orcacore_263():
+    """TASK-263: PDF do «Visualizador» chega ao OrçaView (que pergunta a página); «Ir para o OrçaCore» enche o Resumo com a montagem."""
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    assert "d.formato === 'pdf'" in ponte and "$('arquivoPdf48')" in ponte and "entrada.files = dt.files" in ponte
+    assert "ir: (nomeArquivo, texto)" in ponte and "ir: true" in ponte
+    montar = _ler(RAIZ, "tools", "orcaview", "montar.js")
+    assert "'Ir para o OrçaCore'" in montar and "exportar('ir')" in montar
+    app = _ler(STATIC, "orcaview_app.js")
+    assert "function irParaOrcaCore" in app and "orcaview_obra_pendente" in app and "if (d.ir) return irParaOrcaCore(d)" in app
+    resumo = _ler(STATIC, "resumo.js")
+    assert "window.carregarObraDoOrcaView = carregarObraDoOrcaView" in resumo
+    assert "restoreObraSnapshot(d.dados)" in resumo.split("async function carregarObraDoOrcaView")[1].split("window.carregarObraDoOrcaView")[0]
+    assert "localStorage.getItem('orcaview_obra_pendente')" in resumo and "localStorage.removeItem('orcaview_obra_pendente')" in resumo
 
 
 def test_ponte_so_age_integrada_e_usa_as_rotas_do_orcacore():

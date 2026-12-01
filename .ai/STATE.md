@@ -107,6 +107,7 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 - [x] [TASK-260](tasks/TASK-260-01-12-2026.md) — OrçaView: leitura de PDF mais fiel (largura/cor dos textos, áreas preenchidas como HATCH).
 - [x] [TASK-261](tasks/TASK-261-01-12-2026.md) — OrçaView: «Montar projeto» (pontos/cabos, I/R/M e linha viva, do zero ou pela leitura Leitor/RN, cores AuditaLayers, saída .obra). Validação no uso real pendente.
 - [x] [TASK-262](tasks/TASK-262-01-12-2026.md) — OrçaView: Montar projeto estilo plugin (só texto; texto + poste/cabo com Enter; cores na hora). Validação no uso real pendente.
+- [x] [TASK-263](tasks/TASK-263-01-12-2026.md) — OrçaView: PDF do Visualizador abre perguntando a página; «Ir para o OrçaCore» enche o Resumo com a montagem.
 - [x] [TASK-258](tasks/TASK-258-01-12-2026.md) — Fase 1 do OrçaView: DWG→DXF no navegador (LibreDWG/WASM em Worker), CloudConvert como reserva. Falta validar com um DWG real do usuário.
 - [x] [TASK-254](tasks/TASK-254-27-11-2026.md) — Exibição: mostrar/ocultar grupos, fictícios e comentários na tabela Demais ativos.
 - [x] [TASK-255](tasks/TASK-255-27-11-2026.md) — Conversor local para gráficos de proxies CADSuite. Validação no Windows pendente.

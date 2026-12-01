@@ -12449,9 +12449,9 @@ Public License instead of this License.  But first, please read
             const pend = (obra.diagnostico || []).slice(0, 4);
             const nomeArq = (obra.nome_arquivo || 'montagem.obra').replace(/[^\w.\- ]+/g, '_').replace(/\.obra$/i, '') + '.obra';
             if (enviar) {
-                const ponte = window.OrcaViewPonte;
-                if (!ponte || !ponte.enviar(nomeArq, texto)) { dizer('Abra o OrçaView pelo OrçaCore para enviar; por aqui, baixe o .obra.'); return; }
-                dizer('Obra enviada ao OrçaCore.' + (pend.length ? ' Pendências: ' + pend.join(' · ') : ''));
+                const ponte = window.OrcaViewPonte, via = enviar === 'ir' ? 'ir' : 'enviar';
+                if (!ponte || !ponte[via](nomeArq, texto)) { dizer('Abra o OrçaView pelo OrçaCore para enviar; por aqui, baixe o .obra.'); return; }
+                dizer((via === 'ir' ? 'Indo para o OrçaCore…' : 'Obra enviada ao OrçaCore.') + (pend.length ? ' Pendências: ' + pend.join(' · ') : ''));
             } else {
                 baixarTexto(nomeArq, texto);
                 dizer('Arquivo ' + nomeArq + ' gerado.' + (pend.length ? ' Pendências: ' + pend.join(' · ') : ' Sem pendências de vínculo.'));
@@ -12459,6 +12459,7 @@ Public License instead of this License.  But first, please read
         } catch (e) { dizer(e.message || String(e)); }
     }
     const botaoBaixar = botao('Baixar .obra', () => exportar(false));
+    const botaoIr = botao('Ir para o OrçaCore', () => exportar('ir'), { title: 'Abre o Resumo do OrçaCore já preenchido com esta montagem (nas tabelas da tela, sem salvar: lá você salva numa obra ou não)' });
     const botaoEnviar = botao('Enviar ao OrçaCore', () => exportar(true), { title: 'Entrega ao Importar do Resumo (só quando o OrçaView foi aberto pelo OrçaCore)' });
     const botaoAbrir = botao('Abrir .obra…', () => entradaArq.click(), { title: 'Continua uma montagem salva pelo OrçaView' });
     const entradaArq = el('input', { type: 'file', accept: '.obra,.json,application/json', hidden: '' });
@@ -12492,7 +12493,7 @@ Public License instead of this License.  But first, please read
             resumoEl, lista]),
         el('div', { class: 'mp-rodape' }, [
             el('div', { class: 'mp-linha' }, [inNome, inNumero]),
-            el('div', { class: 'mp-linha' }, [botaoBaixar, botaoEnviar, botaoAbrir, entradaArq]),
+            el('div', { class: 'mp-linha' }, [botaoIr, botaoBaixar, botaoEnviar, botaoAbrir, entradaArq]),
             aviso]));
     painel.addEventListener('keydown', e => e.stopPropagation());
     painel.addEventListener('keyup', e => e.stopPropagation());
@@ -12616,9 +12617,9 @@ Public License instead of this License.  But first, please read
             }
         } catch (e) { /* armazenamento indisponível ou corrompido: começa vazio */ }
         atualizarResumo();
-        const ponte = window.OrcaViewPonte;
-        botaoEnviar.disabled = !(ponte && ponte.integrado && ponte.integrado());
-        setInterval(() => { const p = window.OrcaViewPonte; botaoEnviar.disabled = !(p && p.integrado && p.integrado()); }, 1500);
+        const sincIntegrado = () => { const p = window.OrcaViewPonte, on = !!(p && p.integrado && p.integrado()); botaoEnviar.disabled = botaoIr.disabled = !on; botaoIr.hidden = !on; };
+        sincIntegrado();
+        setInterval(sincIntegrado, 1500);
     }
     window.OrcaViewMontar = {
         COR, OPS, deLeitura, linhasDoModelo, gerarObra, lerDoDesenho,
@@ -12715,7 +12716,11 @@ Public License instead of this License.  But first, please read
     }
 
     const enviarAoOrcaCore = (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto }, location.origin); return true; };
-    window.OrcaViewPonte = { enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai };           // usado pelo «Montar projeto» (montar.js)
+    window.OrcaViewPonte = {
+        enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai,
+        // «Ir para o OrçaCore» (Montar projeto): o OrçaCore abre o Resumo já preenchido com a montagem
+        ir: (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto, ir: true }, location.origin); return true; }
+    };           // usado pelo «Montar projeto» (montar.js)
     function baixarTexto(nomeArquivo, texto) {
         const a = el('a', { download: nomeArquivo });
         a.href = URL.createObjectURL(new Blob([texto], { type: 'application/json' }));
@@ -12795,6 +12800,14 @@ Public License instead of this License.  But first, please read
         try {
             if (d.formato === 'dxf') { dizer('Lendo DXF…'); await openDxf27(new File([d.bytes], d.nome, { type: 'application/dxf' })); }
             else if (d.formato === 'dwg-convertido') { dizer('Abrindo o DWG convertido…'); carregarDwgConvertido49(new Uint8Array(d.bytes), d.nomeOriginal || d.nome); }
+            else if (d.formato === 'pdf') {                                          // abre o PDF pelo mesmo caminho do menu Abrir → PDF (ele pergunta a página)
+                const entrada = $('arquivoPdf48');
+                if (!entrada || !window.DataTransfer) throw new Error('este OrçaView não abre PDF');
+                const dt = new DataTransfer();
+                dt.items.add(new File([d.bytes], d.nome || 'desenho.pdf', { type: 'application/pdf' }));
+                entrada.files = dt.files;
+                entrada.dispatchEvent(new Event('change', { bubbles: true }));
+            }
             else if (d.formato === 'json') { loadProject27(JSON.parse(new TextDecoder('utf-8').decode(d.bytes)), d.nome); dizer('Projeto aberto.'); }
             else dizer(d.aviso || 'Abra o arquivo pelo menu Abrir do OrçaView.');
         } catch (err) { dizer('Não foi possível abrir o arquivo: ' + (err && err.message || err)); }

@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-01 — OrçaView: PDF pelo Visualizador e «Ir para o OrçaCore» (TASK-263)
+
+PDF escolhido no Visualizador abre no OrçaView e pergunta a página. O Montar projeto ganha **Ir para o OrçaCore**: abre o Resumo com a montagem nas tabelas (`resumo.js::carregarObraDoOrcaView`, mesmo Carregar do Importar JSON, sem salvar). [TASK-263](tasks/TASK-263-01-12-2026.md).
+
 ## 2026-12-01 — OrçaView: Montar projeto no estilo do plugin (TASK-262)
 
 Modos **Só texto** (operação + clique nos textos → poste/cabo mais perto) e **Texto + ponto/cabo** (poste/cabo + textos, Enter vai ao próximo), com cada texto escolhido colorido na hora pela operação (AuditaLayers) e o resto branco; **Digitar** e **Pré-montar pela leitura** continuam. [TASK-262](tasks/TASK-262-01-12-2026.md).

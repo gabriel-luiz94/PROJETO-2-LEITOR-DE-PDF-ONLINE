@@ -713,9 +713,9 @@
             const pend = (obra.diagnostico || []).slice(0, 4);
             const nomeArq = (obra.nome_arquivo || 'montagem.obra').replace(/[^\w.\- ]+/g, '_').replace(/\.obra$/i, '') + '.obra';
             if (enviar) {
-                const ponte = window.OrcaViewPonte;
-                if (!ponte || !ponte.enviar(nomeArq, texto)) { dizer('Abra o OrçaView pelo OrçaCore para enviar; por aqui, baixe o .obra.'); return; }
-                dizer('Obra enviada ao OrçaCore.' + (pend.length ? ' Pendências: ' + pend.join(' · ') : ''));
+                const ponte = window.OrcaViewPonte, via = enviar === 'ir' ? 'ir' : 'enviar';
+                if (!ponte || !ponte[via](nomeArq, texto)) { dizer('Abra o OrçaView pelo OrçaCore para enviar; por aqui, baixe o .obra.'); return; }
+                dizer((via === 'ir' ? 'Indo para o OrçaCore…' : 'Obra enviada ao OrçaCore.') + (pend.length ? ' Pendências: ' + pend.join(' · ') : ''));
             } else {
                 baixarTexto(nomeArq, texto);
                 dizer('Arquivo ' + nomeArq + ' gerado.' + (pend.length ? ' Pendências: ' + pend.join(' · ') : ' Sem pendências de vínculo.'));
@@ -723,6 +723,7 @@
         } catch (e) { dizer(e.message || String(e)); }
     }
     const botaoBaixar = botao('Baixar .obra', () => exportar(false));
+    const botaoIr = botao('Ir para o OrçaCore', () => exportar('ir'), { title: 'Abre o Resumo do OrçaCore já preenchido com esta montagem (nas tabelas da tela, sem salvar: lá você salva numa obra ou não)' });
     const botaoEnviar = botao('Enviar ao OrçaCore', () => exportar(true), { title: 'Entrega ao Importar do Resumo (só quando o OrçaView foi aberto pelo OrçaCore)' });
     const botaoAbrir = botao('Abrir .obra…', () => entradaArq.click(), { title: 'Continua uma montagem salva pelo OrçaView' });
     const entradaArq = el('input', { type: 'file', accept: '.obra,.json,application/json', hidden: '' });
@@ -756,7 +757,7 @@
             resumoEl, lista]),
         el('div', { class: 'mp-rodape' }, [
             el('div', { class: 'mp-linha' }, [inNome, inNumero]),
-            el('div', { class: 'mp-linha' }, [botaoBaixar, botaoEnviar, botaoAbrir, entradaArq]),
+            el('div', { class: 'mp-linha' }, [botaoIr, botaoBaixar, botaoEnviar, botaoAbrir, entradaArq]),
             aviso]));
     painel.addEventListener('keydown', e => e.stopPropagation());
     painel.addEventListener('keyup', e => e.stopPropagation());
@@ -880,9 +881,9 @@
             }
         } catch (e) { /* armazenamento indisponível ou corrompido: começa vazio */ }
         atualizarResumo();
-        const ponte = window.OrcaViewPonte;
-        botaoEnviar.disabled = !(ponte && ponte.integrado && ponte.integrado());
-        setInterval(() => { const p = window.OrcaViewPonte; botaoEnviar.disabled = !(p && p.integrado && p.integrado()); }, 1500);
+        const sincIntegrado = () => { const p = window.OrcaViewPonte, on = !!(p && p.integrado && p.integrado()); botaoEnviar.disabled = botaoIr.disabled = !on; botaoIr.hidden = !on; };
+        sincIntegrado();
+        setInterval(sincIntegrado, 1500);
     }
     window.OrcaViewMontar = {
         COR, OPS, deLeitura, linhasDoModelo, gerarObra, lerDoDesenho,
