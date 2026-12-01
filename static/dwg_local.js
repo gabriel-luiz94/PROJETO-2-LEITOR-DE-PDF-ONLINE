@@ -22,6 +22,30 @@
         return /^AC10\d\d$/.test(t) ? t : null;
     }
 
+    /**
+     * Mesmo cuidado do CADSuite: o texto do DXF convertido precisa decodificar SEM perda. DWG 2007+ (AC1021+) sai em UTF-8; os anteriores, na página de código
+     * declarada em $DWGCODEPAGE (ANSI_1252, ANSI_1251, ANSI_932…). Decodificação estrita: byte inválido = erro (em vez de letras trocadas em silêncio, «Instalação» → «InstalaÃ§Ã£o»).
+     * Devolve { versao, legacy, codepage } ou lança Error com `acentuacao = true`.
+     */
+    function conferirTexto(bytes) {
+        const b = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes;
+        const inicio = new TextDecoder('windows-1252').decode(b.subarray(0, 65536));
+        const versao = Number((inicio.match(/\$ACADVER\s+1\s+AC(\d+)/) || [])[1]);
+        const erro = msg => { const e = new Error(msg); e.acentuacao = true; return e; };
+        if (!Number.isInteger(versao)) throw erro('O DXF convertido não informa a versão do desenho.');
+        try {
+            if (versao >= 1021) { new TextDecoder('utf-8', { fatal: true }).decode(b); return { versao, legacy: false, codepage: 'UTF-8' }; }
+            const decl = ((inicio.match(/\$DWGCODEPAGE\s+3\s+([^\r\n]+)/) || [])[1] || '').trim().toUpperCase();
+            const sistemas = { ANSI_932: 'shift_jis', ANSI_936: 'gbk', ANSI_949: 'euc-kr', ANSI_950: 'big5', ANSI_874: 'windows-874' };
+            const familia = (decl.match(/^ANSI_(125[0-8])$/) || [])[1];
+            new TextDecoder(familia ? 'windows-' + familia : (sistemas[decl] || 'utf-8'), { fatal: true }).decode(b);
+            return { versao, legacy: true, codepage: decl || 'UTF-8' };
+        } catch (e) {
+            if (e.acentuacao) throw e;
+            throw erro('Os acentos do desenho não puderam ser decodificados com segurança (página de código do DXF convertido).');
+        }
+    }
+
     function falha(msg, indisponivel) { const e = new Error(msg); if (indisponivel) e.indisponivel = true; return e; }
 
     /**
@@ -50,6 +74,7 @@
             worker.onerror = e => { if (e && e.preventDefault) e.preventDefault(); fim(reject, falha('O conversor DWG local falhou ao carregar.', true)); };
             worker.postMessage({ dwg: bytes }, [bytes]);
         });
+        conferirTexto(dxf);                                                    // acentuação trocada em silêncio estragaria o leitor: erro (cai na reserva)
         return new File([dxf], String(arquivo.name).replace(/\.dwg$/i, '') + '.dxf', { type: 'application/dxf' });
     }
 
@@ -70,7 +95,7 @@
         return erroLocal ? 'O conversor DWG local falhou (' + erroLocal + ') e a reserva também: ' + erroServidor : erroServidor;
     }
 
-    const api = { converter, suportado, ehDwg, versaoDoCabecalho, preparar, explicar };
+    const api = { converter, suportado, ehDwg, versaoDoCabecalho, conferirTexto, preparar, explicar };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.DwgLocal = api;
 })(typeof window !== 'undefined' ? window : globalThis);

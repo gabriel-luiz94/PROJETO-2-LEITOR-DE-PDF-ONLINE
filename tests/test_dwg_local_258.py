@@ -85,3 +85,25 @@ def test_os_dois_pontos_de_envio_usam_o_conversor_local_e_mantem_a_reserva():
     assert "/static/dwg_local.js" in _ler("index.html") and "/static/dwg_local.js" in _ler("resumo.html")
     w = _ler("dwg_worker.js")
     assert "importScripts('/static/vendor/libredwg/libredwg-web.js')" in w and "dwg_write_dxf" in w and "inicioFalhou" in w
+
+
+@pytest.mark.skipif(not NODE, reason="node indisponível")
+def test_decodificacao_estrita_da_acentuacao_como_no_cadsuite():
+    """DWG 2007+ = UTF-8; anteriores = página de código declarada. Byte inválido vira erro (antes ficava «InstalaÃ§Ã£o» em silêncio)."""
+    script = """
+const D = require(process.argv[1]);
+const cab = (v, cp) => '0\\nSECTION\\n2\\nHEADER\\n9\\n$ACADVER\\n1\\nAC' + v + '\\n9\\n$DWGCODEPAGE\\n3\\n' + cp + '\\n0\\nENDSEC\\n';
+const quase = (b) => { try { return D.conferirTexto(Buffer.from(b, 'latin1')).codepage; } catch (e) { return 'ERRO:' + !!e.acentuacao; } };
+const utf8 = (s) => Buffer.from(s, 'utf8');
+const r = {
+  utf8_2018: (() => { try { return D.conferirTexto(utf8(cab('1032', 'ANSI_1252') + 'Instalação')).codepage; } catch (e) { return 'ERRO'; } })(),
+  utf8_quebrado_2018: (() => { try { return D.conferirTexto(Buffer.concat([utf8(cab('1032', 'ANSI_1252')), Buffer.from([0xe3, 0x20])])).codepage; } catch (e) { return 'ERRO:' + !!e.acentuacao; } })(),
+  latin_2000: D.conferirTexto(Buffer.from(cab('1015', 'ANSI_1252') + 'Instala\\xe7\\xe3o', 'latin1')).codepage,
+  cirilico_2000: D.conferirTexto(Buffer.from(cab('1015', 'ANSI_1251'), 'latin1')).codepage,
+  sem_versao: quase('0\\nEOF\\n')
+};
+process.stdout.write(JSON.stringify(r));
+"""
+    r = subprocess.run([NODE, "-e", script, os.path.join(STATIC, "dwg_local.js")], capture_output=True, text=True, check=True)
+    js = json.loads(r.stdout)
+    assert js == {"utf8_2018": "UTF-8", "utf8_quebrado_2018": "ERRO:true", "latin_2000": "ANSI_1252", "cirilico_2000": "ANSI_1251", "sem_versao": "ERRO:true"}
