@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 import database
 from middleware.auth_middleware import create_jwt_token
 from services import icp_mapa
-from services.icp_preencher import ErroICP, _dividir, preencher_icp
+from services.icp_preencher import ErroICP, preencher_icp
 from services.icp_xlsb import XlsbEditor, _ler_registros, _registro, coluna_linha
 
 
@@ -128,67 +128,178 @@ def test_coluna_le_textos_compartilhados_e_inline():
     assert ed.coluna("M", "A", 2) == [(2, "TEXTO ANTIGO"), (3, "BOA VIAGEM"), (4, 4.0)]
 
 
-# ── preenchimento ──
+# ── calculador de fórmulas ──
+def test_calculador_semantica_do_excel():
+    vals = {"P": {(0, 0): 2.0, (1, 0): "x", (2, 0): 4.0, (0, 1): "a", (1, 1): "B", (2, 1): "a", (0, 2): 10.0, (1, 2): 20.0, (2, 2): 30.0,
+                  (5, 0): "PROJETO", (6, 0): 2402000.0}}
+    f = {"P": {"E1": "=SUMIF(B1:B3;\"A\";C1:C3)", "E2": "=IF(A9=\"\";\"vazio\";\"cheio\")", "E3": "=A2*2", "E4": "=IFERROR(A2*2;-1)",
+               "E5": "=VLOOKUP(\"b\";B1:C3;2;0)", "E6": "=ROUND(2.345;2)+ROUNDUP(0.1;0)", "E7": "=OR(A1=2;A6)", "E8": "=A9",
+               "E9": "=SUMIF(A1:A9;\"2402000\";C1:C9)", "E10": "=$'P'.A1&\"-\"&LEFT(\"ABCDE\";2)", "E11": "=SUM(A1:A3)",
+               "E12": "=VLOOKUP(\"2402000\";A7:B7;1;0)", "E13": "=$'X'.$#REF!$#REF!", "E14": "=IF(A1>1;;5)"}}
+    from services.icp_formula import ErroExcel, Livro
+    L = Livro(f, lambda a: vals.get(a, {}))
+    v = lambda ref: L.valor("P", int(ref[1:]) - 1, ord(ref[0]) - 65)
+    assert v("E1") == 40.0                                              # texto sem maiúsculas
+    assert v("E2") == "vazio" and v("E8") == 0.0                        # vazio = "" na comparação; fórmula que aponta para vazio dá 0
+    assert isinstance(v("E3"), ErroExcel) and v("E4") == -1.0           # texto em conta: #VALUE!
+    assert v("E5") == 20.0 and v("E6") == 3.35 and v("E7") is True       # OR ignora texto vindo de referência
+    assert v("E9") == 0.0                                               # (a coluna C não tem linha 7) — critério numérico casa com número
+    assert v("E10") == "2-AB" and v("E11") == 6.0                       # SUM ignora texto
+    assert isinstance(v("E12"), ErroExcel)                              # VLOOKUP não converte texto em número
+    assert isinstance(v("E13"), ErroExcel) and v("E13").codigo == "#REF!"
+    assert v("E14") == 0.0                                              # argumento omitido
+
+
+# ── preenchimento: mini-ICP com a cadeia das macros ──
+def F(cache=0.0):
+    return ("f", cache)
+
+
+MODELO = {
+    "formulas": {
+        "DASHBORD": {"H4": "=VLOOKUP($C$4;$MUNICÍPIO_UTD.A:E;4;0)", "B10": "=VLOOKUP($C$4;$MUNICÍPIO_UTD.A:E;5;0)"},
+        "N1": {"D6": '=IF(AND($A$4<>"";G6<>"");$A$4*G6;"")', "L6": '=IF(D6<>"";C6;"")', "M6": "=D6",
+               "D7": '=IF(AND($A$4<>"";G7<>"");G7;"")', "L7": '=IF(D7<>"";C7;"")', "M7": "=D7"},
+        "XXX": {"A1": "=$N1.L6", "B1": "=$N1.M6", "A2": "=$N1.L7", "B2": "=$N1.M7"},
+        "Mat_Base_2": {f"{c}{r}": f for r in (4, 5, 6) for c, f in (("B", f"=N{r}"), ("C", f"=ROUND(G{r};2)"), ("G", f"=SUMIF($XXX.$A:$A;N{r};$XXX.$B:$B)"))},
+        "TAB-DESAT": {"F1": '=SUMIFS($DESAT2.$E$2:$E$100;$DESAT2.$D$2:$D$100;"PT_DT_9 A 14 METROS")*1',
+                      "F2": '=SUMIFS($DESAT2.$E$2:$E$100;$DESAT2.$D$2:$D$100;"PT_DT_9 A 14 METROS")*2'},
+        "DESAT3": {f"{c}{r}": f for r in (2, 3, 4) for c, f in (("C", f"=ROUND(K{r};2)"), ("K", f"=SUMIF($'TAB-DESAT'.E:E;B{r};$'TAB-DESAT'.F:F)"))},
+    },
+    "ultimas": {},
+    "filtros": {"Mat_Base_2": {"cabecalho": 3, "fim": 6}, "DESAT3": {"cabecalho": 1, "fim": 4}},
+    "limpar_tudo": [["N1", "A:A"], ["DESAT2", "B2:F100"], ["10.", "C:G"]],
+}
+
+
 def mini_icp():
     return montar_xlsb({
-        "DASHBORD": {"C4": "UNIDADE DE PROJETOS", "E4": ("f", 0), "H13": None},
-        "ODI": {"D3": ("f", 0), "C11": "M", "D11": 999.0, "E11": 9.0, "AH11": ("f", 0)},          # lista de um preenchimento anterior: é limpa
-        "ODD": {"D3": ("f", 0)},
-        "DESAT2": {"D2": "VELHO", "E2": 1.0, "F2": "LM"},
-        "MUNICÍPIO_UTD": {"A1": "BAIRRO", "B1": "MUNICIPIO", "A2": "BOA VIAGEM", "B2": "RECIFE", "A3": "CENTRO", "B3": "CARUARU", "A4": "CENTRO", "B4": "RECIFE"},
-        "N1": {"A4": None, "G6": 3.0},
+        "DASHBORD": {"C4": "UNIDADE DE PROJETOS", "H4": F(), "B10": F(), "B14": "VELHO", "B16": "VELHO", "H13": "X"},
+        "MUNICÍPIO_UTD": {"A1": "BAIRRO", "B1": "MUNICIPIO", "D1": "REGIAO", "E1": "CONTRATO",
+                          "A2": "BOA VIAGEM", "B2": "RECIFE", "D2": "METROPOLITANO", "E2": 4600084574.0,
+                          "A3": "CENTRO", "B3": "CARUARU", "D3": "CENTRO", "E3": 4600088280.0,
+                          "A4": "UNIDADE DE PROJETOS", "D4": "RECIFE"},
+        "GRUPO_ITEM": {"A1": "CONT", "B1": "CONTRATO", "C1": "GRUPO", "D1": "ITEM", "E1": "EPS",
+                       "A2": 4600060426.0, "B2": 4600060426.0, "C2": "PI1", "D2": 40.0, "E2": "ECO",
+                       "A3": 4600084574.0, "B3": 4600084574.0, "C3": "LP1", "D3": 10.0, "E3": "TELLUS",
+                       "A4": 4600084574.0, "B4": 4600084574.0, "C4": "LP1", "D4": 20.0, "E4": "TELLUS"},
+        "Planilha3": {"A1": "CONT", "B1": "EPS", "C1": "TIPO", "D1": "COD", "E1": "QUANT", "F1": "CENTRO", "G1": "DESC",
+                      "A2": 4600060426.0, "B2": "ECO", "C2": "N", "D2": "SDX1", "E2": 0.0, "F2": 1000.0, "G2": "OUTRO",
+                      "A3": 4600084574.0, "B3": "TELLUS", "C3": "N", "D3": "SDX2", "E3": 0.0, "F3": 1000.0, "G3": "SERV A",
+                      "A4": 4600084574.0, "B4": "TELLUS", "C4": "N", "D4": "SDX3", "E4": 0.0, "F4": 1000.0, "G4": "SERV B"},
+        "SERV": {"B3": "LIXO", "B5": "LIXO"},
+        "N1": {"A4": 9.0, "C6": 3428086.0, "G6": 3.0, "D6": F(), "L6": F(), "M6": F(), "C7": "SDEMU3203II", "G7": 1.0, "D7": F(), "L7": F(), "M7": F()},
+        "XXX": {"A1": F(), "B1": F(), "A2": F(), "B2": F()},
+        "Mat_Base_2": {"A3": "TIPO", "B3": "CODIGO", "C3": "QTD", "D3": "CENTRO", "E3": "DESCRIÇÃO",
+                       "A4": "M", "B4": F(), "C4": F(), "D4": 1600.0, "E4": "PARAFUSO ICP", "G4": F(), "N4": 3428086.0,
+                       "A5": "M", "B5": F(), "C5": F(), "D5": 1600.0, "E5": "ZERADO", "G5": F(), "N5": 9999999.0,
+                       "A6": "N", "B6": F(), "C6": F(), "D6": 1000.0, "E6": "INST ICP", "G6": F(), "N6": "SDEMU3203II"},
+        "DESAT2": {"B2": "VELHO", "D2": "VELHO", "E2": 5.0},
+        "TAB-DESAT": {"E1": "SDEMU1004RD", "F1": F(), "E2": 7930005.0, "F2": F()},
+        "DESAT3": {"A1": "TIPO", "B1": "CÓDIGO", "C1": "QTD", "D1": "CENTRO", "E1": "DESCRIÇÃO DO MATERIAL",
+                   "A2": "N", "B2": "SDEMU1004RD", "C2": F(), "D2": 1000.0, "E2": "RETIRAR POSTE ICP", "K2": F(),
+                   "A3": "M", "B3": 7930005.0, "C3": F(), "D3": 1600.0, "E3": "SUCATA ICP", "K3": F(),
+                   "A4": "M", "B4": 7777777.0, "C4": F(), "D4": 1600.0, "E4": "ZERADA", "K4": F()},
+        "ODI": {"D3": F(), "C11": "M", "D11": 999.0, "E11": 9.0, "C30": "M"},
+        "ODD": {"D3": F(), "C11": "M", "D11": 888.0},
+        "10.": {"C3": "TIPO", "C50": "LIXO"},
     }, linhas_extras=20)
 
 
 @pytest.fixture
 def mapa_falso(monkeypatch):
-    """O mapeamento (icp_mapa) tem testes próprios: aqui ele devolve um bloco N1 e um item da DESAT."""
+    """O mapeamento (icp_mapa) tem testes próprios: aqui ele devolve o bloco N1 (A4 = 2, G6 = 1,5) e uma remoção de poste."""
     def odi(ents, com_parametros=True):
         return {"linhas": [], "sem_bloco": [{"ativo": "ATR_TEMP", "modo": "LM", "itens": {}}],
                 "blocos": [{"aba": "N1", "titulo": "N1", "l": 4, "cabo": False, "celulas": [{"celula": "A4", "valor": 2.0}],
                             "ajustes": [{"celula": "G6", "valor": 1.5, "codigo": "3428086", "de": 3.0}], "avisos": ["G9 travado"], "avulsos": [],
-                            "ativos": ["N1"], "gerados": {"3428086": 3.0, "SDEMU3203II": 2.0, "2202040": 32.04864}}]}
+                            "ativos": ["N1"], "gerados": {}}]}
 
     def odd(ents):
         return {"sem_item": [], "linhas": [{"tipo": "POSTE", "categoria": "POSTE_DT", "item": "PT_DT_9 A 14 METROS", "qtd": 1.0, "modo": "LM",
-                                            "ativos": "11300D", "obs": "", "gerados": {"SDEMU1004RD": 1.0}}]}
+                                            "ativos": "11300D", "obs": "", "gerados": {}}]}
     monkeypatch.setattr("services.icp_preencher.mapear_odi", odi)
     monkeypatch.setattr("services.icp_preencher.mapear_odd", odd)
+    monkeypatch.setattr("services.icp_macros._MODELO", MODELO)
 
 
-ODI = [{"mdo": "MATERIAL", "codigo": "3428086", "desc": "PARAFUSO", "qtd": 3}, {"mdo": "MAO-DE-OBRA", "codigo": "SDEMU3203II", "desc": "INST", "qtd": 2},
-       {"mdo": "MATERIAL", "codigo": "2402002", "desc": "CARTUCHO", "qtd": 3}, {"mdo": "MATERIAL", "codigo": "2202040", "desc": "CABO", "qtd": 32.05},
-       {"mdo": "MATERIAL", "codigo": "3428086", "desc": "PARAFUSO", "qtd": 1}]
-ODD = [{"mdo": "MAO-DE-OBRA", "codigo": "SDEMU1004RD", "desc": "RETIRAR POSTE", "qtd": 1}, {"mdo": "MATERIAL", "codigo": "7930005", "desc": "SUCATA", "qtd": 1}]
+ODI = [{"mdo": "MATERIAL", "codigo": "3428086", "desc": "PARAFUSO", "qtd": 4}, {"mdo": "MAO-DE-OBRA", "codigo": "SDEMU3203II", "desc": "INST", "qtd": 1},
+       {"mdo": "MATERIAL", "codigo": "2402002", "desc": "CARTUCHO", "qtd": 3}]
+ODD = [{"mdo": "MAO-DE-OBRA", "codigo": "SDEMU1004RD", "desc": "RETIRAR POSTE", "qtd": 1}, {"mdo": "MATERIAL", "codigo": "7930005", "desc": "SUCATA", "qtd": 1},
+       {"mdo": "MATERIAL", "codigo": "7901004", "desc": "FERRO", "qtd": 0.6}]
 CAB = {"nota": "123", "sap": "900", "bairro": "Boa Viagem", "municipio": "Recife", "projetista": "GABRIEL", "area": "urbano",
        "tipo_nota": "EXTENSÃO DE REDE MT (PDE)", "placa": "pl 12"}
 
 
-def test_preenche_titulo_abas_desat_e_listas_com_avulsos(mapa_falso):
+def linhas(ed, aba, ini, fim, cols="CDEFG"):
+    return [[ed.ler(aba, [f"{c}{l}"]).get(f"{c}{l}") for c in cols] for l in range(ini, fim + 1)]
+
+
+def test_roteiro_das_macros(mapa_falso):
     r = preencher_icp(mini_icp(), [], ODI, ODD, CAB)
     ed = XlsbEditor(r["arquivo"])
+    assert r["passos"][:2] == ["LIMPAR TUDO", "PESQUISA = BOA VIAGEM"]
+    # LIMPAR TUDO + componentes: o A4 antigo (9) sai e entra o do orçamento
+    assert ed.ler("N1", ["A4", "G6"]) == {"A4": 2.0, "G6": 1.5}
+    # PESQUISA: contratos do local (GRUPO_ITEM) em B14 e serviços (Planilha3) na SERV; o que havia antes é apagado
+    assert linhas(ed, "DASHBORD", 14, 16, "BCDE") == [[4600084574.0, "LP1", 10.0, "TELLUS"], [4600084574.0, "LP1", 20.0, "TELLUS"], [None] * 4]
+    assert linhas(ed, "SERV", 2, 5, "BCDEFGH") == [["CONT", "EPS", "TIPO", "COD", "QUANT", "CENTRO", "DESC"],
+                                                  [4600084574.0, "TELLUS", "N", "SDX2", 0.0, 1000.0, "SERV A"],
+                                                  [4600084574.0, "TELLUS", "N", "SDX3", 0.0, 1000.0, "SERV B"], [None] * 7]
+    assert r["resumo"]["contrato"] == "4600084574"
+    # campos (a pesquisa apaga H13:L18 antes; depois entram os do orçamento)
     assert ed.ler("DASHBORD", ["C4", "H13", "H14", "H15", "H16"]) == {"C4": "BOA VIAGEM", "H13": "URBANO", "H14": "EXTENSÃO DE REDE MT (PDE)",
                                                                        "H15": "RECIFE", "H16": "PL 12"}
     assert ed.ler("ODI", ["D4", "G4", "D5", "G5", "D7", "D3"]) == {"D4": "123", "G4": "900", "D5": "Boa Viagem", "G5": "Recife", "D7": "GABRIEL", "D3": "=fórmula"}
-    assert ed.ler("N1", ["A4", "G6"]) == {"A4": 2.0, "G6": 1.5}
-    assert ed.ler("DESAT2", ["B2", "C2", "D2", "E2", "F2"]) == {"B2": "POSTE", "C2": "POSTE_DT", "D2": "PT_DT_9 A 14 METROS", "E2": 1.0, "F2": "LM"}
-    lista = [list(ed.ler("ODI", [f"{c}{l}" for c in "CDEFG"]).values()) for l in range(11, 16)]
-    assert lista == [["M", 2202040.0, 32.05, 1600.0, "CABO"],                   # gerado (a sobra de arredondamento não vira avulso)
-                     ["M", 3428086.0, 3.0, 1600.0, "PARAFUSO"],                 # gerado: 3 das 4 unidades
-                     ["N", "SDEMU3203II", 2.0, 1000.0, "INST"],
-                     ["M", 2402002.0, 3.0, 1600.0, "CARTUCHO"],                 # avulsos no fim
-                     ["M", 3428086.0, 1.0, 1600.0, "PARAFUSO"]]
-    assert ed.ler("ODI", ["AH11"]) == {"AH11": "=fórmula"}
-    assert [list(ed.ler("ODD", [f"{c}{l}" for c in "CDEF"]).values()) for l in (11, 12)] == [["N", "SDEMU1004RD", 1.0, 1000.0], ["M", 7930005.0, 1.0, 1600.0]]
-    assert r["resumo"]["odi"]["avulsos"] == 2 and r["resumo"]["odd"]["avulsos"] == 1
+    # GERAR LISTA: Mat_Base_2 calculada, na ordem da aba, sem a linha zerada → "10." (com o cabeçalho) e ENVIAR ODI → ODI
+    assert linhas(ed, "10.", 3, 6) == [["TIPO", "CODIGO", "QTD", "CENTRO", "DESCRIÇÃO"], ["M", 3428086.0, 3.0, 1600.0, "PARAFUSO ICP"],
+                                       ["N", "SDEMU3203II", 1.0, 1000.0, "INST ICP"], [None] * 5]
+    assert ed.ler("10.", ["C50"]) == {"C50": None}
+    assert linhas(ed, "ODI", 11, 14) == [["M", 3428086.0, 4.0, 1600.0, "PARAFUSO ICP"],      # a ICP deu 3: corrigido na linha para o orçamento
+                                         ["N", "SDEMU3203II", 1.0, 1000.0, "INST ICP"],
+                                         ["M", 2402002.0, 3.0, 1600.0, "CARTUCHO"],          # a ICP não gera: avulso no fim
+                                         [None] * 5]
+    assert ed.ler("ODI", ["C30"]) == {"C30": None}
+    # DESAT2 + Gerar Material: DESAT3 calculada → ODD (cabeçalho na linha 10), avulso no fim
+    assert linhas(ed, "DESAT2", 2, 2, "BCDEF") == [["POSTE", "POSTE_DT", "PT_DT_9 A 14 METROS", 1.0, "LM"]]
+    assert linhas(ed, "ODD", 10, 14) == [["TIPO", "CÓDIGO", "QTD", "CENTRO", "DESCRIÇÃO DO MATERIAL"], ["N", "SDEMU1004RD", 1.0, 1000.0, "RETIRAR POSTE ICP"],
+                                         ["M", 7930005.0, 1.0, 1600.0, "SUCATA ICP"], ["M", 7901004.0, 0.6, 1600.0, "FERRO"], [None] * 5]
+    assert {k: v for k, v in r["resumo"]["odi"].items() if k != "lista_avulsos"} == {"gerados": 2, "ajustados": 1, "removidos": 0, "avulsos": 1}
+    assert any("7930005" in a and "corrigida" in a for a in r["avisos"])                       # a ICP gera a mais: corrigido e avisado
     assert any("G9 travado" in a for a in r["avisos"]) and any("ATR_TEMP" in a for a in r["avisos"])
 
 
-def test_local_pelo_municipio_e_avisos_do_titulo(mapa_falso):
-    ed = XlsbEditor(preencher_icp(mini_icp(), [], [], [], {"bairro": "Centro", "municipio": "Caruaru"})["arquivo"])
-    assert ed.ler("DASHBORD", ["C4"]) == {"C4": "CENTRO"}
-    r = preencher_icp(mini_icp(), [], [], [], {"bairro": "Inexistente"})
+def test_sem_local_as_macros_de_lista_nao_rodam(mapa_falso):
+    r = preencher_icp(mini_icp(), [], ODI, ODD, {"bairro": "Inexistente", "municipio": "Nenhum"})
+    ed = XlsbEditor(r["arquivo"])
     assert any("MUNICÍPIO_UTD" in a for a in r["avisos"]) and any("área" in a for a in r["avisos"]) and any("tipo da nota" in a for a in r["avisos"])
+    assert "GERAR LISTA" not in " ".join(r["passos"])
+    assert linhas(ed, "ODI", 11, 13)[:3] == [["M", 3428086.0, 4.0, 1600.0, "PARAFUSO"], ["N", "SDEMU3203II", 1.0, 1000.0, "INST"],
+                                             ["M", 2402002.0, 3.0, 1600.0, "CARTUCHO"]]                 # tudo avulso
+
+
+def test_campos_vem_do_titulo_da_obra(mapa_falso):
+    cab = {"titulo": "OLBV -I CJA AL-01 U PL 5 RECIFE", "bairro": "Boa Viagem", "municipio": "Recife", "area": "RURAL"}     # o título manda
+    r = preencher_icp(mini_icp(), [], [], [], cab)
+    ed = XlsbEditor(r["arquivo"])
+    assert ed.ler("DASHBORD", ["H13", "H14", "H15", "H16", "H17", "H18"]) == {
+        "H13": "URBANO", "H14": "PLANO DE OBRAS", "H15": "RECIFE", "H16": "PL 5", "H17": "INSTALAÇÃO DE CONJUNTO MED ALIMENTADOR", "H18": "AL-01"}
+    assert not any("área" in a or "tipo da nota" in a for a in r["avisos"])
+    assert r["resumo"]["do_titulo"]["alimentador"] == "AL-01"
+
+
+def test_ler_titulo():
+    from services.icp_titulo import ler_titulo
+    assert ler_titulo("OLBV -EXT MT  U PL 1234 RECIFE") == {"tipo_nota": "EXTENSÃO DE REDE MT (PDE)", "area": "URBANO", "municipio": "RECIFE", "placa": "PL 1234"}
+    assert ler_titulo("OOCR -MEL RD  R  CARUARU") == {"tipo_nota": "PLANO DE OBRAS", "plano": "MELHORAMENTO DE REDE", "area": "RURAL", "municipio": "CARUARU"}
+    assert ler_titulo("OLBV -ALT CAR MT/BT  U BARRA 02 Jaboatão dos Guararapes")["placa"] == "BARRA 02"
+    assert ler_titulo("OLBV -EXT RD SUBTR  U  RECIFE")["tipo_nota"] == "PROJETO DE REDE SUBTERRÂNEA EXTEN"     # a sigla também é de plano: vale a do tipo
+    assert ler_titulo("Rede da rua X") == {} and ler_titulo("") == {}
+
+
+def test_local_pelo_municipio(mapa_falso):
+    ed = XlsbEditor(preencher_icp(mini_icp(), [], [], [], {"bairro": "Centro", "municipio": "Caruaru"})["arquivo"])
+    assert ed.ler("DASHBORD", ["C4", "B14"]) == {"C4": "CENTRO", "B14": None}                   # Caruaru: contrato sem itens na GRUPO_ITEM
 
 
 def test_arquivo_que_nao_e_icp():
@@ -198,13 +309,38 @@ def test_arquivo_que_nao_e_icp():
         preencher_icp(montar_xlsb({"X": {}}), [], [], [], {})
 
 
-def test_dividir_codigo_automatico_vai_avulso():
-    g, a, av = _dividir({"SDETU5011SI": {"tipo": "N", "qtd": 1, "desc": ""}}, {"SDETU5011SI": 1, "999": 2})
-    assert g == [] and a == [("N", "SDETU5011SI", 1, "")] and av == ["999: as abas da ICP geram 2, mas o orçamento não tem"]
+def test_ajuste_manual_deixa_a_lista_igual_ao_orcamento():
+    from services.icp_preencher import _ajustar
+    orc = {"2202040": {"tipo": "M", "qtd": 32.05, "desc": ""}, "SDETU5011SI": {"tipo": "N", "qtd": 1, "desc": "D"}, "3428086": {"tipo": "M", "qtd": 2, "desc": "P"}}
+    icp = [["M", 400057.0, 3.0, 1600.0, "PARA-RAIOS"], ["M", 2202040.0, 32.0486, 1600.0, "CABO"], ["M", 3428086.0, 5.0, 1600.0, "PAR"], ["M", 3428086.0, 1.0, 1600.0, "PAR"]]
+    final, av, avisos, cont = _ajustar(orc, icp, "ODI")
+    assert final == [("M", 2202040.0, 32.05, 1600.0, "CABO"), ("M", 3428086.0, 2.0, 1600.0, "PAR"), ("N", "SDETU5011SI", 1, 1000, "D")]
+    assert cont == {"ajustados": 2, "removidos": 2} and av == [("N", "SDETU5011SI", 1, 1000, "D")]
+    assert len(avisos) == 3 and "400057" in avisos[0] and "apagada" in avisos[0]               # o arredondamento do cabo não gera aviso
 
 
 def test_altura_do_poste_ambigua():
     assert [icp_mapa.altura_do_poste(n) for n in ("11300D", "12600D", "111000R", "75150F", "101500D")] == [11, 12, 11, 7.5, 10]
+
+
+def test_modelo_da_icp_v162():
+    """O modelo extraído da ICP real cobre o que as macros usam e todas as fórmulas são entendidas pelo calculador."""
+    from services.icp_formula import NaoSuportado, analisar
+    from services.icp_macros import carregar_modelo
+    import services.icp_macros as im
+    im._MODELO = None
+    m = carregar_modelo()
+    assert m["filtros"] == {"Mat_Base_2": {"cabecalho": 3, "fim": 2069}, "DESAT3": {"cabecalho": 1, "fim": 97}}
+    assert len(m["limpar_tudo"]) == 175 and ["DESAT2", "B2:F100"] in m["limpar_tudo"] and m["limpar_tudo"][-1] == ["10.", "C:G"]
+    ruins = []
+    for aba, fs in m["formulas"].items():
+        for ref, f in fs.items():
+            try:
+                analisar(f, aba)
+            except NaoSuportado:
+                ruins.append(f"{aba}!{ref}")
+    assert ruins == []
+    im._MODELO = None
 
 
 # ── rota ──
@@ -220,12 +356,13 @@ def client(tmp_path, monkeypatch, mapa_falso):
 
 def test_rota_exportar_icp(client):
     h = {"Authorization": f"Bearer {create_jwt_token('u', 'u@x.com', 'operador')}"}
-    assert "PLANO DE OBRAS" in client.get("/api/orcamento/icp-titulo", headers=h).json()["tipos_nota"]
+    t = client.get("/api/orcamento/icp-titulo", headers=h, params={"titulo": "OLBV -EXT MT  U PL 1234 RECIFE"}).json()
+    assert "PLANO DE OBRAS" in t["tipos_nota"] and t["lido"]["area"] == "URBANO" and "municipios" not in t
     dados = {"odi": ODI, "odd": ODD, "cabecalho": {"nota": "1"}, "pedido": {"cabos": [], "outros": [], "obra": {"municipio": "RECIFE", "bairro": "BOA VIAGEM"}}}
     r = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps(dados)})
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.ms-excel.sheet.binary")
     info = json.loads(base64.b64decode(r.headers["X-ICP-Avisos"]))
-    assert info["resumo"]["odi"] == {"gerados": 3, "avulsos": 2}
+    assert info["resumo"]["odi"] == {"gerados": 2, "ajustados": 1, "removidos": 0, "avulsos": 1} and info["passos"][0] == "LIMPAR TUDO"
     assert XlsbEditor(r.content).ler("DASHBORD", ["C4"]) == {"C4": "BOA VIAGEM"}           # local vem da obra quando o cabeçalho não tem
     sem_pedido = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps({"odi": ODI})})
     assert sem_pedido.status_code == 400 and "Montar Orçamento" in sem_pedido.json()["detail"]
