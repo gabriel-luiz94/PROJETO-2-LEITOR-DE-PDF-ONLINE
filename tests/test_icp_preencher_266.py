@@ -22,7 +22,7 @@ def _ws(s):
     return struct.pack("<I", len(s)) + s.encode("utf-16le")
 
 
-def montar_xlsb(abas, textos=("TEXTO ANTIGO",), linhas_extras=0):
+def montar_xlsb(abas, textos=("TEXTO ANTIGO",), linhas_extras=0, colunas=None, linhas_formatadas=()):
     """abas = {nome: {ref: valor}}; valor número, texto, ("isst", i) ou ("f", número) = célula com fórmula.
     `linhas_extras`: linhas vazias formatadas depois das usadas (como as ~1 milhão da ICP)."""
     arquivos, rels_wb, tipos = {}, [], []
@@ -36,11 +36,15 @@ def montar_xlsb(abas, textos=("TEXTO ANTIGO",), linhas_extras=0):
         for ref, v in cels.items():
             c, l = coluna_linha(ref)
             por_linha.setdefault(l, {})[c] = v
-        sh = bytearray(_registro(129, b"") + _registro(145, b""))
+        sh = bytearray(_registro(129, b""))
+        for a, b, ixfe in (colunas or {}).get(nome, []):                                # BrtColInfo: formato da coluna
+            sh += _registro(60, struct.pack("<IIIIH", a, b, 2560, ixfe, 2))
+        sh += _registro(145, b"")
         ultima = max(por_linha) if por_linha else 0
         for l in list(sorted(por_linha)) + list(range(ultima + 1, ultima + 1 + linhas_extras)):
             cols = por_linha.get(l, {})
-            sh += _registro(0, struct.pack("<IIH", l, 0, 300) + b"\x00\x00\x00" + struct.pack("<I", 1) + struct.pack("<II", min(cols or [0]), max(cols or [0])))
+            fmt = (nome, l) in linhas_formatadas                                        # linha com formato próprio (fGhostDirty, estilo 11)
+            sh += _registro(0, struct.pack("<IIH", l, 11 if fmt else 0, 300) + bytes([0, 0x40 if fmt else 0, 0]) + struct.pack("<I", 1) + struct.pack("<II", min(cols or [0]), max(cols or [0])))
             for c in sorted(cols):
                 v, base = cols[c], struct.pack("<I", c) + b"\x07\x00\x00\x00"        # estilo 7: tem que ser mantido ao reescrever
                 if isinstance(v, tuple) and v[0] == "f":
@@ -113,6 +117,24 @@ def test_escreve_numero_texto_e_apaga_mantendo_estilo_e_o_resto():
     assert c1[4:8] == b"\x07\x00\x00\x00"                                                         # estilo da célula mantido
     sst = [p for t, _b, p in _ler_registros(z.read("xl/sharedStrings.bin"))]
     assert struct.unpack_from("<II", sst[0], 0)[1] == 3                                          # TEXTO ANTIGO + TROCADO + NOVA LINHA
+
+
+def test_celula_nova_herda_o_formato_da_linha_ou_da_coluna():
+    """Célula criada com o estilo 0 (Normal, bloqueado) travava a macro da PESQUISA, que apaga a SERV com a aba protegida."""
+    x = montar_xlsb({"P": {"A1": 1.0, "A3": 1.0}}, colunas={"P": [(1, 3, 163)]}, linhas_formatadas={("P", 2)})
+    ed = XlsbEditor(x)
+    for ref in ("B1", "E1", "C2", "B3", "D10"):                 # B1: coluna formatada; E1: sem formato; C2: linha nova; B3: linha com formato; D10: linha nova
+        ed.escrever("P", ref, "x")
+    regs = _ler_registros(zipfile.ZipFile(io.BytesIO(ed.salvar())).read("xl/worksheets/sheet1.bin"))
+    estilos, linhas, linha = {}, {}, None
+    for t, _b, p in regs:
+        if t == 0:
+            linha = struct.unpack_from("<I", p, 0)[0]
+            linhas[linha] = (struct.unpack_from("<I", p, 4)[0], p[11])
+        elif t == 7:
+            estilos[(linha, struct.unpack_from("<I", p, 0)[0])] = struct.unpack_from("<I", p, 4)[0] & 0xFFFFFF
+    assert estilos == {(0, 1): 163, (0, 4): 0, (1, 2): 163, (2, 1): 11, (9, 3): 163}
+    assert linhas[1] == (0, 0) and linhas[9] == (0, 0)          # linha nova: sem formato próprio, não oculta
 
 
 def test_celula_com_formula_e_recusada():

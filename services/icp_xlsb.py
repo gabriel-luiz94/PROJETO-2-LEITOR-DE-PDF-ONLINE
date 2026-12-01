@@ -133,6 +133,7 @@ def _nova_linha(linha, modelo, cols):
     base = bytearray(modelo[:13]) if modelo else bytearray(struct.pack("<IIH", 0, 0, 300) + b"\x00\x00\x00")
     struct.pack_into("<I", base, 0, linha)
     struct.pack_into("<I", base, 4, 0)
+    base[10], base[11], base[12] = 0, base[11] & 0x20, 0               # só a altura: sem formato próprio, oculta, nível de tópico (TASK-268)
     p = bytes(base) + struct.pack("<I", 0)
     for c in cols:
         p = _cabecalho_linha(p, c)
@@ -150,10 +151,21 @@ def _editar_aba(dados, edicoes):
     saida = bytearray()
     dentro, linha_atual, modelo = False, None, None
     restantes = {}                                                    # edições da linha atual ainda não gravadas {col: valor}
+    colunas = []                                                      # BrtColInfo: (primeira, última, estilo)
+
+    def estilo_novo(col, linha_hdr):
+        """TASK-268: célula que não existia herda o formato como o Excel faz — o da linha (se ela tem formato próprio) ou o da coluna.
+        Com o estilo 0 (Normal, BLOQUEADO) a célula travava a macro que apaga a faixa com a aba protegida (SERV na PESQUISA)."""
+        if linha_hdr is not None and len(linha_hdr) > 11 and linha_hdr[11] & 0x40:          # fGhostDirty: a linha tem formato
+            return struct.pack("<I", struct.unpack_from("<I", linha_hdr, 4)[0] & 0xFFFFFF)
+        for a, b, ixfe in colunas:
+            if a <= col <= b:
+                return struct.pack("<I", ixfe & 0xFFFFFF)
+        return b"\x00\x00\x00\x00"
 
     def fechar_linha():
         for c in sorted(restantes):
-            saida.extend(_celula(_tipo_do_valor(restantes[c]), c, b"\x00\x00\x00\x00", restantes[c]))
+            saida.extend(_celula(_tipo_do_valor(restantes[c]), c, estilo_novo(c, modelo), restantes[c]))
         restantes.clear()
 
     def criar_linhas_ate(limite):
@@ -162,7 +174,7 @@ def _editar_aba(dados, edicoes):
             cels = por_linha[l]
             saida.extend(_nova_linha(l, modelo, cels))
             for c in sorted(cels):
-                saida.extend(_celula(_tipo_do_valor(cels[c]), c, b"\x00\x00\x00\x00", cels[c]))
+                saida.extend(_celula(_tipo_do_valor(cels[c]), c, estilo_novo(c, None), cels[c]))
 
     for tipo, bruto, p in regs:
         if tipo == BRT_BEGIN_SHEET_DATA:
@@ -170,6 +182,9 @@ def _editar_aba(dados, edicoes):
             saida.extend(bruto)
             continue
         if not dentro:
+            if tipo == 60:                                             # BrtColInfo (antes da área de dados): colFirst, colLast, largura, estilo
+                a, b, _w, ixfe = struct.unpack_from("<IIII", p, 0)
+                colunas.append((a, b, ixfe))
             saida.extend(bruto)
             continue
         if tipo == BRT_ROW_HDR:
@@ -195,7 +210,7 @@ def _editar_aba(dados, edicoes):
         if tipo in CELULAS and restantes:
             col = struct.unpack_from("<I", p, 0)[0]
             for c in sorted(x for x in restantes if x < col):            # edições antes desta célula
-                saida.extend(_celula(_tipo_do_valor(restantes[c]), c, b"\x00\x00\x00\x00", restantes.pop(c)))
+                saida.extend(_celula(_tipo_do_valor(restantes[c]), c, estilo_novo(c, modelo), restantes.pop(c)))
             if col in restantes:
                 if tipo in FORMULAS:
                     raise ValueError(f"a célula {_ref(col, linha_atual)} tem fórmula e não pode ser escrita")
