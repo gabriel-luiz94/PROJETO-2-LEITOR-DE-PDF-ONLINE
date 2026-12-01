@@ -84,6 +84,7 @@
     }
 
     const enviarAoOrcaCore = (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto }, location.origin); return true; };
+    window.OrcaViewPonte = { enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai };           // usado pelo «Montar projeto» (montar.js)
     function baixarTexto(nomeArquivo, texto) {
         const a = el('a', { download: nomeArquivo });
         a.href = URL.createObjectURL(new Blob([texto], { type: 'application/json' }));
@@ -115,7 +116,7 @@
         const cab = document.querySelector('header');
         if (!cab) return;
         const chip = el('span', { id: 'oc-chip', text: 'OrçaCore · ' + (nomeProjeto || codigo()), title: 'As regras do leitor deste projeto, do OrçaCore, estão em uso.' });
-        chip.style.cssText = 'font-size:11px;color:#ffab55;margin-left:6px';
+        chip.style.cssText = 'font-size:11px;color:#ffab55;white-space:nowrap';
         const ler = el('button', { id: 'oc-ler', type: 'button', text: 'Ler com o OrçaCore', title: 'Manda o desenho aberto ao leitor do OrçaCore (o mais atualizado) e monta a obra com as regras do projeto' });
         ler.onclick = async () => {
             ler.disabled = true; dizer('Lendo com o Leitor do OrçaCore…');
@@ -123,7 +124,12 @@
             catch (e) { dizer(e.message || String(e)); }
             finally { atualizarBotoes(); }
         };
-        cab.append(chip, ler);
+        // uma única linha, ao lado do nome (não ocupa área do desenho): o cabeçalho do OrçaView quebra linha e o botão ocupava a largura toda
+        const grupo = el('span', { id: 'oc-grupo' }, [chip, ler]);
+        grupo.style.cssText = 'display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;margin-left:8px';
+        ler.style.cssText = 'flex:0 0 auto;width:auto;min-width:0;min-height:30px;padding:3px 9px;font-size:12px';
+        const marca = cab.querySelector('strong');
+        if (marca && marca.parentNode) marca.after(grupo); else cab.append(grupo);
         // junto do «Baixar .obra» do painel de exportação: enviar o arquivo que ele gerou
         const area = document.querySelector('#exportacaoObra41 .download47 .opcoes42');
         let enviarExp = null;
@@ -162,6 +168,10 @@
             else dizer(d.aviso || 'Abra o arquivo pelo menu Abrir do OrçaView.');
         } catch (err) { dizer('Não foi possível abrir o arquivo: ' + (err && err.message || err)); }
     });
+
+    // Qualidade do desenho: o modo «Completo» (mantém a fidelidade visual: hachuras e detalhes distantes) é o padrão aqui dentro do OrçaCore; quem escolher outro
+    // no menu Desempenho continua com a escolha (ela fica guardada neste navegador). O arquivo baixado mantém o padrão «Equilibrado» do original.
+    try { if (!lerLocal('cad-perf29') && typeof perf29 !== 'undefined') perf29.mode = 'full'; } catch (e) { /* sem acesso ao armazenamento */ }
 
     (async function iniciar() {
         ativo = await carregarRegras();

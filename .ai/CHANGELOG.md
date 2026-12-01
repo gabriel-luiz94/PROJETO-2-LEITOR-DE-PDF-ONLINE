@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-01 — OrçaView: «Montar projeto» (TASK-261)
+
+`tools/orcaview/montar.js`: painel para montar pontos, cabos e linhas I/R/M (e *I/*R/*M) em cima do desenho, do zero ou pela leitura (Leitor ou Leitor + RN, via `prepararExportacao41`); cores da AuditaLayers com o resto branco; vínculo pelas regras (`montarObraCad`); saída `.obra` (grupos `@P1`, `_poste`, `_geo`) para baixar ou **Enviar ao OrçaCore**. [TASK-261](tasks/TASK-261-01-12-2026.md).
+
+## 2026-12-01 — OrçaView: PDF mais fiel (TASK-260)
+
+`tools/orcaview/pdf.js` (injetado pelo gerador, só na importação de PDF): textos com altura de maiúscula e largura real (grupo 41), cor de texto de PDF com fonte CID (um glifo por vez) e áreas preenchidas como HATCH sólido; cores escuras clareadas no fundo escuro. [TASK-260](tasks/TASK-260-01-12-2026.md).
+
 ## 2026-12-01 — OrçaView (CADSuite Web renomeado) integrado ao OrçaCore
 
 `static/orcaview/orcaview.html` = CADSuite Web v29.29 renomeado (arquivo único; JSON/DXF/DWG/PDF; DWG por LibreDWG/WASM, PDF por pdf.js; licenças embutidas), gerado por `tools/gerar_orcaview.py` com a ponte `tools/orcaview/ponte.js`. Servido em `/orcaview` e baixável em `/orcaview/baixar`. **Botões:** «Baixar OrçaView» e «OrçaView» ao lado do «Plugin nanoCAD» (Leitor); «Visualizador» ao lado de «Ler projeto» (Resumo, abre como visualização minimizável) e ao lado de «Extrair Dados» (Leitor, tela cheia). **Ponte (só quando servido pelo OrçaCore, com login e projeto):** usa as regras do projeto do OrçaCore no lugar das de Pernambuco embutidas; «Ler com o OrçaCore» manda o DXF/DWG aberto ao leitor do OrçaCore (`/upload`, o mais atualizado) e monta a obra com as regras do projeto; «Enviar ao OrçaCore» entrega o `.obra` ao Importar JSON do Resumo (no Leitor, baixa o arquivo). O DWG vindo do OrçaCore é convertido pelo conversor local (TASK-258). Baixado e aberto fora do OrçaCore, o OrçaView funciona sozinho (celular/offline). [TASK-259](tasks/TASK-259-01-12-2026.md).
