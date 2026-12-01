@@ -364,13 +364,13 @@ async def exportar_xlsx(request: Request):
 
 
 @router.get("/icp-titulo")
-async def icp_titulo():
-    """TASK-266: listas do título da ICP (área, tipo da nota, plano) para a janela de exportação."""
-    import json as _json
-    import os as _os
-    import config as _config
-    with open(_os.path.join(_config._get_resource_path(_os.path.join("data", "icp")), "icp_titulo.json"), encoding="utf-8") as a:
-        return _json.load(a)
+async def icp_titulo(titulo: str = "", municipio: str = ""):
+    """TASK-266: listas do título da ICP (área, tipo da nota, plano) para a janela de exportação.
+    TASK-267: com `titulo` (o título da obra), "lido" = os campos que ele já traz — a janela só pede os outros."""
+    from services.icp_titulo import dados, ler_titulo
+    d = dados()
+    return {"areas": d["areas"], "tipos_nota": d["tipos_nota"], "planos": d["planos"], "tipo_com_plano": d["tipo_com_plano"],
+            "lido": ler_titulo(titulo, municipio or None) if titulo else {}}
 
 
 @router.post("/exportar-icp")

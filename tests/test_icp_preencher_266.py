@@ -278,6 +278,25 @@ def test_sem_local_as_macros_de_lista_nao_rodam(mapa_falso):
                                              ["M", 2402002.0, 3.0, 1600.0, "CARTUCHO"]]                 # tudo avulso
 
 
+def test_campos_vem_do_titulo_da_obra(mapa_falso):
+    cab = {"titulo": "OLBV -I CJA AL-01 U PL 5 RECIFE", "bairro": "Boa Viagem", "municipio": "Recife", "area": "RURAL"}     # o título manda
+    r = preencher_icp(mini_icp(), [], [], [], cab)
+    ed = XlsbEditor(r["arquivo"])
+    assert ed.ler("DASHBORD", ["H13", "H14", "H15", "H16", "H17", "H18"]) == {
+        "H13": "URBANO", "H14": "PLANO DE OBRAS", "H15": "RECIFE", "H16": "PL 5", "H17": "INSTALAÇÃO DE CONJUNTO MED ALIMENTADOR", "H18": "AL-01"}
+    assert not any("área" in a or "tipo da nota" in a for a in r["avisos"])
+    assert r["resumo"]["do_titulo"]["alimentador"] == "AL-01"
+
+
+def test_ler_titulo():
+    from services.icp_titulo import ler_titulo
+    assert ler_titulo("OLBV -EXT MT  U PL 1234 RECIFE") == {"tipo_nota": "EXTENSÃO DE REDE MT (PDE)", "area": "URBANO", "municipio": "RECIFE", "placa": "PL 1234"}
+    assert ler_titulo("OOCR -MEL RD  R  CARUARU") == {"tipo_nota": "PLANO DE OBRAS", "plano": "MELHORAMENTO DE REDE", "area": "RURAL", "municipio": "CARUARU"}
+    assert ler_titulo("OLBV -ALT CAR MT/BT  U BARRA 02 Jaboatão dos Guararapes")["placa"] == "BARRA 02"
+    assert ler_titulo("OLBV -EXT RD SUBTR  U  RECIFE")["tipo_nota"] == "PROJETO DE REDE SUBTERRÂNEA EXTEN"     # a sigla também é de plano: vale a do tipo
+    assert ler_titulo("Rede da rua X") == {} and ler_titulo("") == {}
+
+
 def test_local_pelo_municipio(mapa_falso):
     ed = XlsbEditor(preencher_icp(mini_icp(), [], [], [], {"bairro": "Centro", "municipio": "Caruaru"})["arquivo"])
     assert ed.ler("DASHBORD", ["C4", "B14"]) == {"C4": "CENTRO", "B14": None}                   # Caruaru: contrato sem itens na GRUPO_ITEM
@@ -337,7 +356,8 @@ def client(tmp_path, monkeypatch, mapa_falso):
 
 def test_rota_exportar_icp(client):
     h = {"Authorization": f"Bearer {create_jwt_token('u', 'u@x.com', 'operador')}"}
-    assert "PLANO DE OBRAS" in client.get("/api/orcamento/icp-titulo", headers=h).json()["tipos_nota"]
+    t = client.get("/api/orcamento/icp-titulo", headers=h, params={"titulo": "OLBV -EXT MT  U PL 1234 RECIFE"}).json()
+    assert "PLANO DE OBRAS" in t["tipos_nota"] and t["lido"]["area"] == "URBANO" and "municipios" not in t
     dados = {"odi": ODI, "odd": ODD, "cabecalho": {"nota": "1"}, "pedido": {"cabos": [], "outros": [], "obra": {"municipio": "RECIFE", "bairro": "BOA VIAGEM"}}}
     r = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps(dados)})
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.ms-excel.sheet.binary")

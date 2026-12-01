@@ -3,7 +3,8 @@
 Roteiro (cada botão é reproduzido por services/icp_macros.py, que lê o que a macro grava no VBA da ICP):
 1. LIMPAR TUDO (Limp_Tudo3).
 2. DASHBORD!C4 = local (bairro da lista MUNICÍPIO_UTD, senão o município) → a macro da PESQUISA preenche contratos (B14…) e serviços (SERV).
-3. Demais campos da DASHBORD: H13 (área), H14 (tipo da nota), H15 (município), H16 (placa/barramento), H17 (plano); cabeçalho da ODI:
+3. Demais campos da DASHBORD: H13 (área), H14 (tipo da nota), H15 (município), H16 (placa/barramento), H17 (plano), H18 (alimentador) — lidos
+   do TÍTULO DA OBRA (services/icp_titulo.py, o título que a própria ICP monta); o que o título não tem vem da janela. Cabeçalho da ODI:
    D4 (nota), G4 (SAP), D5 (bairro), G5 (município), D7 (projetista). O título (ODI!D3), a UTD e a UTEP são fórmulas da ICP.
 4. Componentes: quantidade de cada bloco (coluna A) e fatores G que mudam nas abas de estrutura e de cabo (services/icp_mapa.mapear_odi).
 5. GERAR LISTA e ENVIAR ODI: a lista da Mat_Base_2 (calculada pelas fórmulas da ICP) vai para a "10." e para a ODI.
@@ -20,6 +21,7 @@ import unicodedata
 from services.icp_formula import VAZIO, ErroExcel
 from services.icp_macros import ICPSimulada
 from services.icp_mapa import mapear_odd, mapear_odi
+from services.icp_titulo import ler_titulo
 
 LINHA_LISTA = 11                                                        # a lista da ODI e da ODD começa na linha 11
 LINHA_DESAT2, FIM_DESAT2 = 2, 100                                      # a TAB-DESAT soma DESAT2!D2:F100
@@ -139,8 +141,13 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
     for aba in ("DASHBORD", "ODI", "ODD", "DESAT2", "DESAT3", "Mat_Base_2", "MUNICÍPIO_UTD", "10."):
         if aba not in ed.abas:
             raise ErroICP(f"o arquivo não parece a ICP: falta a aba '{aba}'")
-    cab = cabecalho or {}
+    cab = dict(cabecalho or {})
     avisos = []
+    do_titulo = ler_titulo(cab.get("titulo"), cab.get("municipio"))    # TASK-267: os campos vêm do título da obra; a janela só completa o que falta
+    campos_titulo = {k: v for k, v in do_titulo.items() if k != "municipio"}
+    cab.update(campos_titulo)
+    if do_titulo.get("municipio"):
+        cab["municipio_titulo"] = do_titulo["municipio"]
 
     # 1. LIMPAR TUDO
     icp.limpar_tudo()
@@ -165,14 +172,16 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
         icp.campo("DASHBORD", "H14", str(cab["tipo_nota"]).strip())
     else:
         avisos.append("informe o tipo da nota em DASHBORD!H14: sem ele a ICP não monta o título")
-    if cab.get("municipio"):
-        icp.campo("DASHBORD", "H15", _sem_acento(cab["municipio"]))
+    if cab.get("municipio_titulo") or cab.get("municipio"):
+        icp.campo("DASHBORD", "H15", _sem_acento(cab.get("municipio_titulo") or cab["municipio"]))
     if str(cab.get("placa") or "").strip():
         icp.campo("DASHBORD", "H16", str(cab["placa"]).strip().upper())
     if str(cab.get("plano") or "").strip():
         icp.campo("DASHBORD", "H17", str(cab["plano"]).strip())
     elif str(cab.get("tipo_nota") or "").strip().upper() == "PLANO DE OBRAS":
         avisos.append("tipo da nota PLANO DE OBRAS: informe o plano em DASHBORD!H17")
+    if str(cab.get("alimentador") or "").strip():
+        icp.campo("DASHBORD", "H18", str(cab["alimentador"]).strip())     # depois do H17 (que apaga o H18)
     for ref, chave in (("D4", "nota"), ("G4", "sap"), ("D5", "bairro"), ("G5", "municipio"), ("D7", "projetista")):
         v = str(cab.get(chave) or "").strip()
         if v:
@@ -228,6 +237,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
     avisos += icp.avisos
     if icp.livro.nao_suportadas:
         avisos.append(f"{len(icp.livro.nao_suportadas)} fórmula(s) da ICP não calculadas aqui (ex.: {sorted(icp.livro.nao_suportadas)[:3]}): confira as listas no Excel")
+    resumo["do_titulo"] = do_titulo
     return {"arquivo": ed.salvar(), "resumo": resumo, "avisos": avisos, "passos": icp.passos}
 
 
