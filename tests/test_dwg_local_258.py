@@ -107,3 +107,24 @@ process.stdout.write(JSON.stringify(r));
     r = subprocess.run([NODE, "-e", script, os.path.join(STATIC, "dwg_local.js")], capture_output=True, text=True, check=True)
     js = json.loads(r.stdout)
     assert js == {"utf8_2018": "UTF-8", "utf8_quebrado_2018": "ERRO:true", "latin_2000": "ANSI_1252", "cirilico_2000": "ANSI_1251", "sem_versao": "ERRO:true"}
+
+
+@pytest.mark.skipif(not NODE, reason="node indisponível")
+def test_identifica_o_que_o_arquivo_realmente_e():
+    """Um «.dwg» que não é DWG recebe um motivo claro (tamanho e começo do arquivo); DXF com extensão .dwg segue como DXF."""
+    script = """
+const D = require(process.argv[1]);
+const b = s => Uint8Array.from(Buffer.from(s, 'latin1'));
+const id = x => D.identificar(x).tipo;
+process.stdout.write(JSON.stringify({
+  dwg: D.identificar(b('AC1032\\u0000\\u0000')), zip: id(b('PK\\u0003\\u0004abc')), pdf: id(b('%PDF-1.7')), html: id(b('<!DOCTYPE html>')), vazio: id(new Uint8Array(0)),
+  dxf: [id(b('  0\\nSECTION\\n  2\\nHEADER\\n')), id(b('0\\r\\nSECTION\\r\\n2\\r\\n')), id(b('999\\ncomentario\\n0\\nSECTION\\n'))],
+  outro: id(b('qualquer coisa'))
+}));
+"""
+    r = subprocess.run([NODE, "-e", script, os.path.join(STATIC, "dwg_local.js")], capture_output=True, text=True, check=True)
+    js = json.loads(r.stdout)
+    assert js["dwg"]["tipo"] == "dwg" and js["dwg"]["versao"] == "AC1032" and js["zip"] == "zip" and js["pdf"] == "pdf" and js["html"] == "html" and js["vazio"] == "vazio"
+    assert js["dxf"] == ["dxf", "dxf", "dxf"] and js["outro"] == "desconhecido"
+    src = _ler("dwg_local.js")
+    assert "começa com «" in src and "bytes" in src and "id.tipo === 'dxf'" in src
