@@ -75,10 +75,10 @@ def _locais():
         conn.close()
 
 
-def _da_nuvem(sb, projeto):
+def _da_nuvem(sb, projeto, colunas="*"):
     linhas, ini = [], 0
     while True:
-        res = sb.table(TABELA).select("*").ilike("projeto", _u(projeto)).order("id").range(ini, ini + 999).execute()
+        res = sb.table(TABELA).select(colunas).ilike("projeto", _u(projeto)).order("id").range(ini, ini + 999).execute()
         lote = res.data or []
         linhas.extend(lote)
         if len(lote) < 1000:
@@ -88,10 +88,21 @@ def _da_nuvem(sb, projeto):
 
 
 def linhas_do_ativo(projeto, nome, sb=None):
-    """(linhas do ativo no projeto, na fonte da verdade: a nuvem se houver, senão o banco local)."""
-    base = _da_nuvem(sb, projeto) if sb else [r for r in _locais() if _escopo(r) == _u(projeto)]
-    ids = set(ids_do_ativo(base, nome, projeto))
-    return [r for r in base if r["id"] in ids]
+    """(linhas do ativo no projeto, na fonte da verdade: a nuvem se houver, senão o banco local).
+    TASK-270: na nuvem, primeiro só id/ativo/projeto do projeto (para achar as linhas do ativo — a linha com ATIVO em branco herda o de cima)
+    e depois as linhas completas só desses ids; antes baixava o projeto inteiro, com todas as colunas, a cada consulta."""
+    if not sb:
+        base = [r for r in _locais() if _escopo(r) == _u(projeto)]
+        ids = set(ids_do_ativo(base, nome, projeto))
+        return [r for r in base if r["id"] in ids]
+    ids = ids_do_ativo(_da_nuvem(sb, projeto, "id,ativo,projeto"), nome, projeto)
+    if not ids:
+        return []
+    completas = []
+    for i in range(0, len(ids), 150):
+        completas += sb.table(TABELA).select("*").in_("id", ids[i:i + 150]).execute().data or []
+    ordem = {x: k for k, x in enumerate(ids)}
+    return sorted((r for r in completas if r.get("id") in ordem), key=lambda r: ordem[r["id"]])
 
 
 def _anterior(projeto, nome):

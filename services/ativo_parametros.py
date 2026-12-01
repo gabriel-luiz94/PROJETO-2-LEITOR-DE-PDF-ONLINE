@@ -939,7 +939,7 @@ def validar_base(linhas) -> dict:
     for n, linha, a in analises:
         for ap in a["apelidos"]:
             chave = (_escopo(linha), ap)
-            if ap in [x[1] for x in nomes_oficiais if x[0] == _escopo(linha)]:
+            if (_escopo(linha), ap) in nomes_oficiais:                 # TASK-270: era a lista dos nomes do escopo, refeita a cada apelido
                 erros.append(f"Linha {n}: apelido '{ap}' já é o nome de outro ativo.")
             elif chave in donos and donos[chave][0] != a["base"]:
                 erros.append(f"Linha {n}: apelido '{ap}' já pertence ao ativo {donos[chave][0]} (linha {donos[chave][1]}).")
@@ -953,8 +953,14 @@ def validar_base(linhas) -> dict:
 
     # declaração: uma só, na primeira linha do ativo, cobrindo todos os nomes usados; padrões com grupo que os aceite
     formulas = _formula_por_ativo(linhas)
+    linhas_do_ativo, grupos_que_chamam = {}, {}                       # TASK-270: índices (antes: a base inteira varrida para cada ativo)
+    for n, l, a in analises:
+        if a["tipo"] != "composto":
+            linhas_do_ativo.setdefault((_escopo(l), a["base"]), []).append((n, a))
+        elif a.get("condicoes"):
+            grupos_que_chamam.setdefault(a["base"], []).append((_escopo(l), a))
     for (esc, base), itens in parametrizadas.items():
-        todas = [(n, a) for n, l, a in analises if _escopo(l) == esc and a["base"] == base and a["tipo"] != "composto"]          # TASK-134: o grupo que chama ativos não é "linha do ativo"
+        todas = linhas_do_ativo.get((esc, base), [])                 # TASK-134: o grupo que chama ativos não é "linha do ativo"
         decls = [(n, a) for n, l, a in itens if a["tipo"] == "declaracao"]
         if len(decls) > 1:
             erros.append(f"Linha {decls[1][0]}: {base} tem mais de uma declaração ({base}=…); use só uma, na primeira linha do ativo.")
@@ -969,8 +975,8 @@ def validar_base(linhas) -> dict:
                         if p["nome"] not in nomes:
                             erros.append(f"Linha {n}: parâmetro {p['nome']} não está na declaração de {base} ({', '.join(nomes)}).")
             em_formula = formulas.get((esc, base), set()) | formulas.get(("", base), set())          # TASK-113: parâmetro só da fórmula não precisa de grupo
-            chamam = [{q["nome"]: {"op": q["op"], "alts": list(q["alts"])} for q in a["condicoes"]} for n, l, a in analises          # TASK-134: o grupo que chama ativos também cadastra valores
-                      if a["tipo"] == "composto" and a.get("condicoes") and a["base"] == base and _escopo(l) in (esc, "")]
+            chamam = [{q["nome"]: {"op": q["op"], "alts": list(q["alts"])} for q in a["condicoes"]} for esc_l, a in grupos_que_chamam.get(base, [])   # TASK-134: o grupo
+                      if esc_l in (esc, "")]                                                                                      # que chama ativos também cadastra valores
             for p in decl["params"]:
                 if p["valor"] is None:
                     continue
@@ -995,16 +1001,17 @@ def validar_base(linhas) -> dict:
             erros.append(f"Linha {max(grupos.values())}: o COMPONENTE {comp} é usado por grupos diferentes ({rotulos}); cada variante precisa do seu COMPONENTE.")
 
     # sobreposição: mesmo código em grupos do mesmo ativo que podem valer juntos (exceto LV x LM)
+    linhas_do_comp = _linhas_por_componente(linhas)                  # TASK-270: índice (escopo, comp) → linhas, em vez de varrer a base por ativo
+    comps_da_base = {}
+    for (e, comp), g in grupos_do_comp.items():
+        chave = next(iter(g))
+        comps_da_base.setdefault((e, chave[0]), {})[comp] = {nome: {"op": op, "alts": v.split("|")} for nome, op, v in chave[1]}
     for (esc, base) in bases_param:
-        restr_do_comp = {}
-        for (e, comp), g in grupos_do_comp.items():
-            chave = next(iter(g))
-            if e == esc and chave[0] == base:
-                restr_do_comp[comp] = {nome: {"op": op, "alts": v.split("|")} for nome, op, v in chave[1]}
+        restr_do_comp = comps_da_base.get((esc, base), {})
         usos = {}
-        for n, linha in enumerate(linhas, start=1):
+        for n, linha in sorted((x for comp in restr_do_comp for x in linhas_do_comp.get((esc, comp), ())), key=lambda x: x[0]):
             comp, cod = _comp(linha), (linha.get("codigo") or "").strip().upper()
-            if cod and comp in restr_do_comp and _escopo(linha) == esc:
+            if cod:
                 usos.setdefault(cod, []).append((comp, (linha.get("lv") or "A").strip().upper() or "A", n))
         for cod, lista in usos.items():
             for x in range(len(lista)):
@@ -1015,7 +1022,7 @@ def validar_base(linhas) -> dict:
                     p1, p2 = restr_do_comp[c1], restr_do_comp[c2]
                     if all(_compativeis(p1[k], p2[k]) for k in set(p1) & set(p2)):
                         avisos.append(f"Código {cod} aparece nos grupos {c1} (linha {n1}) e {c2} (linha {n2}), que podem valer juntos: a quantidade soma duas vezes.")
-    _avisar_equipamento_no_geral(linhas, grupos_do_comp, avisos)
+    _avisar_equipamento_no_geral(linhas, grupos_do_comp, avisos, linhas_do_comp)
     _validar_formulas(analises, parametrizadas, erros, avisos)
     _validar_compostos(linhas, analises, erros)
     return {"erros": erros, "avisos": avisos}
@@ -1026,7 +1033,17 @@ def validar_base(linhas) -> dict:
 _EQUIPAMENTOS = {"TRAFO": ("TRAFO", "TRANSFORMADOR"), "CHAVE": ("CHAVE",), "RELIGADOR": ("RELIGADOR",), "REGULADOR": ("REGULADOR",), "CAPACITOR": ("CAPACITOR",)}
 
 
-def _avisar_equipamento_no_geral(linhas, grupos_do_comp, avisos):
+def _linhas_por_componente(linhas) -> dict:
+    """TASK-270: {(escopo, COMPONENTE): [(nº da linha, linha)]} na ordem da base."""
+    saida = {}
+    for n, linha in enumerate(linhas, start=1):
+        comp = _comp(linha)
+        if comp:
+            saida.setdefault((_escopo(linha), comp), []).append((n, linha))
+    return saida
+
+
+def _avisar_equipamento_no_geral(linhas, grupos_do_comp, avisos, linhas_do_comp=None):
     condicionados = {}                                                # (escopo, ativo) → nomes dos parâmetros que algum grupo condiciona
     for (esc, comp), grupos in grupos_do_comp.items():
         for base, restr in grupos:
@@ -1037,9 +1054,11 @@ def _avisar_equipamento_no_geral(linhas, grupos_do_comp, avisos):
             params = condicionados.get((esc, base))
             if restr or not params:
                 continue
-            for n, linha in enumerate(linhas, start=1):
+            if linhas_do_comp is None:
+                linhas_do_comp = _linhas_por_componente(linhas)
+            for n, linha in linhas_do_comp.get((esc, comp), ()):           # TASK-270: só as linhas deste COMPONENTE
                 cod = (linha.get("codigo") or "").strip()
-                if not cod or _comp(linha) != comp or _escopo(linha) != esc or not (linha.get("mdo") or "").strip().upper().startswith("MAT"):
+                if not cod or not (linha.get("mdo") or "").strip().upper().startswith("MAT"):
                     continue
                 desc = (linha.get("desc_codigo") or "").upper()
                 for nome in sorted(params):
