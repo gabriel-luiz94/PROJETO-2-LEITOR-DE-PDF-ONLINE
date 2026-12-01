@@ -1205,10 +1205,13 @@ def _validar_compostos(linhas, analises, erros):
                 erros.append(f"Linha {n}: grupo '{a['base']}({a['cabecalho']})': na base os parâmetros levam nome e condição (cabo=%S04%).")
             elif not grupo and not a["formais"]:
                 erros.append(f"Linha {n}: '{a['base']}' não é um ativo da base: o composto com parâmetros leva só nomes ou nomes com padrão ({a['base']}(cabo, cabo2=S04):=…).")
+    cache_assinaturas = {}                                            # TASK-264: as assinaturas só dependem do escopo (e de o composto genérico ter cabeçalho); montar uma vez por chave
     for n, l, a in compostos:
         esc = _escopo(l)
-        celulas_escopo = [x.get("ativo") or "" for x in linhas if _escopo(x) in (esc, "") or (esc == "" and a.get("cabecalho") is not None)]          # composto genérico com nome parametrizado enxerga os ativos de qualquer projeto
-        assinaturas = montar_assinaturas(celulas_escopo)
+        todos = esc == "" and a.get("cabecalho") is not None              # composto genérico com nome parametrizado enxerga os ativos de qualquer projeto
+        if (esc, todos) not in cache_assinaturas:
+            cache_assinaturas[(esc, todos)] = montar_assinaturas([x.get("ativo") or "" for x in linhas if todos or _escopo(x) in (esc, "")])
+        assinaturas = cache_assinaturas[(esc, todos)]
         variaveis = set()                                             # nomes de parâmetro que, num item, valem como o valor pedido
         if a.get("cabecalho") is not None:
             if (eh_grupo(l, a) and not a["condicoes"]) or (not eh_grupo(l, a) and not a["formais"]):
