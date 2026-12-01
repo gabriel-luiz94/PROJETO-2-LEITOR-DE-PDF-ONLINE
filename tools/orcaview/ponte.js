@@ -52,6 +52,29 @@
         return true;
     }
 
+    /** TASK-272: antes de ler/enviar/exportar, avisa de anotações suspeitas de layer (Layers (AL) → Suspeitos). Nunca bloqueia: «Enviar assim» segue.
+     *  true = pode seguir; false = o usuário escolheu revisar (o painel abre na aba Suspeitos). */
+    async function conferirSuspeitos() {
+        const L = window.OrcaViewLayers;
+        if (!L || typeof L.analisar !== 'function') return true;
+        let n = 0;
+        try { n = (await L.analisar()).length; } catch (e) { return true; }
+        if (!n) return true;
+        return new Promise(resolve => {
+            const d = el('dialog');
+            const fim = (segue) => { d.close(); resolve(segue); };
+            const revisar = el('button', { type: 'button', text: 'Revisar' }), assim = el('button', { type: 'button', text: 'Enviar assim' });
+            revisar.onclick = () => { fim(false); try { L.abrirSuspeitos(); } catch (e) { /* sem painel */ } };
+            assim.onclick = () => fim(true);
+            d.addEventListener('cancel', e => { e.preventDefault(); fim(true); });
+            d.append(el('h3', { text: 'Anotações suspeitas' }), el('p', { text: 'Há ' + n + ' anotações suspeitas de layer. Revisar antes?' }),
+                el('p', { text: 'O painel Layers (AL) mostra cada uma com a operação sugerida; aceitar é um clique (Ctrl+Z desfaz).' }), revisar, assim);
+            d.onclose = () => d.remove();
+            document.body.append(d);
+            d.showModal();
+        });
+    }
+
     /** O DXF aberto (ou o DWG já convertido) → leitor do OrçaCore → regras do projeto → obra no formato .obra. */
     async function lerComOrcaCore() {
         const f = typeof source27 !== 'undefined' && source27 && source27.original;
@@ -125,6 +148,7 @@
         chip.style.cssText = 'font-size:11px;color:#ffab55;white-space:nowrap';
         const ler = el('button', { id: 'oc-ler', type: 'button', text: 'Ler com o OrçaCore', title: 'Manda o desenho aberto ao leitor do OrçaCore (o mais atualizado) e monta a obra com as regras do projeto' });
         ler.onclick = async () => {
+            if (!(await conferirSuspeitos())) return;
             ler.disabled = true; dizer('Lendo com o Leitor do OrçaCore…');
             try { mostrarResultado(await lerComOrcaCore()); dizer('Obra montada pelo Leitor do OrçaCore.'); }
             catch (e) { dizer(e.message || String(e)); }
@@ -142,6 +166,7 @@
         if (area) {
             enviarExp = el('button', { id: 'oc-enviar-exportacao', type: 'button', text: 'Enviar ao OrçaCore', title: 'Envia o .obra que acabou de ser gerado' });
             enviarExp.onclick = async () => {
+                if (!(await conferirSuspeitos())) return;
                 const link = document.querySelector('#exportacaoObra41 [data-link47]');
                 if (!link || link.hidden || !link.href) { dizer('Gere o .obra primeiro (Baixar .obra).'); return; }
                 try {
@@ -154,6 +179,7 @@
             area.append(enviarExp);
             irExp = el('button', { id: 'oc-ir-exportacao', type: 'button', text: 'Ir para o OrçaCore', title: 'Abre o Resumo já preenchido com o .obra que acabou de ser gerado' });
             irExp.onclick = async () => {
+                if (!(await conferirSuspeitos())) return;
                 const link = document.querySelector('#exportacaoObra41 [data-link47]');
                 if (!link || link.hidden || !link.href) { dizer('Gere o .obra primeiro (Baixar .obra).'); return; }
                 try {
@@ -164,6 +190,14 @@
             };
             area.append(irExp);
         }
+        // «Exportar .obra» (Baixar .obra): pergunta antes, sem bloquear
+        const formExp = document.getElementById('formExportacao47');
+        let confirmado = false;
+        if (formExp) formExp.addEventListener('submit', async e => {
+            if (confirmado) { confirmado = false; return; }
+            e.preventDefault(); e.stopImmediatePropagation();
+            if (await conferirSuspeitos()) { confirmado = true; formExp.requestSubmit(); }
+        }, true);
         window.atualizarBotoes = atualizarBotoes;
         function atualizarBotoes() {
             const tem = typeof source27 !== 'undefined' && !!(source27 && source27.original);

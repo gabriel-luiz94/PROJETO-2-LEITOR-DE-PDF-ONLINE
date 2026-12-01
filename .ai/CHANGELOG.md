@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-01 — Conferir com a ICP em um clique (TASK-273)
+
+`preencher_icp` devolve `diferencas` (qtd diferente, só na ICP, só no OrçaCore, linha repetida) com os ativos de origem; nova `POST /api/orcamento/conferir-icp` (JSON, sem gerar o .xlsb; `_pedido_icp` é a parte comum com `/exportar-icp`). No Resultado do orçamento (081): botão **Conferir com a ICP**, ICP guardada por projeto no IndexedDB do navegador, tabela por tipo, TSV/CSV; a exportação da ICP mostra a mesma tabela. O .xlsb exportado continua idêntico. [TASK-273](tasks/TASK-273-01-12-2026.md).
+
+## 2026-12-01 — OrçaView: aba «Suspeitos» no Layers (AL) (TASK-272)
+
+`tools/orcaview/auditar.js`: aponta anotações prováveis de estarem na layer errada (poste fora de operação, operação diferente das outras notas do poste, cor que contradiz a layer, layer de operação sem regra) e sugere a operação; Aceitar / Ignorar / «Aceitar todas» (um único Ctrl+Z); contador no botão; teclas N/Enter, A, X; ⚙ com tolerância e motivos (localStorage). A ponte pergunta «Há N anotações suspeitas de layer. Revisar antes?» antes de Ler com o OrçaCore, Enviar/Ir ao OrçaCore e Baixar .obra (nunca bloqueia). [TASK-272](tasks/TASK-272-01-12-2026.md).
+
 ## 2026-12-01 — Cava em rocha: arredondamento para cima (TASK-265)
 
 `cavas = ⌈F × índice⌉`, no máximo F (antes: arredonda a 0,1 e trunca, como a aba da ICP). `services/cava_rocha.py` e `static/cava_rocha.js` iguais; pode dar 1 a mais que a ICP. [TASK-265](tasks/TASK-265-01-12-2026.md).

@@ -282,3 +282,23 @@ def test_montar_como_plugin_e_auxiliar_layers_271(orcaview, tmp_path):
             arq.write_text(src, encoding="utf-8")
             r = subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True)
             assert r.returncode == 0, r.stderr
+
+
+def test_layers_suspeitos_272_embutido_e_contrato(orcaview, tmp_path):
+    """TASK-272: aba «Suspeitos» no Layers (AL): 4 motivos, aceitar/ignorar, aceitar todas num só Ctrl+Z, aviso (que nunca bloqueia) antes de ler/enviar/exportar."""
+    auditar = _ler(RAIZ, "tools", "orcaview", "auditar.js")
+    assert auditar in orcaview
+    for exigido in ("'Suspeitos'", "Anotação de poste fora de operação", "Operação diferente das outras notas do poste", "Cor do texto contradiz a layer",
+                    "Em layer de operação, mas sem regra", "Aceitar todas as sugestões", "'Ignorar'", "semSnapshot", "function detectar", "async function analisar",
+                    "orcaview-suspeitos-v1", "abrirSuspeitos", "suspeitos,", "Layers (AL)' + (n"):
+        assert exigido in auditar, exigido
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    for exigido in ("async function conferirSuspeitos", "Há ' + n + ' anotações suspeitas de layer. Revisar antes?", "'Enviar assim'", "L.abrirSuspeitos()",
+                    "if (!(await conferirSuspeitos())) return;", "formExportacao47"):
+        assert exigido in ponte, exigido
+    assert ponte.count("await conferirSuspeitos()") >= 4                                              # Ler, Enviar, Ir (Exportar) e o Baixar .obra
+    if NODE:
+        arq = tmp_path / "auditar.js"
+        arq.write_text(auditar, encoding="utf-8")
+        assert subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True).returncode == 0
+
