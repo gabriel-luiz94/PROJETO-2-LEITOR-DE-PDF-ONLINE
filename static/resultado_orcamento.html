@@ -1118,6 +1118,16 @@
                     <span><b>Detalhado</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">ODI e ODD + Título, Relatório ODI (total dos ativos instalando, LM e LV), Relatório ODD (lista da DESAT2) e Relatório unificado.</span></span></label>
                 <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
                     Mostrar os parâmetros no Relatório ODI (em coluna própria, sem os parênteses)</label>
+                <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="icp" onchange="atualizarExportarExcel()">
+                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai preenchida com o título, as abas de estrutura e de cabo, a DESAT2 e as listas ODI e ODD (o que a ICP não reproduz pelas abas vai como avulso no fim). As macros continuam funcionando.</span></span></label>
+                <div id="xl-icp-campos" style="display:none; margin-left:26px; flex-direction:column; gap:6px; font-size:0.85rem;">
+                    <label>Planilha ICP (.xlsb): <input type="file" id="xl-icp-arquivo" accept=".xlsb" class="form-file-input"></label>
+                    <label>Área: <select id="xl-icp-area" class="modal-input"></select></label>
+                    <label>Tipo da nota: <select id="xl-icp-tipo" class="modal-input" onchange="atualizarExportarExcel()"></select></label>
+                    <label id="xl-icp-plano-rotulo">Plano: <select id="xl-icp-plano" class="modal-input"></select></label>
+                    <label>Placa/barramento: <input type="text" id="xl-icp-placa" class="modal-input" placeholder="opcional"></label>
+                    <span style="font-size:0.75rem; color:var(--text-secondary);">Atenção: na ICP, rodar de novo "Enviar ODI" ou "Gerar ODD" refaz as listas pelas abas e apaga os avulsos.</span>
+                </div>
                 <p id="xl-sem-pedido" style="display:none; margin:0 0 0 26px; font-size:0.78rem; color:#d29922;">Este resultado foi aberto sem o pedido do cálculo (arquivo .obra gravado antes desta versão): os Relatórios ODI e ODD só saem completos depois de um <b>Montar Orçamento</b> no Resumo.</p>
             </div>
             <div class="modal-footer">
@@ -2702,28 +2712,99 @@
             if (!cab.data) cab.data = new Date().toLocaleDateString('pt-BR');
             return cab;
         }
+        /* TASK-266: listas do título da ICP (área, tipo da nota, plano) — carregadas uma vez */
+        let icpTitulo = null;
+        async function carregarIcpTitulo() {
+            if (icpTitulo) return icpTitulo;
+            const r = await fetch('/api/orcamento/icp-titulo');
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            icpTitulo = await r.json();
+            const op = opcoesExcelLidas().icp || {};
+            const encher = (id, itens, vazio, atual) => {
+                const sel = document.getElementById(id); sel.innerHTML = '';
+                [vazio, ...itens].forEach(v => { const o = document.createElement('option'); o.value = v; o.textContent = v || '— escolha —'; sel.appendChild(o); });
+                sel.value = itens.includes(atual) ? atual : vazio;
+            };
+            encher('xl-icp-area', icpTitulo.areas, '', op.area);
+            encher('xl-icp-tipo', icpTitulo.tipos_nota, '', op.tipo_nota);
+            encher('xl-icp-plano', icpTitulo.planos, '', op.plano);
+            document.getElementById('xl-icp-placa').value = op.placa || '';
+            return icpTitulo;
+        }
         function opcoesExcelLidas() { try { return JSON.parse(localStorage.getItem('exportar_excel_opcoes') || '{}') || {}; } catch (e) { return {}; } }
         function exportarExcelSap() {
             if (!linhasTodasSap('odi').length && !linhasTodasSap('odd').length) return alert('Não há dados para exportar.');
             const op = opcoesExcelLidas();
-            document.querySelectorAll('input[name="xl-formato"]').forEach(r => { r.checked = r.value === (op.formato === 'detalhado' ? 'detalhado' : 'simples'); });
+            document.querySelectorAll('input[name="xl-formato"]').forEach(r => { r.checked = r.value === (['detalhado', 'icp'].includes(op.formato) ? op.formato : 'simples'); });
+            carregarIcpTitulo().then(atualizarExportarExcel).catch(e => console.warn('Listas da ICP:', e));
             document.getElementById('xl-parametros').checked = !!op.parametros;
             atualizarExportarExcel();
             document.getElementById('modal-exportar-excel').style.display = 'flex';
         }
         function formatoExcel() { const r = document.querySelector('input[name="xl-formato"]:checked'); return r ? r.value : 'simples'; }
         function atualizarExportarExcel() {
-            const det = formatoExcel() === 'detalhado';
+            const fmt = formatoExcel(), det = fmt === 'detalhado', icp = fmt === 'icp';
             document.getElementById('xl-parametros').disabled = !det;
             document.getElementById('xl-parametros-rotulo').style.opacity = det ? '1' : '0.45';
-            document.getElementById('xl-sem-pedido').style.display = det && !pedidoDoResultado ? 'block' : 'none';
+            document.getElementById('xl-sem-pedido').style.display = (det || icp) && !pedidoDoResultado ? 'block' : 'none';
+            document.getElementById('xl-icp-campos').style.display = icp ? 'flex' : 'none';
+            const plano = icpTitulo && document.getElementById('xl-icp-tipo').value === icpTitulo.tipo_com_plano;
+            document.getElementById('xl-icp-plano-rotulo').style.display = plano ? '' : 'none';
+        }
+        function opcoesIcp() {
+            const tipo = document.getElementById('xl-icp-tipo').value;
+            return { area: document.getElementById('xl-icp-area').value, tipo_nota: tipo,
+                     plano: icpTitulo && tipo === icpTitulo.tipo_com_plano ? document.getElementById('xl-icp-plano').value : '',
+                     placa: document.getElementById('xl-icp-placa').value.trim() };
         }
         function fecharExportarExcel() { document.getElementById('modal-exportar-excel').style.display = 'none'; }
         async function confirmarExportarExcel() {
             const formato = formatoExcel(), parametros = document.getElementById('xl-parametros').checked;
-            try { localStorage.setItem('exportar_excel_opcoes', JSON.stringify({ formato, parametros })); } catch (e) { /* sem localStorage: não lembra */ }
+            const icp = opcoesIcp(), arquivo = document.getElementById('xl-icp-arquivo').files[0];
+            if (formato === 'icp') {
+                if (!arquivo) return alert('Escolha o arquivo da planilha ICP (.xlsb).');
+                if (!pedidoDoResultado) return alert('Este resultado não tem o pedido do cálculo: faça um Montar Orçamento no Resumo e exporte de novo.');
+            }
+            try { localStorage.setItem('exportar_excel_opcoes', JSON.stringify({ formato, parametros, icp })); } catch (e) { /* sem localStorage: não lembra */ }
             fecharExportarExcel();
+            if (formato === 'icp') return exportarIcp(arquivo, icp);
             await exportarExcel(formato, parametros);
+        }
+
+        /* TASK-266: a ICP do usuário volta preenchida (.xlsb editado no próprio arquivo: macros, botões e Power Pivot continuam lá) */
+        async function exportarIcp(arquivo, icp) {
+            const odi = linhasTodasSap('odi'), odd = linhasTodasSap('odd');
+            const numObra = document.getElementById('obra-numero').value.trim() || 'EXPORT';
+            const selectUf = document.getElementById('obra-uf');
+            const prefix = selectUf.options[selectUf.selectedIndex]?.dataset.codigo || '000';
+            const filename = `${prefix}_${numObra}_ICP.xlsb`;
+            try {
+                log('Preenchendo a planilha ICP...', true);
+                const dados = { odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '',
+                                cabecalho: Object.assign(cabecalhoDoExcel(), icp), pedido: pedidoDoResultado };
+                const fd = new FormData();
+                fd.append('file', arquivo, arquivo.name);
+                fd.append('dados', JSON.stringify(dados));
+                const res = await fetch('/api/orcamento/exportar-icp', { method: 'POST', body: fd });
+                if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || ('HTTP ' + res.status)); }
+                let info = { avisos: [], resumo: {} };
+                try { info = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(res.headers.get('X-ICP-Avisos') || ''), c => c.charCodeAt(0)))); } catch (e) { /* sem avisos */ }
+                const blob = await res.blob();
+                if (window.showSaveFilePicker) {
+                    const handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'Planilha ICP (*.xlsb)', accept: { 'application/vnd.ms-excel.sheet.binary.macroEnabled.12': ['.xlsb'] } }] });
+                    const w = await handle.createWritable(); await w.write(blob); await w.close();
+                } else {
+                    const url = URL.createObjectURL(blob), a = document.createElement('a');
+                    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+                }
+                const r = info.resumo || {}, odiR = r.odi || {}, oddR = r.odd || {};
+                log(`ICP preenchida: ${r.blocos || 0} bloco(s), ${r.desat2 || 0} linha(s) na DESAT2; ODI ${odiR.gerados || 0} + ${odiR.avulsos || 0} avulso(s); ODD ${oddR.gerados || 0} + ${oddR.avulsos || 0} avulso(s).`);
+                (info.avisos || []).forEach(a => log('ICP: ' + a));
+                if ((info.avisos || []).length) alert(`ICP preenchida, com ${info.avisos.length} aviso(s) para conferir (veja o log):\n\n` + info.avisos.slice(0, 12).join('\n') + (info.avisos.length > 12 ? '\n…' : ''));
+            } catch (err) {
+                if (err.name !== 'AbortError') { console.error(err); log('Erro ao preencher a ICP.'); alert('Erro ao preencher a ICP: ' + err.message); }
+                else log('Exportação cancelada.');
+            }
         }
         async function exportarExcel(formato, parametros) {
             const odi = linhasTodasSap('odi'), odd = linhasTodasSap('odd');
