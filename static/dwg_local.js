@@ -46,6 +46,23 @@
         }
     }
 
+    /** O que o arquivo realmente é, pelos primeiros bytes: dwg | dxf | zip | pdf | html | vazio | desconhecido (+ `versao` do DWG e `amostra` legível). */
+    function identificar(bytes) {
+        const b = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes;
+        if (!b || !b.length) return { tipo: 'vazio', amostra: '' };
+        let t = '';
+        for (let i = 0; i < 24 && i < b.length; i++) t += b[i] >= 32 && b[i] < 127 ? String.fromCharCode(b[i]) : '·';
+        const versao = versaoDoCabecalho(b);
+        if (versao) return { tipo: 'dwg', versao, amostra: t };
+        if (/^PK/.test(t)) return { tipo: 'zip', amostra: t };
+        if (/^%PDF/.test(t)) return { tipo: 'pdf', amostra: t };
+        if (/^\s*<(!doctype|html)/i.test(t)) return { tipo: 'html', amostra: t };
+        const inicio = new TextDecoder('latin1').decode(b.subarray(0, 256)).replace(/\r/g, '');
+        if (/^\s*0\nSECTION\n/.test(inicio) || /^\s*999\n/.test(inicio)) return { tipo: 'dxf', amostra: t };
+        return { tipo: 'desconhecido', amostra: t };
+    }
+    const MOTIVO = { zip: 'parece um arquivo compactado (.zip): extraia o DWG antes', pdf: 'é um PDF com a extensão .dwg', html: 'é uma página da web (o download falhou?)', vazio: 'está vazio', desconhecido: 'não é um DWG reconhecido (pode estar corrompido ou ser de outro programa)' };
+
     function falha(msg, indisponivel) { const e = new Error(msg); if (indisponivel) e.indisponivel = true; return e; }
 
     /**
@@ -57,7 +74,13 @@
         const op = opcoes || {};
         if (!suportado()) throw falha('Este navegador não oferece o conversor DWG local.', true);
         const bytes = await arquivo.arrayBuffer();
-        if (!versaoDoCabecalho(bytes)) throw falha('O arquivo não tem um cabeçalho DWG válido.', false);
+        const id = identificar(bytes);
+        if (id.tipo === 'dxf') {                                               // «.dwg» que na verdade é DXF (texto): não há o que converter
+            return new File([bytes], String(arquivo.name).replace(/\.dwg$/i, '') + '.dxf', { type: 'application/dxf' });
+        }
+        if (id.tipo !== 'dwg') {
+            throw falha('O arquivo não tem um cabeçalho DWG válido: ' + (MOTIVO[id.tipo] || MOTIVO.desconhecido) + ' (' + bytes.byteLength + ' bytes' + (id.amostra ? '; começa com «' + id.amostra + '»' : '') + ').', false);
+        }
         if (op.aoIniciar) op.aoIniciar();
         const dxf = await new Promise((resolve, reject) => {
             let worker;
@@ -95,7 +118,7 @@
         return erroLocal ? 'O conversor DWG local falhou (' + erroLocal + ') e a reserva também: ' + erroServidor : erroServidor;
     }
 
-    const api = { converter, suportado, ehDwg, versaoDoCabecalho, conferirTexto, preparar, explicar };
+    const api = { converter, suportado, ehDwg, versaoDoCabecalho, conferirTexto, identificar, preparar, explicar };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     raiz.DwgLocal = api;
 })(typeof window !== 'undefined' ? window : globalThis);
