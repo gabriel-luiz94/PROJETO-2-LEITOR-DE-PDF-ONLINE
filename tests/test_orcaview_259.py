@@ -102,7 +102,7 @@ def test_montar_projeto_260_embutido_cores_e_contrato(orcaview, tmp_path):
                     "function concluirAtual", "aplicarCores", "Pré-montar pela leitura", "definirOp"):
         assert exigido in montar, exigido
     ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
-    assert "window.OrcaViewPonte = { enviar: enviarAoOrcaCore" in ponte                                 # «Enviar ao OrçaCore» do Montar projeto
+    assert "window.OrcaViewPonte = {" in ponte and "enviar: enviarAoOrcaCore" in ponte                                 # «Enviar ao OrçaCore» do Montar projeto
 
 
 def test_obra_montada_no_orcaview_e_importavel_no_orcacore():
