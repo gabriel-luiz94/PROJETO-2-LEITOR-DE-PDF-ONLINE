@@ -77,6 +77,49 @@ def test_pdf_melhorado_260_embutido_e_valido(orcaview, tmp_path):
     assert "'HATCH'" in pdf and "SOLID" in pdf and "[41," in pdf and "fluxoDeCores" in pdf
 
 
+def test_montar_projeto_260_embutido_cores_e_contrato(orcaview, tmp_path):
+    """TASK-260: «Montar projeto» (pontos, cabos, I/R/M e linha viva) no OrçaView, saída no formato que o OrçaCore importa."""
+    montar = re.search(r'<script id="orcacore-montar">\n(.*?)</script>', orcaview, re.S).group(1)
+    assert montar == _ler(RAIZ, "tools", "orcaview", "montar.js")
+    assert orcaview.index('id="orcacore-pdf"') < orcaview.index('id="orcacore-montar"') < orcaview.index('id="orcacore-ponte"')
+    if NODE:
+        arq = tmp_path / "montar.js"
+        arq.write_text(montar, encoding="utf-8")
+        r = subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    # cores da AuditaLayers = as do comando AL do próprio OrçaView (instalar vermelho, remover magenta, reaplicar/manter azul; LV mais escuro)
+    for layer, cor in (("POSTE_INSTALANDO", "#ff0000"), ("POSTE_INSTALANDO_LV", "#960000"), ("POSTE_REAPLICANDO", "#0000ff"),
+                       ("POSTE_REAPLICANDO_LV", "#000096"), ("POSTE_REMOVENDO", "#ff00ff"), ("POSTE_REMOVENDO_LV", "#8c008c")):
+        assert f"{layer}:'{cor}'" in orcaview.split('id="orcacore-montar"')[0], layer                  # tabela do CADSuite
+        assert f"{layer}: '{cor}'" in montar, layer                                                    # a mesma no Montar projeto
+    assert "'F': '#ffffff'" in montar and "return POR_LAYER[layer] || '#ffffff'" in montar            # o resto é branco
+    for op in ("'I'", "'*I'", "'R'", "'*R'", "'M'", "'*M'", "'F'"):
+        assert op in montar
+    for exigido in ("prepararExportacao41(modo, true)", "prepararExportacao41(modo, false)", "montarObraCad(base,", "orcaview_montagem", "grupoDecl", "grupoDe: gid"):
+        assert exigido in montar, exigido
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    assert "window.OrcaViewPonte = { enviar: enviarAoOrcaCore" in ponte                                 # «Enviar ao OrçaCore» do Montar projeto
+
+
+def test_obra_montada_no_orcaview_e_importavel_no_orcacore():
+    """Arquivo gerado de verdade pelo Montar projeto (Chromium, leitura Leitor + RN de um desenho com postes I/R/*I e dois cabos)."""
+    from services import obras_arquivo as oa
+    env = json.loads(_ler(RAIZ, "tests", "fixtures", "orcaview_montagem.obra"))
+    assert env["origem"] == "OrçaView · Montar projeto" and env["orcaview_montagem"]["versao"] == 1
+    pronta = oa.validar_importacao(env, "081")
+    for chave in ("cabos", "outros"):
+        assert pronta["dados"][chave] == env["dados"][chave], f"{chave}: a importação descartou campos"
+    outros, cabos = env["dados"]["outros"], env["dados"]["cabos"]
+    decl = [r for r in outros if r.get("grupoDecl")]
+    assert [r["ativo"] for r in decl] == ["@P1", "@P2", "@P3"] and all(r["congelada"] for r in decl)
+    gids = {r["gid"] for r in decl}
+    membros = [r for r in outros if not r.get("grupoDecl")]
+    assert all(r["grupoDe"] in gids and ("_poste" in r or "_posteAprox" in r) for r in membros)
+    assert {r["operacao"] for r in membros} == {"I", "R", "*I"}                                         # instalar, remover e linha viva
+    assert all(r["entidade"] == "CABO" and len(r["_geo"]) >= 2 and r["_geoTipo"] == "MT" and r["ativo"].endswith(" m") for r in cabos)
+    assert any(c.get("vinculoEstruturas") for c in cabos)                                               # vínculo cabo ↔ estrutura calculado pelas regras
+
+
 def test_rotas_orcaview_e_baixar():
     cli = TestClient(__import__("app").app)
     r = cli.get("/orcaview")

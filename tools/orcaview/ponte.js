@@ -84,6 +84,7 @@
     }
 
     const enviarAoOrcaCore = (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto }, location.origin); return true; };
+    window.OrcaViewPonte = { enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai };           // usado pelo «Montar projeto» (montar.js)
     function baixarTexto(nomeArquivo, texto) {
         const a = el('a', { download: nomeArquivo });
         a.href = URL.createObjectURL(new Blob([texto], { type: 'application/json' }));
