@@ -100,8 +100,10 @@
         const d = el('dialog');
         const r = obra.resumo || {};
         const pendencias = Object.keys(r).filter(k => Number(r[k]) > 0 && /parciais|sem_vinculo|sem_geometria|incompletas|nao_lidas|nao_classificadas/.test(k)).map(k => k.replace(/_/g, ' ') + ': ' + r[k]);
+        const ir = el('button', { type: 'button', text: 'Ir para o OrçaCore', title: 'Abre o Resumo já preenchido com esta leitura (nas tabelas da tela, sem salvar)' });
         const enviar = el('button', { type: 'button', text: 'Enviar ao OrçaCore' }), baixar = el('button', { type: 'button', text: 'Baixar .obra' }), fechar = el('button', { type: 'button', text: 'Fechar' });
-        enviar.disabled = !pai;
+        enviar.disabled = ir.disabled = !pai;
+        ir.onclick = () => { if (window.OrcaViewPonte.ir(obra.nome_arquivo, JSON.stringify(obra.arquivo))) { dizer('Indo para o OrçaCore…'); d.close(); } };
         enviar.onclick = () => { if (enviarAoOrcaCore(obra.nome_arquivo, JSON.stringify(obra.arquivo))) { dizer('Obra enviada ao OrçaCore.'); d.close(); } };
         baixar.onclick = () => baixarTexto(obra.nome_arquivo, JSON.stringify(obra.arquivo));
         fechar.onclick = () => d.close();
@@ -110,7 +112,7 @@
             el('p', { text: pendencias.length ? 'Pendências: ' + pendencias.join(' · ') + '.' : 'Sem pendências de vínculo.' }),
             ...(obra.diagnostico || []).slice(0, 4).map(t => el('p', { text: t })),
             el('p', { text: pai ? 'Enviar abre o Importar do OrçaCore (carregar, adicionar, subtrair ou comparar).' : 'Abra o OrçaView pelo OrçaCore para poder enviar; por aqui, baixe o .obra.' }),
-            enviar, baixar, fechar);
+            ir, enviar, baixar, fechar);
         d.onclose = () => d.remove();
         document.body.append(d);
         d.showModal();
@@ -136,7 +138,7 @@
         if (marca && marca.parentNode) marca.after(grupo); else cab.append(grupo);
         // junto do «Baixar .obra» do painel de exportação: enviar o arquivo que ele gerou
         const area = document.querySelector('#exportacaoObra41 .download47 .opcoes42');
-        let enviarExp = null;
+        let enviarExp = null, irExp = null;
         if (area) {
             enviarExp = el('button', { id: 'oc-enviar-exportacao', type: 'button', text: 'Enviar ao OrçaCore', title: 'Envia o .obra que acabou de ser gerado' });
             enviarExp.onclick = async () => {
@@ -150,12 +152,24 @@
                 } catch (e) { dizer('Não foi possível enviar: ' + e.message); }
             };
             area.append(enviarExp);
+            irExp = el('button', { id: 'oc-ir-exportacao', type: 'button', text: 'Ir para o OrçaCore', title: 'Abre o Resumo já preenchido com o .obra que acabou de ser gerado' });
+            irExp.onclick = async () => {
+                const link = document.querySelector('#exportacaoObra41 [data-link47]');
+                if (!link || link.hidden || !link.href) { dizer('Gere o .obra primeiro (Baixar .obra).'); return; }
+                try {
+                    const o = JSON.parse(await (await fetch(link.href)).text());
+                    if (o && o.formato === 'leitor-obra') o.projeto = codigo();
+                    window.OrcaViewPonte.ir(link.getAttribute('download') || 'obra.obra', JSON.stringify(o)) ? dizer('Indo para o OrçaCore…') : dizer('Abra o OrçaView pelo OrçaCore para ir ao Resumo; por aqui, baixe o .obra.');
+                } catch (e) { dizer('Não foi possível abrir no OrçaCore: ' + e.message); }
+            };
+            area.append(irExp);
         }
         window.atualizarBotoes = atualizarBotoes;
         function atualizarBotoes() {
             const tem = typeof source27 !== 'undefined' && !!(source27 && source27.original);
             ler.disabled = !tem; ler.title = tem ? ler.title : 'Abra um DXF ou DWG para usar o Leitor do OrçaCore';
             if (enviarExp) enviarExp.disabled = !pai;
+            if (irExp) irExp.disabled = !pai;
         }
         atualizarBotoes();
         setInterval(atualizarBotoes, 1500);

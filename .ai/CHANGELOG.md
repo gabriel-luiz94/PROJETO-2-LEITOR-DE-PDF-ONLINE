@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-01 — Cava em rocha: arredondamento para cima (TASK-265)
+
+`cavas = ⌈F × índice⌉`, no máximo F (antes: arredonda a 0,1 e trunca, como a aba da ICP). `services/cava_rocha.py` e `static/cava_rocha.js` iguais; pode dar 1 a mais que a ICP. [TASK-265](tasks/TASK-265-01-12-2026.md).
+
 ## 2026-12-01 — OrçaView: PDF pelo Visualizador e «Ir para o OrçaCore» (TASK-263)
 
 PDF escolhido no Visualizador abre no OrçaView e pergunta a página. O Montar projeto ganha **Ir para o OrçaCore**: abre o Resumo com a montagem nas tabelas (`resumo.js::carregarObraDoOrcaView`, mesmo Carregar do Importar JSON, sem salvar). [TASK-263](tasks/TASK-263-01-12-2026.md).
