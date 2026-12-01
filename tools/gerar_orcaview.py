@@ -19,6 +19,7 @@ SAIDA = os.path.join(RAIZ, "static", "orcaview", "orcaview.html")           # fo
 PONTE = os.path.join(RAIZ, "tools", "orcaview", "ponte.js")
 PDF = os.path.join(RAIZ, "tools", "orcaview", "pdf.js")
 MONTAR = os.path.join(RAIZ, "tools", "orcaview", "montar.js")
+AUDITAR = os.path.join(RAIZ, "tools", "orcaview", "auditar.js")
 
 # (antes, depois, quantas vezes aparece) — conferido: se o original mudar, o gerador para em vez de gerar um arquivo diferente do esperado
 TROCAS = [
@@ -61,8 +62,13 @@ def gerar(origem: str, saida: str = SAIDA) -> str:
         montar = f.read()
     if "</script>" in montar:
         raise SystemExit("O script de Montar projeto não pode conter </script>.")
+    with open(AUDITAR, encoding="utf-8") as f:
+        auditar = f.read()
+    if "</script>" in auditar:
+        raise SystemExit("O script de Layers (AL) não pode conter </script>.")
     html = (html.rstrip("\n") + '\n<script id="orcacore-pdf">\n' + pdf + "</script>\n"
             + '<script id="orcacore-montar">\n' + montar + "</script>\n"
+            + '<script id="orcacore-auditar">\n' + auditar + "</script>\n"
             + '<script id="orcacore-ponte">\n' + ponte + "</script>\n")
     with open(saida, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
