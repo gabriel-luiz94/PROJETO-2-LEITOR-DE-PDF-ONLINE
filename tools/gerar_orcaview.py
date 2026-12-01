@@ -34,6 +34,10 @@ TROCAS = [
     ("vetores.push({pontos:pts,fecha,cor});pontosTotais+=pts.length;continue;",
      "vetores.push({pontos:pts,fecha,cor,fundo:fundo&&!contorno});pontosTotais+=pts.length;continue;", 1),
     ("projeto:'081',nome,exportado_em", "projeto:(window.__orcaviewProjeto||'081'),nome,exportado_em", 1),
+    # TASK-269: AL e operação da nota também pela layer COM o nome (INSTALANDO, REMOVENDO, REALOCANDO/REAPLICANDO; _LV = linha viva)
+    ('const coresAuditarLayer={', "function corLayerPorNome(layer){const l=String(layer||'').trim().toUpperCase(),lv=/_LV$/.test(l);return /INSTALANDO/.test(l)?(lv?'#960000':'#ff0000'):/REMOVENDO/.test(l)?(lv?'#8c008c':'#ff00ff'):/REALOCANDO|REAPLICANDO/.test(l)?(lv?'#000096':'#0000ff'):'#ffffff'}\nconst coresAuditarLayer={", 1),
+    ("a.col=coresAuditarLayer[val(a.r,8)]||'#ffffff';", "a.col=coresAuditarLayer[String(val(a.r,8)||'').trim().toUpperCase()]||corLayerPorNome(val(a.r,8));", 1),
+    ("POSTE_EXISTENTE:'m',POSTE_MANTENDO:'m','01_INSTALANDO':'i','01_REMOVER':'r','01_REAPLICANDO':'a'})[l]||'';", "POSTE_EXISTENTE:'m',POSTE_MANTENDO:'m','01_INSTALANDO':'i','01_REMOVER':'r','01_REAPLICANDO':'a'})[l]||(/INSTALANDO/.test(l)?'i':/REMOVENDO/.test(l)?'r':/REALOCANDO|REAPLICANDO/.test(l)?'a':/EXISTENTE|MANTENDO/.test(l)?'m':'');", 1),
 ]
 
 
