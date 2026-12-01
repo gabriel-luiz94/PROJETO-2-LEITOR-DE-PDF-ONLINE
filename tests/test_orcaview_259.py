@@ -144,3 +144,13 @@ def test_motores_embutidos_nao_ficam_para_tras_do_orcacore(orcaview):
         assert faltando(modulo)[0] == 0, modulo + " mudou no OrçaCore: o OrçaView embutido está desatualizado"
     assert faltando("vinculacao_regras.js")[0] <= 1                  # só `nomes_relatorio` (TASK-257, relatório Excel), que não afeta a leitura
     assert faltando("regras_leitor_engine.js")[0] <= 5               # o motor do OrçaView tem os ganchos das notas RN
+
+
+def test_qualidade_do_desenho_e_cabecalho_compacto_no_orcacore():
+    """Dentro do OrçaCore: modo «Completo» por padrão (o arquivo baixado mantém o «Equilibrado» do original), sem sobrescrever a escolha do usuário;
+    o chip e o botão da ponte ficam na linha do nome (antes quebravam linha e tiravam altura do desenho)."""
+    pt = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    assert "if (!lerLocal('cad-perf29') && typeof perf29 !== 'undefined') perf29.mode = 'full';" in pt
+    assert "marca.after(grupo)" in pt and "display:inline-flex" in pt and "flex:0 0 auto" in pt
+    assert pt.index("perf29.mode = 'full'") < pt.index("ativo = await carregarRegras()")        # antes do primeiro desenho
+    assert "perf29={mode:'balanced'" in _ler(HTML)                                                # o padrão do arquivo baixado não mudou
