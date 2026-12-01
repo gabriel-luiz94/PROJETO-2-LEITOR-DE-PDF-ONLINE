@@ -1241,4 +1241,5 @@ O mapa coloca cada ponto na coordenada do desenho. Quando você **arrasta** um p
 - **Baixar OrçaView** (no Leitor, ao lado de «Plugin nanoCAD»): baixa o OrçaView em um arquivo só. Ele funciona sozinho, sem internet, no computador ou no celular (com as regras de Pernambuco que vêm nele).
 - **Visualizador** (no Resumo, ao lado de «Ler projeto»; no Leitor, ao lado de «Extrair Dados»): abre o arquivo no OrçaView aqui dentro. No Resumo ele fica minimizável, como o Mapa.
 - Aberto pelo OrçaCore, o OrçaView usa as **regras do projeto selecionado** e ganha **Ler com o OrçaCore** (lê o desenho com o leitor do OrçaCore, o mais atualizado) e **Enviar ao OrçaCore** (leva a obra montada para o **Importar JSON** do Resumo: carregar, adicionar, subtrair ou comparar). No Leitor, «Enviar» baixa o .obra.
+- **PDF no OrçaView:** textos mantêm tamanho, largura e cor do PDF, e áreas preenchidas aparecem preenchidas (hachuras). Cores escuras são clareadas para o fundo escuro.
 - PDF: o Visualizador abre o OrçaView vazio; use **Abrir → PDF** nele.

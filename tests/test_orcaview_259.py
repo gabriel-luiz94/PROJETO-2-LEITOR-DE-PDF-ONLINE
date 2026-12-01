@@ -63,6 +63,20 @@ def test_scripts_do_orcaview_e_do_orcacore_com_sintaxe_valida(orcaview, tmp_path
         assert r.returncode == 0, r.stderr
 
 
+@pytest.mark.skipif(not NODE, reason="node indisponível")
+def test_pdf_melhorado_260_embutido_e_valido(orcaview, tmp_path):
+    """TASK-260: texto com largura/altura reais, cor de texto de fonte CID e áreas preenchidas como HATCH."""
+    pdf = re.search(r'<script id="orcacore-pdf">\n(.*?)</script>', orcaview, re.S).group(1)
+    assert pdf == _ler(RAIZ, "tools", "orcaview", "pdf.js")
+    assert orcaview.index('id="orcacore-pdf"') < orcaview.index('id="orcacore-ponte"')
+    assert "vetores.push({pontos:pts,fecha,cor,fundo:fundo&&!contorno})" in orcaview
+    arq = tmp_path / "pdf.js"
+    arq.write_text(pdf, encoding="utf-8")
+    r = subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "'HATCH'" in pdf and "SOLID" in pdf and "[41," in pdf and "fluxoDeCores" in pdf
+
+
 def test_rotas_orcaview_e_baixar():
     cli = TestClient(__import__("app").app)
     r = cli.get("/orcaview")

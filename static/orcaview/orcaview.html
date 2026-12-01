@@ -6469,7 +6469,7 @@ function traçosPdf48(lista,ops,vp){
     if(vetores.length>=30000||pontosTotais>=350000){truncado=true;break;}
     const fecha=fechado||fundo||[ops.closeStroke,ops.closeFillStroke,ops.closeEOFillStroke].includes(pintura);
     const dentro=p=>p[0]>=estado.clip[0]&&p[0]<=estado.clip[2]&&p[1]>=estado.clip[1]&&p[1]<=estado.clip[3];
-    if(pts.every(dentro)){vetores.push({pontos:pts,fecha,cor});pontosTotais+=pts.length;continue;}
+    if(pts.every(dentro)){vetores.push({pontos:pts,fecha,cor,fundo:fundo&&!contorno});pontosTotais+=pts.length;continue;}
     const segmento=[];
     function gravar(){
      if(segmento.length<2)return;
@@ -11618,6 +11618,120 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <http://www.gnu.org/philosophy/why-not-lgpl.html>.
+</script>
+<script id="orcacore-pdf">
+/* OrçaView · melhorias da leitura de PDF (TASK-260).
+ * Redefine, depois do CADSuite, duas funções que montam as entidades da página:
+ *  - textosPdf48: altura = altura de maiúscula do glifo (≈72 % do corpo) e fator de largura (grupo 41)
+ *    calculado pela largura real do texto no PDF; assim o texto não transborda nem se sobrepõe.
+ *  - modeloPdf48: áreas preenchidas do PDF viram HATCH sólido (antes ficavam só o contorno).
+ * Não toca em nada fora da importação de PDF. Se algo falhar, o comportamento original continua. */
+(function () {
+  'use strict';
+  if (typeof textosPdf48 !== 'function' || typeof modeloPdf48 !== 'function') return;
+  var textosOriginal = textosPdf48, modeloOriginal = modeloPdf48;
+  var FONTE = 'Arial, sans-serif', CAP_ARIAL = 0.716, LIMITE_HATCH = 6000;
+
+  function larguraNatural(texto, altura) {
+    // Mesma regra de localText29: corpo = 100·h/cap·0,95, medido em Arial.
+    var c = ctx;
+    c.save();
+    c.font = '100px ' + FONTE;
+    var cap = c.measureText('H').actualBoundingBoxAscent || 72;
+    var corpo = 100 * altura / cap * 0.95;
+    c.font = corpo + 'px ' + FONTE;
+    var w = c.measureText(texto).width;
+    c.restore();
+    return w;
+  }
+
+  // O CADSuite só procurava a cor nas 12 sequências seguintes; PDFs que desenham um glifo por vez
+  // (fonte CID) perdiam a cor de quase todo texto. Aqui as sequências viram um fluxo contínuo de letras
+  // (cada uma com a sua cor) e cada texto é procurado a partir da posição anterior.
+  function fluxoDeCores(sequencias) {
+    var texto = '', cores = [];
+    sequencias.forEach(function (q) {
+      for (var k = 0; k < q.texto.length; k++) { texto += q.texto[k]; cores.push(q.cor); }
+    });
+    return { texto: texto, cores: cores, p: 0 };
+  }
+  function corDoTexto(chave, fluxo) {
+    if (!chave) return undefined;
+    var i = fluxo.texto.indexOf(chave, fluxo.p);
+    if (i < 0) i = fluxo.texto.indexOf(chave);
+    if (i < 0) return undefined;
+    fluxo.p = i + chave.length;
+    return fluxo.cores[i];
+  }
+
+  // O fundo do OrçaView é escuro: cores escuras do PDF (verde/azul/vinho) somem. Mantém o matiz e eleva o brilho.
+  function clarear(cor) {
+    if (!cor) return cor;
+    var r = (cor >> 16) & 255, g = (cor >> 8) & 255, b = cor & 255;
+    var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum >= 120) return cor;
+    var t = Math.min(0.6, (120 - lum) / 120 * 0.75);
+    function m(v) { return Math.round(v + (255 - v) * t); }
+    return (m(r) << 16) | (m(g) << 8) | m(b);
+  }
+
+  textosPdf48 = function (conteudo, sequencias, vp) {
+    var base = textosOriginal(conteudo, sequencias, vp);
+    // textosOriginal descarta itens vazios/inválidos; refaz o mesmo filtro para casar largura com cada saída.
+    var itens = [];
+    for (var k = 0; k < conteudo.items.length; k++) {
+      var i = conteudo.items[k];
+      if (typeof i.str !== 'string' || !i.str.trim()) continue;
+      var mat = compose(vp.transform, i.transform), altura = Math.hypot(mat[2], mat[3]);
+      if (!altura || !mat.every(Number.isFinite)) continue;
+      itens.push({ i: i, altura: altura, chave: i.str.trim().normalize('NFKC').replace(/\s/g, '') });
+    }
+    if (itens.length !== base.length) return base; // não arrisca desalinhar
+    var escala = vp.scale || 1, fluxo = fluxoDeCores(sequencias);
+    for (var n = 0; n < base.length; n++) {
+      var t = base[n], it = itens[n];
+      var cor = corDoTexto(it.chave, fluxo);
+      if (cor !== undefined) t.cor = cor === null ? 0 : clarear(cor);
+      var h = it.altura * CAP_ARIAL;
+      t.altura = h;
+      var alvo = (it.i.width || 0) * escala;
+      var natural = larguraNatural(t.texto, h);
+      if (alvo > 0 && natural > 0) {
+        var f = alvo / natural;
+        t.largura = Math.min(3, Math.max(0.25, f));
+      }
+    }
+    return base;
+  };
+
+  modeloPdf48 = function (conteudo, vetores, owner) {
+    var fundos = [], contornos = [];
+    for (var k = 0; k < vetores.length; k++) (vetores[k].fundo ? fundos : contornos).push(vetores[k]);
+    var entidades = modeloOriginal(conteudo, contornos, owner);
+    // Ajuste dos textos (largura) – as entidades TEXT são as últimas, na mesma ordem de «conteudo».
+    var textos = entidades.filter(function (e) { return e.type === 'TEXT'; });
+    conteudo.forEach(function (t, n) {
+      var e = textos[n];
+      if (!e || !t.largura || Math.abs(t.largura - 1) < 0.03) return;
+      var j = e.tags.findIndex(function (z) { return z[0] === 50; });
+      if (j >= 0) e.tags.splice(j + 1, 0, [41, String(+t.largura.toFixed(4))]);
+    });
+    var proximo = 0x80000, hatches = [];
+    fundos.slice(0, LIMITE_HATCH).forEach(function (v) {
+      var p = v.pontos.filter(function (q, i, a) { return i === 0 || dist26(q, a[i - 1]) > 1e-6; });
+      if (p.length < 3 || v.cor === 0xffffff) return;
+      var tags = [[0, 'HATCH'], [5, (proximo++).toString(16).toUpperCase()], [330, owner], [100, 'AcDbEntity'], [8, 'PDF_GEOMETRIA'], [62, 7]];
+      if (v.cor && v.cor !== 0xffffff) tags.push([420, String(v.cor)]);
+      tags.push([100, 'AcDbHatch'], [10, '0'], [20, '0'], [30, '0'], [210, '0'], [220, '0'], [230, '1'],
+        [2, 'SOLID'], [70, '1'], [71, '0'], [91, '1'], [92, '3'], [72, '0'], [73, '1'], [93, String(p.length)]);
+      p.forEach(function (q) { tags.push([10, String(q[0])], [20, String(q[1])]); });
+      tags.push([97, '0'], [75, '1'], [76, '1'], [47, '1'], [98, '0']);
+      hatches.push({ type: 'HATCH', tags: tags });
+    });
+    // Preenchimentos primeiro (ficam atrás dos traços e textos).
+    return hatches.concat(entidades);
+  };
+})();
 </script>
 <script id="orcacore-ponte">
 /*

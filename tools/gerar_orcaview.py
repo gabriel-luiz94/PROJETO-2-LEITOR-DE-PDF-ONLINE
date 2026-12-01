@@ -17,6 +17,7 @@ import sys
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAIDA = os.path.join(RAIZ, "static", "orcaview", "orcaview.html")           # fora de static/*.html: é um arquivo avulso (distribuível), não uma tela do OrçaCore
 PONTE = os.path.join(RAIZ, "tools", "orcaview", "ponte.js")
+PDF = os.path.join(RAIZ, "tools", "orcaview", "pdf.js")
 
 # (antes, depois, quantas vezes aparece) — conferido: se o original mudar, o gerador para em vez de gerar um arquivo diferente do esperado
 TROCAS = [
@@ -29,6 +30,8 @@ TROCAS = [
     ("arquivo.origem='CADSuite RN'", "arquivo.origem='OrçaView RN'", 1),
     ("obra.arquivo.origem='CADSuite Leitor + RN'", "obra.arquivo.origem='OrçaView Leitor + RN'", 1),
     ("pacote de Pernambuco incluído no CADSuite", "pacote de Pernambuco incluído no OrçaView", 1),
+    ("vetores.push({pontos:pts,fecha,cor});pontosTotais+=pts.length;continue;",
+     "vetores.push({pontos:pts,fecha,cor,fundo:fundo&&!contorno});pontosTotais+=pts.length;continue;", 1),
     ("projeto:'081',nome,exportado_em", "projeto:(window.__orcaviewProjeto||'081'),nome,exportado_em", 1),
 ]
 
@@ -45,7 +48,12 @@ def gerar(origem: str, saida: str = SAIDA) -> str:
         ponte = f.read()
     if "</script>" in ponte:
         raise SystemExit("A ponte não pode conter </script>.")
-    html = html.rstrip("\n") + '\n<script id="orcacore-ponte">\n' + ponte + "</script>\n"
+    with open(PDF, encoding="utf-8") as f:
+        pdf = f.read()
+    if "</script>" in pdf:
+        raise SystemExit("O script de PDF não pode conter </script>.")
+    html = (html.rstrip("\n") + '\n<script id="orcacore-pdf">\n' + pdf + "</script>\n"
+            + '<script id="orcacore-ponte">\n' + ponte + "</script>\n")
     with open(saida, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)
     return saida
