@@ -1,14 +1,15 @@
 """
-services/cava_rocha.py — TASK-248: cava em rocha (SDEMU3007II) igual à aba CAVA_ROCHA da ICP.
+services/cava_rocha.py — TASK-248 (+ TASK-264): cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
 
 A parte `cava_rocha` do pacote do projeto traz os dados (ativo, serviço, códigos contados e o índice de cada localidade).
-`cavas`/`calcular` são a tradução célula a célula da aba (anexo .ai/tasks/anexos/TASK-248/cava_icp.py), SEM "consertar" a conta:
     F     = estais em solo + postes de 9 m para cima (os códigos de `contagem`, nos serviços de instalação da ODI)
-    cavas = F se ARREDMULTB(MARRED(F × índice; 0,1); 1) > F, senão ARREDMULTB(MARRED(F × índice; 0,1); 1)
+    cavas = F × índice arredondado PARA CIMA (inteiro), limitado a F
+A aba da ICP arredonda a 0,1 e depois trunca (ARREDMULTB(MARRED(F × índice; 0,1); 1)); o pedido (TASK-264) é arredondar para cima, então este
+cálculo NÃO dá mais o mesmo número da ICP quando F × índice não é inteiro (o anexo da TASK-248 guarda a conta original).
 Localidade fora da tabela → 0. static/cava_rocha.js tem a mesma função (paridade testada em tests/test_cava_rocha_248.py).
 """
 import re
-from decimal import Decimal, ROUND_FLOOR, ROUND_HALF_UP
+from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP
 
 FORMATO = "cava-rocha"
 
@@ -30,10 +31,15 @@ def floor1(x):
     return float(_d(x).quantize(Decimal(1), rounding=ROUND_FLOOR))
 
 
+def ceil1(x):
+    """Arredonda PARA CIMA para o inteiro, sobre o número com 15 algarismos (3.0000000000000004 vale 3, não 4)."""
+    return float(_d(x).quantize(Decimal(1), rounding=ROUND_CEILING))
+
+
 def cavas(postes_estais, indice):
-    """Quantidade de cavas em rocha de UMA localidade (linha da aba)."""
+    """Quantidade de cavas em rocha de UMA localidade (linha da aba): F × índice para cima, no máximo F."""
     f = postes_estais
-    g = floor1(mround(f * indice, 0.1))
+    g = ceil1(f * indice)
     return f if g > f else g
 
 

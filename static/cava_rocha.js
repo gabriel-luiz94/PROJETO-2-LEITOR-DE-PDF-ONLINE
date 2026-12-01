@@ -1,9 +1,9 @@
 /*
- * cava_rocha.js (TASK-248) — cava em rocha (SDEMU3007II) igual à aba CAVA_ROCHA da ICP.
+ * cava_rocha.js (TASK-248 + TASK-264) — cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
  * MESMA função de services/cava_rocha.py (paridade testada em tests/test_cava_rocha_248.py). A parte de cálculo não usa DOM;
- * o modal (abrirModal) só existe no navegador. Não "consertar" a conta: a regra é dar o mesmo resultado que a ICP.
+ * o modal (abrirModal) só existe no navegador.
  *   F     = estais em solo + postes de 9 m para cima (os códigos de `contagem`, na instalação da ODI)
- *   cavas = F se ARREDMULTB(MARRED(F × índice; 0,1); 1) > F, senão ARREDMULTB(MARRED(F × índice; 0,1); 1)
+ *   cavas = F × índice arredondado para cima (inteiro), no máximo F   (a ICP arredonda a 0,1 e trunca; aqui é para cima, por pedido)
  */
 (function (raiz) {
     'use strict';
@@ -26,6 +26,7 @@
             q = dig / div;
             if (modo === 'meio' && r * 2n >= div) q += 1n;
             if (modo === 'piso' && neg && r > 0n) q += 1n;
+            if (modo === 'teto' && !neg && r > 0n) q += 1n;
         }
         return neg ? -q : q;
     }
@@ -40,10 +41,12 @@
     }
     /** ARREDMULTB(x; 1). */
     const floor1 = x => comoNumero(inteiroEscalado(x, 0, 'piso'), 0);
+    /** Arredonda para cima (inteiro), sobre o número com 15 algarismos. */
+    const ceil1 = x => comoNumero(inteiroEscalado(x, 0, 'teto'), 0);
 
-    /** Quantidade de cavas em rocha de UMA localidade (linha da aba). */
+    /** Quantidade de cavas em rocha de UMA localidade (linha da aba): F × índice para cima, no máximo F. */
     function cavas(postesEstais, indice) {
-        const f = postesEstais, g = floor1(mround(f * indice, 0.1));
+        const f = postesEstais, g = ceil1(f * indice);
         return g > f ? f : g;
     }
 
@@ -172,10 +175,10 @@
             atual = calcular(loc ? loc.localidade : '', soma, tabelaDe(dados), dados.contagem);
             linha = linhaParaOutros(atual.cavas, dados);
             conta.textContent = '';
-            const bruto = loc ? atual.f * Number(loc.indice) : 0, arred01 = loc ? mround(bruto, 0.1) : 0, piso = loc ? floor1(arred01) : 0;
+            const bruto = loc ? atual.f * Number(loc.indice) : 0, teto = loc ? ceil1(bruto) : 0;
             conta.append(
                 el('div', {}, ['F (estais em solo + postes de 9 m ou mais) = ', el('strong', { id: 'cava-f', text: fmt(atual.f, 2) })]),
-                loc ? el('div', {}, [`F × índice = ${fmt(atual.f, 2)} × ${fmtInd(loc.indice)} = ${fmt(bruto, 4)} → arredondado a 0,1 = ${fmt(arred01, 1)} → parte inteira = ${fmt(piso, 0)}` + (piso > atual.f ? ` → limitado a F = ${fmt(atual.f, 2)}` : '')]) : null,
+                loc ? el('div', {}, [`F × índice = ${fmt(atual.f, 2)} × ${fmtInd(loc.indice)} = ${fmt(bruto, 4)} → arredondado para cima = ${fmt(teto, 0)}` + (teto > atual.f ? ` → limitado a F = ${fmt(atual.f, 2)}` : '')]) : null,
                 el('div', {}, ['Cavas em rocha (', el('code', { text: dados.servico || '' }), '): ', el('strong', { id: 'cava-qtd', text: fmt(atual.cavas, 0) }),
                     ' → ', linha ? el('code', { id: 'cava-linha', text: linha }) : el('span', { id: 'cava-linha', text: 'nada a lançar (remove a linha anterior, se houver)', style: 'color:#8b949e;' })])
             );
@@ -188,7 +191,7 @@
 
         caixa.append(
             el('h3', { id: 'cava-titulo', text: 'Cava em rocha', style: 'margin:0;' }),
-            el('p', { style: 'margin:0;color:#8b949e;line-height:1.4;', text: `Estimativa de cavas em rocha (${dados.servico || ''}) pela localidade, igual à aba CAVA_ROCHA da ICP: índice da localidade × (estais em solo + postes de 9 m ou mais instalados). A Qtd ODI vem do orçamento do Resumo; a Qtd extra é digitada aqui.` }),
+            el('p', { style: 'margin:0;color:#8b949e;line-height:1.4;', text: `Estimativa de cavas em rocha (${dados.servico || ''}) pela localidade, pela aba CAVA_ROCHA da ICP: índice da localidade × (estais em solo + postes de 9 m ou mais instalados), arredondado para cima (no máximo o total de estais e postes). A Qtd ODI vem do orçamento do Resumo; a Qtd extra é digitada aqui.` }),
             el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [el('label', { for: 'cava-localidade', text: 'Localidade:' }), inpLoc, lista, infoLoc]),
             avisoBase, aviso,
             el('div', { style: 'border:1px solid #30363d;border-radius:6px;overflow:auto;' }, [tabela]),
@@ -211,7 +214,7 @@
         return { fechar };
     }
 
-    const api = { calcular, cavas, mround, floor1, resolverLocalidade, localidadePorNome, ehLinhaCava, linhaParaOutros, qtdDoResultado, tabelaDe, abrirModal };
+    const api = { calcular, cavas, mround, floor1, ceil1, resolverLocalidade, localidadePorNome, ehLinhaCava, linhaParaOutros, qtdDoResultado, tabelaDe, abrirModal };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.CavaRocha = api;
 })(typeof window !== 'undefined' ? window : globalThis);
