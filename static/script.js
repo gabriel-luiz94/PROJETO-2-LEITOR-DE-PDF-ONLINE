@@ -257,6 +257,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const fileName = document.getElementById('file-name');
     const removeBtn = document.getElementById('remove-file');
     const extractBtn = document.getElementById('extract-btn');
+    const visualizarBtn = document.getElementById('visualizar-orcaview');                  // TASK-259: abre o arquivo escolhido no OrçaView
+    if (visualizarBtn) visualizarBtn.addEventListener('click', () => { if (currentFile && window.OrcaViewApp) window.OrcaViewApp.abrir(currentFile); });
     const spinner = document.getElementById('loading-spinner');
     const resultsSection = document.getElementById('results-section');
     const tableBody = document.getElementById('table-body');
@@ -390,6 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 uploadZone.classList.add('hidden');
                 fileInfo.classList.remove('hidden');
                 extractBtn.classList.remove('hidden');
+                if (visualizarBtn) visualizarBtn.classList.remove('hidden');
                 resultsSection.classList.add('hidden');
             } else {
                 alert("Selecione um arquivo PDF, DXF ou DWG.");
@@ -403,6 +406,7 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadZone.classList.remove('hidden');
         fileInfo.classList.add('hidden');
         extractBtn.classList.add('hidden');
+        if (visualizarBtn) visualizarBtn.classList.add('hidden');
         resultsSection.classList.add('hidden');
         extractedDataCache = [];
         userFields = {};
@@ -417,9 +421,13 @@ document.addEventListener('DOMContentLoaded', () => {
         spinner.classList.remove('hidden');
         try {
             console.log("Iniciando upload de:", currentFile.name);
+            // TASK-258: DWG é convertido no navegador (LibreDWG/WebAssembly); só se falhar, o servidor tenta a reserva (CloudConvert, TASK-043)
+            const prep = window.DwgLocal ? await window.DwgLocal.preparar(currentFile, () => { extractBtn.querySelector('span').textContent = 'Convertendo DWG...'; }) : { arquivo: currentFile, erroLocal: null };
+            const explicarDwg = m => (window.DwgLocal ? window.DwgLocal.explicar(prep.erroLocal, m) : m);
+            extractBtn.querySelector('span').textContent = 'Processando...';
             const formData = new FormData();
-            formData.append('file', currentFile);
-            // TASK-043: só usada quando o arquivo é .dwg (conversão via CloudConvert); .pdf/.dxf a ignoram.
+            formData.append('file', prep.arquivo);
+            // TASK-043: só usada quando o arquivo é .dwg e o conversor local falhou (CloudConvert); .pdf/.dxf a ignoram.
             const chaveCloudConvert = localStorage.getItem('cloudconvert_api_key') || '';
             const response = await fetch('/upload?projeto=' + encodeURIComponent(localStorage.getItem('projeto_selecionado_codigo') || ''), {         // TASK-175: layers/cores de rede do projeto
                 method: 'POST', body: formData,
@@ -428,11 +436,11 @@ document.addEventListener('DOMContentLoaded', () => {
             
             if (!response.ok) {
                 const errorText = await response.text();
-                throw new Error(`Erro no servidor: ${response.status} - ${errorText}`);
+                throw new Error(explicarDwg(`Erro no servidor: ${response.status} - ${errorText}`));
             }
             
             const result = await response.json();
-            if (result.error) throw new Error(result.error);
+            if (result.error) throw new Error(explicarDwg(result.error));
             
             console.log("Dados extraídos com sucesso:", result.data.length, "itens");
             extractedDataCache = result.data;

@@ -694,6 +694,7 @@
                             Ler projeto
                         </button>
             <input type="file" id="input-ler-projeto" accept=".pdf,.dxf,.dwg" hidden>
+            <button class="btn-secondary" id="btn-visualizar-orcaview" type="button" title="Abrir um JSON, DXF, DWG ou PDF no OrçaView aqui dentro (visualizador de CAD, revisão de notas RN e leitor com as regras do projeto)" style="padding: 6px 12px; font-size: 0.8rem;" onclick="OrcaViewApp.escolherEAbrir()">Visualizador</button>
             <button class="btn-primary" id="btn-montar-orcamento" style="background-color: #238636;">
                             Montar Orçamento
                         </button>
@@ -1893,6 +1894,7 @@
             </footer>
         </div>
     </dialog>
+    <script src="/static/dwg_local.js"></script>
     <script src="/static/ler_projeto.js?v=2"></script>
     <script src="/static/ativo_parametros.js"></script>
     <script src="/static/ativo_status.js"></script>
@@ -1927,6 +1929,7 @@
     <script src="/static/modal_montavel_ui.js"></script>
     <script src="/static/janela_auxiliar.js?v=2"></script>
     <script src="/static/abrir_na_app.js?v=3"></script>
+    <script src="/static/orcaview_app.js"></script>
     <script src="/static/ativo_sugestao.js?v=2"></script>
     <script src="/static/campos_segredo.js?v=1"></script>
     <script src="/static/barra_modais.js?v=1"></script>

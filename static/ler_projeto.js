@@ -93,12 +93,15 @@
     /** Envia o arquivo ao /upload (mesmo endpoint do Leitor). Devolve a lista de itens ou lança Error com mensagem amigável. */
     async function extrair(arquivo, chaveCloudConvert, guardarGeometria = true) {
         if (!extensaoValida(arquivo && arquivo.name)) throw new Error('Formato não suportado. Use PDF, DXF ou DWG.');
+        // TASK-258: DWG é convertido no próprio navegador (LibreDWG/WebAssembly); só se isso falhar o servidor tenta a reserva (CloudConvert)
+        const prep = raiz.DwgLocal ? await raiz.DwgLocal.preparar(arquivo, raiz.showToast) : { arquivo, erroLocal: null };
+        const explicar = m => (raiz.DwgLocal ? raiz.DwgLocal.explicar(prep.erroLocal, m) : m);
         const fd = new FormData();
-        fd.append('file', arquivo);
+        fd.append('file', prep.arquivo);
         const resp = await fetch('/upload?projeto=' + encodeURIComponent(localStorage.getItem('projeto_selecionado_codigo') || ''), { method: 'POST', body: fd, headers: chaveCloudConvert ? { 'X-CloudConvert-Key': chaveCloudConvert } : {} });
-        if (!resp.ok) throw new Error(`Falha ao enviar o arquivo (HTTP ${resp.status}).`);
+        if (!resp.ok) throw new Error(explicar(`Falha ao enviar o arquivo (HTTP ${resp.status}).`));
         const json = await resp.json();
-        if (json.error) throw new Error(json.error);
+        if (json.error) throw new Error(explicar(json.error));
         const itens = json.data || [];
         if (guardarGeometria) {
             try { if (json.geometria) localStorage.setItem('mapa_geometria_fundo', JSON.stringify(json.geometria)); else localStorage.removeItem('mapa_geometria_fundo'); } catch (e) { /* sem espaço: o mapa só fica sem a rede ao fundo */ }

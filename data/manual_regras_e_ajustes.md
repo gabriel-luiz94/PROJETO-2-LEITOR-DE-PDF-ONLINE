@@ -1228,3 +1228,17 @@ O mapa coloca cada ponto na coordenada do desenho. Quando você **arrasta** um p
 ## Exibição: grupos, fictícios e comentários (27/11/2026)
 
 - No menu **Exibição**, seção **Linhas da tabela Demais ativos**: os botões **Grupos**, **Fictícios** e **Comentários** (todos ligados) mostram ou escondem essas linhas na tabela. Esconder não apaga nada: elas continuam na obra, no cálculo e no Mapa. A escolha fica lembrada neste computador.
+
+## DWG lido no próprio programa (01/12/2026)
+
+- Ao abrir um arquivo **.dwg** no Leitor ou em **Ler projeto**, o programa converte o desenho para DXF **no seu próprio computador** (sem internet, sem chave do CloudConvert; o desenho não sai da máquina) e segue a leitura normal. Aparece «Convertendo o DWG neste computador…».
+- Se a conversão local falhar, o programa tenta a conversão antiga (CloudConvert, se houver chave) e a mensagem mostra o motivo das duas falhas. DXF e PDF funcionam como antes.
+- Se um DWG não abrir ou vier sem textos, mande o arquivo para análise.
+
+## OrçaView (01/12/2026)
+
+- O **OrçaView** é o visualizador de CAD do OrçaCore: abre **JSON, DXF, DWG e PDF**, permite conferir e editar o desenho, **Revisar notas (RN)** e montar a obra (.obra) com as regras do leitor.
+- **Baixar OrçaView** (no Leitor, ao lado de «Plugin nanoCAD»): baixa o OrçaView em um arquivo só. Ele funciona sozinho, sem internet, no computador ou no celular (com as regras de Pernambuco que vêm nele).
+- **Visualizador** (no Resumo, ao lado de «Ler projeto»; no Leitor, ao lado de «Extrair Dados»): abre o arquivo no OrçaView aqui dentro. No Resumo ele fica minimizável, como o Mapa.
+- Aberto pelo OrçaCore, o OrçaView usa as **regras do projeto selecionado** e ganha **Ler com o OrçaCore** (lê o desenho com o leitor do OrçaCore, o mais atualizado) e **Enviar ao OrçaCore** (leva a obra montada para o **Importar JSON** do Resumo: carregar, adicionar, subtrair ou comparar). No Leitor, «Enviar» baixa o .obra.
+- PDF: o Visualizador abre o OrçaView vazio; use **Abrir → PDF** nele.

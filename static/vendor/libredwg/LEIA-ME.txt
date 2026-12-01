@@ -1,0 +1,11 @@
+Conversor DWG -> DXF do OrçaCore/OrçaView
+=========================================
+Arquivos desta pasta:
+  libredwg-web.js       cola (glue) Emscripten do conversor
+  libredwg-web.wasm.gz  GNU LibreDWG 0.9.6 compilado para WebAssembly (gzip), via libredwg-web 0.9.6
+  LICENCA-LibreDWG.txt  GNU GPL v3 (texto completo)
+
+Licença: GNU LibreDWG e libredwg-web são GPL-3.0-or-later. Estes arquivos são distribuídos como componente separado, executado num
+Web Worker (static/dwg_worker.js), sem alteração do código original.
+Código-fonte correspondente: https://github.com/mlightcad/libredwg-web/tree/1f3e2632942effa15231118a4807eb03e4c4946d
+e https://www.gnu.org/software/libredwg/ — o pacote de fontes do adaptador acompanha o CADSuite (CADSuite_LibreDWG_0.9.6_Fontes_29.27.tar.gz).

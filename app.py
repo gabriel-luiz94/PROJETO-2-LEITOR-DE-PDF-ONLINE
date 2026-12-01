@@ -21,7 +21,7 @@ import sys
 import threading
 import webbrowser
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -115,6 +115,21 @@ async def serve_obra_params_js():
 @app.get("/static/transporte.js")
 async def serve_transporte_js():
     return _serve_js("transporte.js")           # TASK-245
+
+
+@app.get("/static/orcaview_app.js")
+async def serve_orcaview_app_js():
+    return _serve_js("orcaview_app.js")         # TASK-259
+
+
+@app.get("/static/dwg_local.js")
+async def serve_dwg_local_js():
+    return _serve_js("dwg_local.js")            # TASK-258
+
+
+@app.get("/static/dwg_worker.js")
+async def serve_dwg_worker_js():
+    return _serve_js("dwg_worker.js")           # TASK-258
 
 
 @app.get("/static/cava_rocha.js")
@@ -409,6 +424,26 @@ async def serve_desktop_arquivos_js():
 @app.get("/static/auth_fetch.js")
 async def serve_auth_fetch_js():
     return _serve_js("auth_fetch.js")
+
+# ── OrçaView (TASK-259): o visualizador/leitor de CAD, um arquivo único (HTML) que também é baixado para uso no celular ──
+ORCAVIEW_ARQUIVO = os.path.join(STATIC_DIR, "orcaview", "orcaview.html")
+
+
+@app.get("/orcaview")
+async def serve_orcaview():
+    """O OrçaView dentro do OrçaCore (mesma origem: usa o login e as regras do projeto). Revalida a cada abertura (ETag), sem baixar de novo se não mudou."""
+    if not os.path.exists(ORCAVIEW_ARQUIVO):
+        return HTMLResponse("orcaview.html não encontrado", status_code=404)
+    return FileResponse(ORCAVIEW_ARQUIVO, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/orcaview/baixar")
+async def baixar_orcaview():
+    """«Baixar OrçaView»: o mesmo arquivo, para abrir offline no computador ou no celular (fora do OrçaCore ele funciona sozinho)."""
+    if not os.path.exists(ORCAVIEW_ARQUIVO):
+        return HTMLResponse("orcaview.html não encontrado", status_code=404)
+    return FileResponse(ORCAVIEW_ARQUIVO, media_type="text/html; charset=utf-8", filename="OrçaView.html", content_disposition_type="attachment")
+
 
 # ── Rotas Estáticas (Frontend) ──────────────────────────────────────────────
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

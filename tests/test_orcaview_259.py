@@ -1,0 +1,146 @@
+"""TASK-259 — OrçaView (o CADSuite Web v29.29 renomeado) dentro do OrçaCore: arquivo único servido em /orcaview e baixável em /orcaview/baixar, ponte
+com o OrçaCore (regras do projeto, «Ler com o OrçaCore», «Enviar ao OrçaCore»), botões «Baixar OrçaView» (ao lado do Plugin nanoCAD) e «Visualizador»
+(Leitor e Resumo). O OrçaView continua funcionando sozinho (celular/offline). A parte de navegador (Chromium) foi conferida à mão: ver a TASK."""
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+from fastapi.testclient import TestClient
+
+import config
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATIC = config.STATIC_DIR
+HTML = os.path.join(STATIC, "orcaview", "orcaview.html")
+NODE = shutil.which("node")
+
+
+def _ler(*p):
+    with open(os.path.join(*p), encoding="utf-8") as f:
+        return f.read()
+
+
+@pytest.fixture(scope="module")
+def orcaview():
+    return _ler(HTML)
+
+
+def _gerador():
+    spec = importlib.util.spec_from_file_location("gerar_orcaview", os.path.join(RAIZ, "tools", "gerar_orcaview.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_nome_novo_e_identificadores_internos_preservados(orcaview):
+    assert "<title>OrçaView</title>" in orcaview and "<header><strong>OrçaView</strong>" in orcaview
+    assert "CADSuite Web v" not in orcaview and "CADSuite v29" not in orcaview               # nenhum nome antigo visível
+    assert "Projeto OrçaView JSON" in orcaview and "OrçaView RN" in orcaview
+    for interno in ("cadsuiteFile", "cadsuitePatch", "CADSUITE_REDE", "cadsuite.leitor.081.v1"):
+        assert interno in orcaview, interno                                                   # arquivos já gravados continuam abrindo
+    assert "projeto:(window.__orcaviewProjeto||'081')" in orcaview
+
+
+def test_motores_e_licencas_continuam_embutidos(orcaview):
+    for id_ in ("dwgWasm49", "dwgLicenca49", "pdfApi48", "pdfWorker48", "pdfLicencas48", "motores-leitura-cad"):
+        assert f'id="{id_}"' in orcaview, id_
+    assert "GNU LibreDWG" in orcaview and "GPL-3.0-or-later" in orcaview and "Apache License" in orcaview
+    assert orcaview.count('id="orcacore-ponte"') == 1 and orcaview.rstrip().endswith("</script>")
+
+
+@pytest.mark.skipif(not NODE, reason="node indisponível")
+def test_scripts_do_orcaview_e_do_orcacore_com_sintaxe_valida(orcaview, tmp_path):
+    ponte = re.search(r'<script id="orcacore-ponte">\n(.*)</script>\s*$', orcaview, re.S).group(1)
+    assert ponte == _ler(RAIZ, "tools", "orcaview", "ponte.js")                                # o arquivo servido leva a ponte do repositório
+    arq = tmp_path / "ponte.js"
+    arq.write_text(ponte, encoding="utf-8")
+    for caminho in (str(arq), os.path.join(STATIC, "orcaview_app.js")):
+        r = subprocess.run([NODE, "--check", caminho], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+
+
+def test_rotas_orcaview_e_baixar():
+    cli = TestClient(__import__("app").app)
+    r = cli.get("/orcaview")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"] and r.headers["cache-control"] == "no-cache" and b"<title>" in r.content[:400]
+    d = cli.get("/orcaview/baixar")
+    assert d.status_code == 200 and "attachment" in d.headers["content-disposition"] and "Or%C3%A7aView.html" in d.headers["content-disposition"]
+    assert len(d.content) == len(r.content) == os.path.getsize(HTML)
+    j = cli.get("/static/orcaview_app.js")
+    assert j.status_code == 200 and "no-cache" in j.headers.get("cache-control", "").lower()
+
+
+def test_botoes_no_leitor_e_no_resumo():
+    idx, res, sc = _ler(STATIC, "index.html"), _ler(STATIC, "resumo.html"), _ler(STATIC, "script.js")
+    i = idx.index('id="btn-plugin-nanocad"')
+    assert 'id="btn-baixar-orcaview"' in idx[i:i + 1400] and "OrcaViewApp.baixar()" in idx and "Baixar OrçaView</button>" in idx             # ao lado do Plugin nanoCAD
+    assert 'id="btn-orcaview"' in idx and 'id="visualizar-orcaview"' in idx and "/static/orcaview_app.js" in idx
+    assert "OrcaViewApp.abrir(currentFile)" in sc and "visualizarBtn.classList.remove('hidden')" in sc and "visualizarBtn.classList.add('hidden')" in sc
+    assert 'id="btn-visualizar-orcaview"' in res and "OrcaViewApp.escolherEAbrir()" in res and "/static/orcaview_app.js" in res
+    assert res.index('id="btn-visualizar-orcaview"') > res.index('id="btn-ler-projeto"')                                                    # junto do Ler projeto
+
+
+@pytest.mark.skipif(not NODE, reason="node indisponível")
+def test_preparar_arquivo_para_o_orcaview():
+    script = """
+globalThis.window = globalThis; globalThis.showToast = () => {}; globalThis.addEventListener = () => {};
+require(process.argv[1]);
+const A = window.OrcaViewApp;
+const f = (n, c) => new File([c || 'x'], n);
+(async () => {
+  const out = {};
+  for (const n of ['a.dxf', 'a.json', 'a.obra', 'a.pdf', 'a.txt']) { const m = await A.prepararMensagem(f(n)); out[n] = [m.formato, m.nome || null, !!m.aviso]; }
+  out.dwgSemConversor = (await A.prepararMensagem(f('a.dwg'))).formato;
+  window.DwgLocal = { converter: async a => new File(['dxf'], a.name.replace(/\\.dwg$/i, '.dxf')) };
+  const d = await A.prepararMensagem(f('Obra.DWG'));
+  out.dwg = [d.formato, d.nome, d.nomeOriginal, d.bytes.byteLength];
+  out.nenhum = await A.prepararMensagem(null);
+  process.stdout.write(JSON.stringify(out));
+})();
+"""
+    r = subprocess.run([NODE, "-e", script, os.path.join(STATIC, "orcaview_app.js")], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == {"a.dxf": ["dxf", "a.dxf", False], "a.json": ["json", "a.json", False], "a.obra": ["json", "a.obra", False], "a.pdf": ["aviso", None, True],
+                                    "a.txt": ["aviso", None, True], "dwgSemConversor": "aviso", "dwg": ["dwg-convertido", "Obra.dxf", "Obra.DWG", 3], "nenhum": None}
+
+
+def test_ponte_so_age_integrada_e_usa_as_rotas_do_orcacore():
+    p = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    assert "if (!http) return;" in p and "location.protocol === 'http:'" in p                    # arquivo local/celular: não faz nada
+    assert "/api/plugin/regras?projeto=" in p and "'/upload?projeto='" in p and "orcaview-obra" in p and "orcaview-arquivo" in p and "orcaview-pronto" in p
+    assert "e.origin !== location.origin" in p                                                   # só mensagens da mesma origem
+    a = _ler(STATIC, "orcaview_app.js")
+    assert "e.origin !== raiz.location.origin" in a and "input-importar-json" in a and "DwgLocal.converter" in a
+
+
+def test_gerador_confere_o_original_e_aplica_as_trocas(tmp_path):
+    g = _gerador()
+    fake = "<!doctype html>" + "".join(antes + "\n" for antes, _d, n in g.TROCAS for _ in range(n))
+    origem = tmp_path / "cadsuite.html"
+    origem.write_text(fake, encoding="utf-8")
+    saida = tmp_path / "orcaview.html"
+    g.gerar(str(origem), str(saida))
+    novo = saida.read_text(encoding="utf-8")
+    assert "<title>OrçaView</title>" in novo and "CADSuite Web v29.29" not in novo and novo.count('id="orcacore-ponte"') == 1
+    origem.write_text(fake.replace("<title>CADSuite Web v29.29</title>", "<title>Outro</title>"), encoding="utf-8")       # o CADSuite mudou: o gerador recusa
+    with pytest.raises(SystemExit):
+        g.gerar(str(origem), str(saida))
+
+
+def test_motores_embutidos_nao_ficam_para_tras_do_orcacore(orcaview):
+    """O OrçaView leva cópias dos módulos de regras do OrçaCore. Estes estão idênticos hoje; se um deles mudar no OrçaCore, regenere o OrçaView
+    (tools/gerar_orcaview.py com a versão nova do CADSuite) em vez de deixar o OrçaView ler diferente. Divergências conhecidas ficam limitadas."""
+    H = re.sub(r"\s+", "", orcaview)
+
+    def faltando(modulo):
+        n = re.sub(r"\s+", "", _ler(STATIC, modulo))
+        janelas = [n[i:i + 400] for i in range(0, max(1, len(n) - 400), 400)]
+        return sum(1 for j in janelas if j not in H), len(janelas)
+    for modulo in ("regras_arquivo.js", "anotacao_cabos.js", "ativo_parametros.js", "anotacao_outros.js", "convencao_postes.js", "dicionario_cabos.js"):
+        assert faltando(modulo)[0] == 0, modulo + " mudou no OrçaCore: o OrçaView embutido está desatualizado"
+    assert faltando("vinculacao_regras.js")[0] <= 1                  # só `nomes_relatorio` (TASK-257, relatório Excel), que não afeta a leitura
+    assert faltando("regras_leitor_engine.js")[0] <= 5               # o motor do OrçaView tem os ganchos das notas RN
