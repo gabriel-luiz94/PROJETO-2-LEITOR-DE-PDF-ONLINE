@@ -261,3 +261,24 @@ def test_al_e_montar_colorem_pela_layer_com_o_nome_269(orcaview, tmp_path):
         r = subprocess.run([NODE, str(arq)], capture_output=True, text=True)
         assert json.loads(r.stdout) == [["#ff0000", "i"], ["#ff0000", "i"], ["#960000", "i"], ["#ff00ff", "r"], ["#8c008c", "r"],
                                         ["#0000ff", "a"], ["#000096", "a"], ["#ffffff", ""]]
+
+
+def test_montar_como_plugin_e_auxiliar_layers_271(orcaview, tmp_path):
+    """TASK-271: «Poste + textos» monta como o «montar do zero» do plugin (seleciona o poste e as anotações, Enter lê pelas regras e abre a janela
+    de campos L/texto/operação) e o painel «Layers (AL)» move textos para as layers de instalando/removendo/reaplicando (e LV) do projeto."""
+    montar = _ler(RAIZ, "tools", "orcaview", "montar.js")
+    auditar = re.search(r'<script id="orcacore-auditar">\n(.*?)</script>', orcaview, re.S).group(1)
+    assert auditar == _ler(RAIZ, "tools", "orcaview", "auditar.js")
+    assert orcaview.index('id="orcacore-montar"') < orcaview.index('id="orcacore-auditar"') < orcaview.index('id="orcacore-ponte"')
+    for exigido in ("async function camposDosTextos", "function janelaCampos", "function escolherTexto", "async function confirmarPoste",
+                    "async function editarPonto", "lerObraCad(", "Confirmar ponto (Ctrl+Enter)", "+ Novo campo", "+ Nova linha", "Todos:"):
+        assert exigido in montar, exigido
+    for exigido in ("'Instalando'", "'Removendo'", "'Reaplicando'", "'Fora'", "Mover selecionados", "Alternar LV", "Apontar no desenho",
+                    "POSTE_INSTALANDO_LV", "POSTE_REMOVENDO_LV", "POSTE_REAPLICANDO_LV", "setTag(r, 8, alvo)", "snapshot()", "window.OrcaViewLayers"):
+        assert exigido in auditar, exigido
+    if NODE:
+        for nome, src in (("montar.js", montar), ("auditar.js", auditar)):
+            arq = tmp_path / nome
+            arq.write_text(src, encoding="utf-8")
+            r = subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr

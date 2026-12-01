@@ -32,6 +32,7 @@
     let proj = { nome: '', numero: '', pontos: [], cabos: [] };
     let opPadrao = 'I', opBase = 'I', lvOn = false, ferramenta = null, selecao = null, rascunho = [], cursor = null, coresLigadas = true, mostrarLayers = false, aberto = false;
     let modoMont = 'texto', atual = null, semSimbolo = true, marcas = new Map();
+    let selTextos = [], janelaAberta = false;                                        // TASK-271: «Poste + textos» como o plugin — anotações escolhidas (amarelas) até o Enter
     const desfazer = [], refazer = [];
     const LIM_PONTOS = 3000, LIM_CABOS = 3000;
     const r2 = n => Math.round(n * 100) / 100;
@@ -173,9 +174,11 @@
     function aplicarCores() {
         if (!aberto) return;
         reindexar();
+        const escolhidos = new Set(selTextos.map(handleDe));
         for (const a of paths) {
-            const op = marcas.size && ehTexto(a.r) ? marcas.get(handleDe(a.r)) : undefined;
-            a.col = op ? corTela(op) : coresLigadas ? (mostrarLayers ? corPath(a) : '#ffffff') : a.col;
+            const h = (marcas.size || escolhidos.size) && ehTexto(a.r) ? handleDe(a.r) : '';
+            const op = h && marcas.size ? marcas.get(h) : undefined;
+            a.col = h && escolhidos.has(h) ? '#ffd24a' : op ? corTela(op) : coresLigadas ? (mostrarLayers ? corPath(a) : '#ffffff') : a.col;
         }
     }
     build = function () {
@@ -323,6 +326,7 @@
     const indiceDe = d => (d.tipo === 'ponto' ? proj.pontos : proj.cabos).indexOf(d.obj);
     const selecionarDono = d => { const i = d ? indiceDe(d) : -1; selecao = i >= 0 ? { tipo: d.tipo, i } : null; };
     function concluirAtual() {
+        selTextos = [];
         if (atual && !atual.obj.campos.length) {
             const lista = atual.tipo === 'ponto' ? proj.pontos : proj.cabos, i = lista.indexOf(atual.obj);
             if (i >= 0) lista.splice(i, 1);
@@ -399,9 +403,29 @@
         const dn = selecao ? (selecao.tipo === 'ponto' ? proj.pontos[selecao.i] : proj.cabos[selecao.i]) : null;
         dizer((dn ? dn.numero + ': ' : '') + linhas.join(' / ') + ' · ' + opPadrao + (modoMont === 'pt' ? ' · Enter vai ao próximo.' : ''));
     }
+    // TASK-271 (como o «montar do zero» do plugin): no «Poste + textos» o texto clicado só entra na SELEÇÃO do poste (amarelo; de novo tira);
+    // o Enter lê as anotações com as regras do projeto (a operação vem da layer: instalando, removendo, reaplicando e as LV; sem regra = F)
+    // e abre a janela de campos para conferir/trocar a operação de cada linha.
+    function escolherTexto(r) {
+        const h = handleDe(r);
+        if (!h) return dizer('Este texto não tem identificador no desenho.');
+        if (camposComHandle(h).length) return dizer('Este texto já está em ' + camposComHandle(h)[0].dono.numero + ' (use «Apagar» para tirá-lo de lá).');
+        const i = selTextos.findIndex(x => handleDe(x) === h);
+        if (i >= 0) selTextos.splice(i, 1); else selTextos.push(r);
+        aplicarCores(); redesenhar();
+        dizer((atual ? atual.obj.numero + ': ' : '') + selTextos.length + ' anotação(ões) escolhida(s) · Enter lê e abre a janela para conferir as operações.');
+    }
     function clicarPt(x, y) {
         const esperando = !atual || indiceDe(atual) < 0;                              // ainda sem poste/cabo escolhido: o clique é no poste/cabo, mesmo sobre um texto
         const dentro = textoEm(x, y, 0);
+        if (ferramenta === 'pt-p') {
+            if (!esperando && dentro) return escolherTexto(dentro);
+            if (esperando && dentro && !simboloEm(x, y)) {                              // clicar direto numa anotação = poste sem símbolo, na posição dela
+                const a = pt(dentro);
+                mudar(() => { concluirAtual(); const i = criarPonto([r2(a[0]), r2(a[1])], true); atual = { tipo: 'ponto', obj: proj.pontos[i] }; selecionarDono(atual); });
+                return escolherTexto(dentro);
+            }
+        }
         if (dentro && !(esperando && (ferramenta === 'pt-c' ? caboEm(x, y) : simboloEm(x, y)))) return marcarTexto(dentro);
         if (ferramenta === 'pt-c') {
             const c = caboEm(x, y);
@@ -424,14 +448,177 @@
             if (i < 0) i = criarPonto(pos, false);
             atual = { tipo: 'ponto', obj: proj.pontos[i] }; selecionarDono(atual);
         });
-        dizer(selecao ? proj.pontos[selecao.i].numero + ' escolhido' + (s ? '' : ' (sem símbolo)') + ': clique nos textos dele e tecle Enter.' : '');
+        dizer(selecao ? proj.pontos[selecao.i].numero + ' escolhido' + (s ? '' : ' (sem símbolo)') + ': clique nas anotações dele e tecle Enter para conferir as operações.' : '');
     }
-    function concluir() {
+    async function concluir() {
+        if (ferramenta === 'pt-p' && atual && indiceDe(atual) >= 0) return confirmarPoste();
         if (modoMont === 'pt' && atual) {
             const n = atual.obj.numero, q = atual.obj.campos.length;
             mudar(() => concluirAtual());
             dizer(q ? n + ' concluído (' + q + ' linha(s)). Clique no próximo ' + (ferramenta === 'pt-c' ? 'cabo.' : 'poste.') : 'Nada marcado: ' + n + ' descartado. Clique no próximo.');
         } else if (ferramenta === 'cabo') concluirCabo();
+    }
+
+    // ── TASK-271: leitura das anotações escolhidas (MapaManual.CamposDosTextos do plugin) ──
+    const OPS_REAIS = ['I', '*I', 'R', '*R', 'M', '*M'];
+    const limparTexto = t => String(t || '').replace(/\\P/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+    function paragrafos(r) {
+        let raw = '';
+        try { raw = textRaw(r); } catch (e) { return []; }
+        return String(raw).replace(/\^J|\\P/g, '\n').split(/\r?\n/)
+            .map(t => t.replace(/\\[a-z][^;]*;/gi, '').replace(/[{}]/g, '').trim()).filter(Boolean);
+    }
+    function corDoTexto(r) {
+        try {
+            const layer = String(val(r, 8, '0')), aci = num(r, 62, 256), hex = num(r, 420, -1);
+            if (hex >= 0) return '#' + hex.toString(16).padStart(6, '0');
+            const a = aci === 256 ? ((layers[layer] && layers[layer].color) ?? 7) : aci;
+            return a === 7 ? '#000000' : (pacoteObraCad.aci[Math.abs(a)] || '#000000');
+        } catch (e) { return '#000000'; }
+    }
+    // operação pela layer sem o Leitor (fallback): o nome da layer (TASK-269)
+    function opPelaLayer(layer) {
+        const l = String(layer || '').trim().toUpperCase(), lv = /_LV$/.test(l) ? '*' : '';
+        return /INSTALANDO/.test(l) ? lv + 'I' : /REMOVENDO|REMOVER/.test(l) ? lv + 'R' : /REALOCANDO|REAPLICANDO/.test(l) ? lv + 'M' : null;
+    }
+    /** Textos → campos {l, texto, op, origem, entidade, h}: ordem de leitura (de cima para baixo, da esquerda para a direita), um por parágrafo;
+     * com as regras do projeto o ativo e a operação vêm do Leitor; sem regra = F; continuação do mesmo MTEXT sem regra junta ao campo de cima;
+     * parágrafo que a regra já juntou ao ativo de cima (vizinhança: «linhas de baixo do mesmo MTEXT») não vira campo. */
+    async function camposDosTextos(textos) {
+        const ordem = textos.slice().sort((a, b) => pt(b)[1] - pt(a)[1] || pt(a)[0] - pt(b)[0]);
+        const itens = [];
+        for (const r of ordem) {
+            const p = pt(r), layer = String(val(r, 8, '0')), cor = corDoTexto(r), h = handleDe(r);
+            paragrafos(r).forEach((texto, parte) => itens.push({ texto, cor, layer, pagina: 1, _x: p[0], _y: p[1], _sel: itens.length, _h: h, _parte: parte }));
+        }
+        const lidos = new Map(), opsDaLayer = new Map();
+        let comRegras = false;
+        try {
+            if (typeof lerObraCad === 'function' && typeof regrasObraCad !== 'undefined' && typeof pacoteObraCad !== 'undefined') {
+                const perfil = regrasObraCad.carregar() || {};
+                const proc = perfil.processamento ?? pacoteObraCad.processamento, cls = perfil.classificacao ?? pacoteObraCad.classificacao;
+                const r = await lerObraCad(itens.map((x, i) => Object.assign({}, x, { index: i })), proc, cls);
+                const exp = r.exportados || [];                                                  // exportados[i] ↔ itens[i]; _raw das linhas = o exportado
+                exp.forEach((e, i) => { if (e && OPS_REAIS.includes(e.operacao)) opsDaLayer.set(i, e.operacao); });
+                for (const l of (r.outros || []).concat(r.cabos || [])) { const i = l && l._raw ? exp.indexOf(l._raw) : -1; if (i >= 0) lidos.set(i, l); }
+                comRegras = true;
+            }
+        } catch (e) { dizer('Leitor indisponível (' + (e.message || e) + '): a operação vem do nome da layer.'); }
+        const campos = [];
+        let anterior = null, itemAnterior = null;
+        for (const it of itens) {
+            const l = lidos.get(it._sel);
+            let ativo = l ? String(l.ativo || '').trim() : '', op = l && OPS_REAIS.includes(l.operacao) ? l.operacao : null, ent = l ? String(l.entidade || '') : '';
+            if (!comRegras) { op = opPelaLayer(it.layer); ativo = op ? limparTexto(it.texto) : ''; ent = ''; }
+            const temRegra = !!(ativo && op);
+            const limpo = limparTexto(it.texto);
+            if (!temRegra && anterior && itemAnterior && itemAnterior._h === it._h && anterior.texto.includes(limpo)) { itemAnterior = it; continue; }   // já está no ativo de cima
+            if (!temRegra && anterior && itemAnterior && it._parte > 0 && itemAnterior._h === it._h) {                                              // continuação do mesmo MTEXT
+                if (limpo) anterior.texto = anterior.texto.replace(/[\s,/]+$/, '') + ', ' + limpo;
+                itemAnterior = it; continue;
+            }
+            const opLayer = !temRegra && comRegras && opPelaLayer(it.layer) ? opsDaLayer.get(it._sel) : null;   // layer de operação, mas nenhuma regra classifica o texto
+            const c = temRegra ? { l: campos.length + 1, texto: ativo, op, origem: 'regra', entidade: ent && ent !== '0' ? ent : undefined, h: it._h }
+                : opLayer ? { l: campos.length + 1, texto: limpo, op: opLayer, origem: 'layer', h: it._h }
+                : { l: campos.length + 1, texto: limpo, op: 'F', origem: 'sem regra', h: it._h };
+            if (!c.texto) continue;
+            campos.push(c); anterior = c; itemAnterior = it;
+        }
+        return campos;
+    }
+    async function confirmarPoste() {
+        const p = atual && atual.obj;
+        if (!p) return;
+        if (!selTextos.length && !p.campos.length) { mudar(() => concluirAtual()); return dizer('Nenhuma anotação escolhida: ' + p.numero + ' descartado. Clique no próximo poste.'); }
+        dizer('Lendo as anotações com as regras do projeto…');
+        const novos = selTextos.length ? await camposDosTextos(selTextos) : [];
+        const base = p.campos.map((c, i) => Object.assign({ l: c.l || i + 1 }, c));
+        const desloc = base.reduce((m, c) => Math.max(m, c.l || 0), 0);
+        const r = await janelaCampos('Ponto ' + p.numero + (p.aproximado ? ' · sem símbolo (posição da anotação)' : ' · poste'), base.concat(novos.map(c => Object.assign(c, { l: c.l + desloc }))), p.nome, p.comentario, false);
+        if (!r) return dizer(p.numero + ': janela cancelada — continue escolhendo as anotações (Enter abre de novo; Esc descarta).');
+        mudar(() => { p.campos = r.campos; p.nome = r.nome; p.comentario = r.comentario; concluirAtual(); });
+        dizer(p.numero + ' concluído: ' + resumoCampos(p.campos) + '. Clique no próximo poste.');
+    }
+    const resumoCampos = cs => cs.map(c => (c.op === 'I' ? '' : c.op + ' ') + c.texto).join(' / ').slice(0, 160) || 'sem linhas';
+    async function editarPonto(i) {
+        const p = proj.pontos[i];
+        if (!p) return;
+        const r = await janelaCampos('Ponto ' + p.numero, p.campos.map((c, k) => Object.assign({ l: c.l || k + 1 }, c)), p.nome, p.comentario, true);
+        if (!r) return;
+        if (r.excluir) return mudar(() => { proj.pontos.splice(proj.pontos.indexOf(p), 1); selecao = null; });
+        mudar(() => { p.campos = r.campos; p.nome = r.nome; p.comentario = r.comentario; });
+    }
+
+    // ── TASK-271: janela de campos (TelaCamposMapa do plugin): nome - comentário; linhas L com o texto e a operação; «Todos»; + Novo campo / + Nova linha ──
+    function janelaCampos(titulo, campos, nome, comentario, podeExcluir) {
+        return new Promise(resolve => {
+            janelaAberta = true;
+            const linhas = campos.map(c => Object.assign({}, c));
+            const fundo = el('div', { id: 'mpJanela', role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo });
+            const caixa = el('div', { class: 'mpj-caixa' });
+            const inNome = el('input', { type: 'text', value: nome || '', placeholder: 'Nome', 'aria-label': 'Nome do ponto', style: 'flex:0 0 120px' });
+            const inCom = el('input', { type: 'text', value: comentario || '', placeholder: 'Comentário (rua, referência)', 'aria-label': 'Comentário' });
+            const corpo = el('div', { class: 'mpj-linhas' });
+            const resumo = el('p', { class: 'mpj-dim' });
+            const fechar = r => { document.removeEventListener('keydown', teclas, true); fundo.remove(); janelaAberta = false; aplicarCores(); redesenhar(); resolve(r); };
+            const confirmar = () => {
+                const saida = linhas.filter(c => String(c.texto || '').trim()).map(c => Object.assign({}, c, { texto: String(c.texto).trim().toUpperCase() }));
+                fechar({ campos: saida, nome: inNome.value.trim(), comentario: inCom.value.trim() });
+            };
+            function desenhar() {
+                corpo.replaceChildren();
+                linhas.forEach((c, i) => {
+                    const l = el('input', { type: 'number', min: '1', max: '99', value: String(c.l || 1), 'aria-label': 'Linha do texto', class: 'mpj-l' });
+                    l.oninput = () => { const v = Math.max(1, Math.min(99, Math.round(Number(l.value) || 1))); c.l = v; };
+                    const tx = el('input', { type: 'text', value: c.texto || '', 'aria-label': 'Ativo da linha ' + (i + 1), spellcheck: 'false' });
+                    tx.oninput = () => { c.texto = tx.value; atualizar(); };
+                    const ops = el('div', { class: 'mpj-ops', role: 'radiogroup', 'aria-label': 'Operação' });
+                    for (const o of OPS) {
+                        const b = botao(o, () => { c.op = o; c.origem = 'manual'; desenhar(); }, { role: 'radio', 'aria-checked': String(c.op === o), title: NOME_OP[o] });
+                        b.style.setProperty('--c', corTela(o)); ops.append(b);
+                    }
+                    const origem = el('span', { class: 'mpj-dim', text: c.origem === 'regra' ? 'regra' : c.origem === 'sem regra' ? 'sem regra' : '' });
+                    const del = botao('×', () => { linhas.splice(i, 1); desenhar(); }, { title: 'Apagar o campo', 'aria-label': 'Apagar o campo' });
+                    corpo.append(el('div', { class: 'mpj-linha' }, [l, tx, ops, origem, del]));
+                });
+                atualizar();
+            }
+            const atualizar = () => {
+                const v = linhas.filter(c => String(c.texto || '').trim());
+                const n = {}; for (const c of v) n[c.op] = (n[c.op] || 0) + 1;
+                resumo.textContent = v.length + ' campo(s) · ' + (OPS.filter(o => n[o]).map(o => o + ' ' + n[o]).join(' · ') || 'nenhum') +
+                    (n.F ? ' · F = fictício (não orça; texto sem regra entra assim)' : '');
+            };
+            const todos = el('div', { class: 'mpj-ops' }, [el('span', { class: 'mpj-dim', text: 'Todos:' })].concat(OPS.map(o => {
+                const b = botao(o, () => { for (const c of linhas) { c.op = o; c.origem = 'manual'; } desenhar(); }, { title: 'Todos os campos: ' + NOME_OP[o] });
+                b.style.setProperty('--c', corTela(o)); return b;
+            })));
+            const ultimo = () => linhas[linhas.length - 1];
+            const rodapeCampos = el('div', { class: 'mpj-barra' }, [
+                botao('+ Novo campo', () => { const u = ultimo(); linhas.push({ l: u ? u.l : 1, texto: '', op: u ? u.op : 'I', origem: 'manual' }); desenhar(); focarUltimo(); }),
+                botao('+ Nova linha', () => { const u = ultimo(); linhas.push({ l: linhas.reduce((m, c) => Math.max(m, c.l || 0), 0) + 1, texto: '', op: u ? u.op : 'I', origem: 'manual' }); desenhar(); focarUltimo(); }),
+                resumo]);
+            const focarUltimo = () => { const t = corpo.querySelectorAll('input[type=text]'); if (t.length) t[t.length - 1].focus(); };
+            const acoes = el('div', { class: 'mpj-barra mpj-fim' }, [
+                el('span', { class: 'mpj-dim', text: 'Ctrl+Enter confirma · Esc cancela' }),
+                ...(podeExcluir ? [botao('Excluir ponto', () => { if (confirm('Excluir este ponto da montagem?')) fechar({ excluir: true }); })] : []),
+                botao('Cancelar', () => fechar(null)),
+                botao('Confirmar ponto (Ctrl+Enter)', confirmar, { class: 'mpj-ok' })]);
+            caixa.append(el('h3', { text: titulo }), el('div', { class: 'mpj-barra' }, [inNome, el('b', { text: '-' }), inCom]),
+                el('div', { class: 'mpj-barra' }, [el('b', { text: 'CAMPOS (L = linha do texto)' }), todos]), corpo, rodapeCampos, acoes);
+            fundo.append(caixa);
+            function teclas(e) {
+                if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); fechar(null); }
+                else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopImmediatePropagation(); confirmar(); }
+                else e.stopPropagation();                                                // as teclas do OrçaView não valem com a janela aberta
+            }
+            document.addEventListener('keydown', teclas, true);
+            fundo.addEventListener('keyup', e => e.stopPropagation());
+            if (!linhas.length) linhas.push({ l: 1, texto: '', op: 'I', origem: 'manual' });
+            desenhar();
+            (cv.closest('main') || document.body).append(fundo);
+            const primeiro = corpo.querySelector('input[type=text]'); if (primeiro) primeiro.focus();
+        });
     }
 
     // ── mouse/toque: só com uma ferramenta escolhida; sem ela o OrçaView age como sempre ──
@@ -505,7 +692,7 @@
     let toque = null, ultimoCursorQuadro = 0;
     const ativoFerr = e => aberto && ferramenta && e.target === cv && !(e.pointerType === 'mouse' && e.button !== 0);
     pai.addEventListener('pointerdown', e => {
-        if (!ativoFerr(e)) return;
+        if (!ativoFerr(e) || janelaAberta) return;
         e.stopImmediatePropagation(); e.preventDefault();
         const foco = document.activeElement;
         if (foco && foco !== document.body && foco.blur) foco.blur();                      // as teclas I R M F L P C Enter Esc passam a valer no desenho
@@ -547,7 +734,7 @@
     pai.addEventListener('pointerup', e => soltar(e, false), true);
     pai.addEventListener('pointercancel', e => soltar(e, true), true);
     document.addEventListener('keydown', e => {
-        if (!aberto || !ferramenta) return;
+        if (!aberto || !ferramenta || janelaAberta) return;
         const alvo = e.target && e.target.tagName;
         const digitando = alvo === 'TEXTAREA' || alvo === 'SELECT' || (alvo === 'INPUT' && !/^(radio|checkbox|button)$/i.test(e.target.type || ''));
         if (digitando) return;
@@ -605,6 +792,23 @@
  #montarProjeto.mini .mp-corpo>:not([data-mini]),#montarProjeto.mini .mp-rodape{display:none}
  #montarProjeto.mini .mp-corpo{padding:6px 10px}
  @media (max-width:700px){#montarProjeto{top:auto;bottom:8px;max-height:58%}}
+ #mpJanela{position:absolute;inset:0;z-index:40;background:#0009;display:flex;align-items:center;justify-content:center;font:13px system-ui,sans-serif;color:#e4e8ee}
+ #mpJanela .mpj-caixa{width:min(960px,calc(100% - 16px));max-height:calc(100% - 16px);display:flex;flex-direction:column;gap:8px;background:#222a35;border:1px solid #65758a;border-radius:8px;box-shadow:0 8px 28px #000a;padding:10px 12px}
+ #mpJanela h3{margin:0;color:#ffbf65;font-size:15px}
+ #mpJanela .mpj-barra{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+ #mpJanela .mpj-fim{justify-content:flex-end;border-top:1px solid #46566b;padding-top:8px}
+ #mpJanela .mpj-linhas{overflow:auto;min-height:60px;display:grid;gap:3px;border:1px solid #46566b;border-radius:6px;padding:6px;background:#1b222c}
+ #mpJanela .mpj-linha{display:flex;gap:6px;align-items:center}
+ #mpJanela .mpj-linha input[type=text]{flex:1;min-width:120px}
+ #mpJanela .mpj-l{width:54px;flex:0 0 54px}
+ #mpJanela .mpj-ops{display:flex;gap:3px;flex-wrap:wrap;align-items:center}
+ #mpJanela .mpj-ops button{min-width:38px;padding:3px 4px;border-left:4px solid var(--c)}
+ #mpJanela .mpj-ops button[aria-checked=true]{background:#37506b;border-color:#8ab4df;border-left-color:var(--c);font-weight:700}
+ #mpJanela button,#mpJanela input{font:inherit;color:#eee;background:#10151c;border:1px solid #526174;border-radius:5px;padding:4px 7px;min-height:28px}
+ #mpJanela button{cursor:pointer} #mpJanela .mpj-ok{background:#2f5d3a;border-color:#6fbf86;font-weight:600}
+ #mpJanela input:focus,#mpJanela button:focus-visible{outline:2px solid #8ab4df;outline-offset:1px}
+ #mpJanela .mpj-dim{color:#9fb0c4;font-size:12px;margin:0}
+ @media (max-width:700px){#mpJanela .mpj-linha{flex-wrap:wrap}}
 ` });
 
     const botao = (texto, onclick, attrs) => { const b = el('button', Object.assign({ type: 'button', text: texto }, attrs || {})); b.onclick = onclick; return b; };
@@ -627,7 +831,7 @@
             ['texto-p', 'Texto → Poste', 'Escolha a operação e clique nos textos dos postes (ex.: 9200D, N1): cada um entra no poste mais perto e fica colorido na hora. Clicar de novo tira (ou troca a operação).'],
             ['texto-c', 'Texto → Cabo', 'Escolha a operação e clique nos textos dos cabos: cada um entra na linha de cabo mais perta e fica colorido na hora.']] },
         pt: { nome: 'Texto + ponto/cabo', ferr: [
-            ['pt-p', 'Poste + textos', 'Clique no poste (símbolo), depois nos textos dele; Enter conclui e vai para o próximo poste.'],
+            ['pt-p', 'Poste + textos', 'Como no plugin: clique no poste (ou direto numa anotação, para poste sem símbolo) e nas anotações dele (ficam amarelas; de novo tira). Enter lê com as regras do projeto (a operação vem da layer: instalando, removendo, reaplicando e as LV; sem regra = F) e abre a janela para conferir e trocar a operação de cada linha.'],
             ['pt-c', 'Cabo + textos', 'Clique na linha do cabo (na polilinha vale o trecho clicado), depois nos textos dele; Enter conclui e vai para o próximo.']] },
         digitar: { nome: 'Digitar', ferr: [
             ['ponto', '+ Ponto', 'Clique no desenho para criar um ponto (poste) e digite as linhas na lista. Pode encaixar no OSNAP.'],
@@ -808,7 +1012,7 @@
             const nome = el('input', { type: 'text', value: p.nome, placeholder: 'Nome (ex.: PX)', 'aria-label': 'Nome do ponto', style: 'flex:0 0 90px' });
             const com = el('input', { type: 'text', value: p.comentario, placeholder: 'Comentário (rua, referência)', 'aria-label': 'Comentário do ponto' });
             nome.oninput = () => { p.nome = nome.value; gravar(); }; com.oninput = () => { p.comentario = com.value; gravar(); };
-            cab.append(nome, com, botao('Ir', () => irPara(p.x, p.y), { title: 'Centralizar no desenho' }), botao('×', () => mudar(() => { proj.pontos.splice(i, 1); selecao = null; }), { 'aria-label': 'Apagar o ponto', title: 'Apagar o ponto' }));
+            cab.append(nome, com, botao('Janela…', () => editarPonto(i), { title: 'Abrir a janela de campos do ponto (como no plugin)' }), botao('Ir', () => irPara(p.x, p.y), { title: 'Centralizar no desenho' }), botao('×', () => mudar(() => { proj.pontos.splice(i, 1); selecao = null; }), { 'aria-label': 'Apagar o ponto', title: 'Apagar o ponto' }));
             d.append(cab);
             p.campos.forEach((_, k) => d.append(linhaCampo(p.campos, k)));
             d.append(entradaNovo(p.campos, 'ponto-' + i));
@@ -890,7 +1094,8 @@
     window.OrcaViewMontar = {
         COR, OPS, deLeitura, linhasDoModelo, gerarObra, lerDoDesenho,
         estado: () => proj, definir: p => { proj = p; selecao = null; listar(); redesenhar(); },
-        abrir: on => abrirPainel(on !== false), escolher, definirOp, alternarLV, marcarTexto, concluir
+        abrir: on => abrirPainel(on !== false), escolher, definirOp, alternarLV, marcarTexto, concluir,
+        camposDosTextos, janelaCampos, escolherTexto, selecionados: () => selTextos.slice()
     };
     montar();
 })();
