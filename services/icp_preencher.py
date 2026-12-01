@@ -1,25 +1,27 @@
-"""services/icp_preencher.py — Devolve a planilha ICP (.xlsb) preenchida com o orçamento do OrçaCore (TASK-266).
+"""services/icp_preencher.py — Devolve a planilha ICP (.xlsb) preenchida com o orçamento do OrçaCore, como uma pessoa faria (TASK-266/267).
 
-O que é preenchido, como faria o projetista:
-- Título: DASHBORD!C4 (bairro/local da lista MUNICÍPIO_UTD), DASHBORD!H13 (área URBANO/RURAL), H14 (tipo da nota),
-  H15 (município), H16 (placa/barramento) e H17 (plano); na ODI, Nº NOTA (D4), Nº SAP (G4), BAIRRO (D5), MUNICÍPIO (G5)
-  e PROJETISTA (D7). O título do projeto (ODI!D3), a UTD e a UTEP são fórmulas da ICP e saem do local.
-- Abas de estrutura e de cabo: a quantidade do bloco (coluna A) e os fatores da coluna G que mudam (services/icp_mapa.mapear_odi).
-- DESAT2: tipo, categoria, item, quantidade e LM/LV de cada remoção (services/icp_mapa.mapear_odd).
-- Listas ODI e ODD (a partir da linha 11, colunas C:G = TIPO, CÓDIGO, QTD, CENTRO, DESCRIÇÃO), como ficam depois das macros "Gerar lista" e
-  "Enviar ODI"/"Gerar ODD": primeiro o que as abas reproduzem e, no fim, os itens AVULSOS (o que a ICP não gera pelas abas). O total de cada código
-  é o do orçamento.
+Roteiro (cada botão é reproduzido por services/icp_macros.py, que lê o que a macro grava no VBA da ICP):
+1. LIMPAR TUDO (Limp_Tudo3).
+2. DASHBORD!C4 = local (bairro da lista MUNICÍPIO_UTD, senão o município) → a macro da PESQUISA preenche contratos (B14…) e serviços (SERV).
+3. Demais campos da DASHBORD: H13 (área), H14 (tipo da nota), H15 (município), H16 (placa/barramento), H17 (plano); cabeçalho da ODI:
+   D4 (nota), G4 (SAP), D5 (bairro), G5 (município), D7 (projetista). O título (ODI!D3), a UTD e a UTEP são fórmulas da ICP.
+4. Componentes: quantidade de cada bloco (coluna A) e fatores G que mudam nas abas de estrutura e de cabo (services/icp_mapa.mapear_odi).
+5. GERAR LISTA e ENVIAR ODI: a lista da Mat_Base_2 (calculada pelas fórmulas da ICP) vai para a "10." e para a ODI.
+6. DESAT2 (tipo, categoria, item, qtd, LM/LV — services/icp_mapa.mapear_odd) e Gerar Material: a lista da DESAT3 vai para a ODD.
+7. AVULSOS no fim da ODI e da ODD: o que o orçamento tem e a ICP não gerou (ou gerou a menos). O que a ICP gera a mais fica (como ficaria
+   para quem preenche à mão) e vai nos avisos.
 
 O arquivo é editado no próprio .xlsb (services/icp_xlsb.py): macros, botões e Power Pivot continuam lá; o Excel recalcula ao abrir.
-Atenção para o usuário: rodar de novo "Enviar ODI"/"Gerar ODD" refaz as listas pelas abas e apaga os avulsos (é o comportamento da ICP).
+Rodar de novo "Enviar ODI"/"Gerar Material" na ICP refaz as listas e apaga os avulsos (é o comportamento da ICP).
 """
 import re
 import unicodedata
 
-from services.icp_mapa import AUTOMATICOS, mapear_odd, mapear_odi
-from services.icp_xlsb import XlsbEditor
+from services.icp_formula import VAZIO, ErroExcel
+from services.icp_macros import ICPSimulada
+from services.icp_mapa import mapear_odd, mapear_odi
 
-LINHA_LISTA, FIM_LISTA = 11, 400                                       # as macros limpam C11:H400
+LINHA_LISTA = 11                                                        # a lista da ODI e da ODD começa na linha 11
 LINHA_DESAT2, FIM_DESAT2 = 2, 100                                      # a TAB-DESAT soma DESAT2!D2:F100
 CENTRO = {"M": 1600, "N": 1000}
 _TOL = 0.0005
@@ -45,6 +47,13 @@ def _tipo_da_linha(linha):
     return "N" if cod.startswith("SD") else "M"
 
 
+def _cod(v):
+    """Código como texto comparável: 2402002.0 → "2402002"; " SDEVU1434RD" → "SDEVU1434RD"."""
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v if v is not VAZIO else "").strip().upper()
+
+
 def _codigo_celula(cod):
     c = str(cod).strip()
     return float(c) if c.isdigit() else c                              # material: número (como a ICP); serviço: texto
@@ -54,7 +63,7 @@ def _somar(linhas):
     """{codigo: {"tipo", "qtd", "desc"}} na ordem em que os códigos aparecem."""
     tot = {}
     for l in linhas or []:
-        cod = str(l.get("codigo") or "").strip()
+        cod = _cod(l.get("codigo"))
         if not cod:
             continue
         try:
@@ -66,26 +75,27 @@ def _somar(linhas):
     return tot
 
 
-def _dividir(orcado, gerados):
-    """Lista final: [(gerado|avulso, tipo, código, qtd, desc)] — primeiro o que a ICP reproduz pelas abas, depois os avulsos. Total = orçado."""
-    gerada, avulsa, avisos = [], [], []
+def _avulsos(orcado, lista_icp, rotulo):
+    """O que o orçamento tem e a lista da ICP não (ou tem a menos): [(tipo, codigo, qtd, desc)]; avisos do que a ICP gera a mais."""
+    icp = {}
+    for l in lista_icp:
+        q = l[2]
+        if isinstance(q, (int, float)) and not isinstance(q, bool):
+            icp[_cod(l[1])] = icp.get(_cod(l[1]), 0.0) + float(q)
+    avulsos, avisos = [], []
     for cod, t in orcado.items():
-        q = round(t["qtd"], 6)
-        if q <= _TOL:
-            continue
-        g = gerados.get(cod, 0.0) if not cod.upper().startswith(AUTOMATICOS) else 0.0
-        g = min(g, q)
-        if g and q - g <= max(0.01, 0.001 * q):                       # sobra de arredondamento (o total do orçamento vem arredondado): não vira avulso
-            g = q
-        if g > _TOL:
-            gerada.append((t["tipo"], cod, round(g, 4), t["desc"]))
-        if q - g > _TOL:
-            avulsa.append((t["tipo"], cod, round(q - g, 4), t["desc"]))
-    for cod, g in gerados.items():
-        if cod not in orcado and g > _TOL:
-            avisos.append(f"{cod}: as abas da ICP geram {g:g}, mas o orçamento não tem")
-    ordem = lambda x: (x[0] != "M", str(x[1]))
-    return sorted(gerada, key=ordem), sorted(avulsa, key=ordem), avisos
+        falta = round(t["qtd"] - icp.get(cod, 0.0), 6)
+        if falta > max(0.01, 0.001 * t["qtd"]):                        # sobra de arredondamento (a ICP arredonda a 2 casas) não vira avulso
+            avulsos.append((t["tipo"], cod, round(falta, 4), t["desc"]))
+    for cod, q in icp.items():
+        a_mais = round(q - orcado.get(cod, {"qtd": 0.0})["qtd"], 6)
+        if a_mais > max(0.01, 0.001 * q):
+            avisos.append(f"{rotulo}: a ICP gera {cod} ×{_n(q)}, o orçamento tem {_n(orcado.get(cod, {'qtd': 0})['qtd'])} (ficou o da ICP)")
+    return avulsos, avisos
+
+
+def _n(x):
+    return f"{x:g}".replace(".", ",")
 
 
 def _local(ed, cab):
@@ -107,118 +117,109 @@ def _local(ed, cab):
 
 def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
     """`conteudo` = o .xlsb da ICP; `entidades` = processar_calculo(com_entidades=True)["entidades"]; `odi`/`odd` = linhas finais do orçamento
-    ({mdo, codigo, desc, qtd}). Devolve {"arquivo": bytes, "resumo": {...}, "avisos": [...]}."""
+    ({mdo, codigo, desc, qtd}). Devolve {"arquivo": bytes, "resumo": {...}, "avisos": [...], "passos": [...]}."""
     try:
-        ed = XlsbEditor(conteudo)
+        icp = ICPSimulada(conteudo)
     except Exception as e:                                             # noqa: BLE001
         raise ErroICP(f"o arquivo não é uma planilha .xlsb válida ({e})")
-    for aba in ("DASHBORD", "ODI", "ODD", "DESAT2", "MUNICÍPIO_UTD"):
+    ed = icp.ed
+    for aba in ("DASHBORD", "ODI", "ODD", "DESAT2", "DESAT3", "Mat_Base_2", "MUNICÍPIO_UTD", "10."):
         if aba not in ed.abas:
             raise ErroICP(f"o arquivo não parece a ICP: falta a aba '{aba}'")
     cab = cabecalho or {}
     avisos = []
 
-    def escrever(aba, ref, valor, obrigatorio=False):
-        if ed.tem_formula(aba, ref):
-            if obrigatorio:
-                avisos.append(f"{aba}!{ref} tem fórmula na ICP e não foi preenchida")
-            return False
-        ed.escrever(aba, ref, valor)
-        return True
+    # 1. LIMPAR TUDO
+    icp.limpar_tudo()
 
-    # ── título
+    # 2. PESQUISA (local) → contratos e serviços
     local = _local(ed, cab)
     if local:
-        escrever("DASHBORD", "C4", local, True)
+        icp.pesquisa(local)
     elif cab.get("bairro") or cab.get("municipio"):
-        avisos.append(f"local '{cab.get('bairro') or cab.get('municipio')}' não está na lista MUNICÍPIO_UTD da ICP: escolha em DASHBORD!C4")
+        avisos.append(f"local '{cab.get('bairro') or cab.get('municipio')}' não está na lista MUNICÍPIO_UTD da ICP: escolha em DASHBORD!C4 "
+                      "e rode GERAR LISTA, ENVIAR ODI e Gerar Material (as listas saíram só com os avulsos)")
     else:
-        avisos.append("sem bairro/município no cabeçalho: escolha o local em DASHBORD!C4")
-    if cab.get("municipio"):
-        escrever("DASHBORD", "H15", _sem_acento(cab["municipio"]))
+        avisos.append("sem bairro/município no cabeçalho: escolha o local em DASHBORD!C4 e rode GERAR LISTA, ENVIAR ODI e Gerar Material")
+
+    # 3. demais campos
     area = _sem_acento(cab.get("area"))
     if area in ("URBANO", "RURAL"):
-        escrever("DASHBORD", "H13", area)                               # a ICP só monta o título com a área
+        icp.campo("DASHBORD", "H13", area)
     else:
         avisos.append("informe a área (URBANO ou RURAL) em DASHBORD!H13: sem ela a ICP não monta o título")
-    if str(cab.get("tipo_nota") or "").strip():                       # H14 (tipo da nota), H16 (placa/barramento), H17 (plano): listas da ICP
-        escrever("DASHBORD", "H14", str(cab["tipo_nota"]).strip())
+    if str(cab.get("tipo_nota") or "").strip():
+        icp.campo("DASHBORD", "H14", str(cab["tipo_nota"]).strip())
     else:
         avisos.append("informe o tipo da nota em DASHBORD!H14: sem ele a ICP não monta o título")
+    if cab.get("municipio"):
+        icp.campo("DASHBORD", "H15", _sem_acento(cab["municipio"]))
     if str(cab.get("placa") or "").strip():
-        escrever("DASHBORD", "H16", str(cab["placa"]).strip().upper())
+        icp.campo("DASHBORD", "H16", str(cab["placa"]).strip().upper())
     if str(cab.get("plano") or "").strip():
-        escrever("DASHBORD", "H17", str(cab["plano"]).strip())
+        icp.campo("DASHBORD", "H17", str(cab["plano"]).strip())
     elif str(cab.get("tipo_nota") or "").strip().upper() == "PLANO DE OBRAS":
         avisos.append("tipo da nota PLANO DE OBRAS: informe o plano em DASHBORD!H17")
     for ref, chave in (("D4", "nota"), ("G4", "sap"), ("D5", "bairro"), ("G5", "municipio"), ("D7", "projetista")):
         v = str(cab.get(chave) or "").strip()
         if v:
-            escrever("ODI", ref, v, True)
+            icp.campo("ODI", ref, v)
 
-    # ── abas de estrutura e de cabo
+    # 4. componentes
     m_odi = mapear_odi(entidades or [], com_parametros=False)
-    gerados_odi, blocos = {}, 0
+    blocos = 0
     for b in m_odi["blocos"]:
         if b["aba"] not in ed.abas:
-            avisos.append(f"aba '{b['aba']}' não existe nesta ICP: itens do bloco {b['titulo']} vão como avulsos")
+            avisos.append(f"aba '{b['aba']}' não existe nesta ICP: os itens do bloco {b['titulo']} vão como avulsos")
             continue
-        ok = True
         for c in b["celulas"]:
-            ok = escrever(b["aba"], c["celula"], c["valor"], True) and ok
+            icp.escrever(b["aba"], c["celula"], c["valor"])
         for a in b["ajustes"]:
-            escrever(b["aba"], a["celula"], a["valor"] if a["valor"] != "" else None, True)
-        if not ok:
-            continue
+            icp.escrever(b["aba"], a["celula"], a["valor"] if a["valor"] != "" else None)
         blocos += 1
-        for cod, q in b["gerados"].items():
-            gerados_odi[cod] = gerados_odi.get(cod, 0.0) + q
-        avisos += [f"{b['aba']} ({b['titulo']}): {x}" for x in b["avisos"]]
+        avisos += [f"{b['aba']} ({b['titulo']}): {x}" for x in b["avisos"] if "a ICP calcula sozinha" not in x]
+    for s in m_odi["sem_bloco"]:
+        avisos.append(f"{s['ativo']} ({s['modo']}): sem bloco na ICP, itens lançados como avulsos na ODI")
 
-    # ── DESAT2
+    # 5. GERAR LISTA + ENVIAR ODI
+    icp.gerar_lista() if local else None
+    lista_odi = icp.enviar_odi() if local else []
+
+    # 6. DESAT2 + Gerar Material
     m_odd = mapear_odd(entidades or [])
-    gerados_odd = {}
     linhas_desat = m_odd["linhas"]
     if len(linhas_desat) > FIM_DESAT2 - LINHA_DESAT2 + 1:
         avisos.append(f"a DESAT2 tem {FIM_DESAT2 - LINHA_DESAT2 + 1} linhas; {len(linhas_desat) - (FIM_DESAT2 - LINHA_DESAT2 + 1)} remoções vão como avulsos")
         linhas_desat = linhas_desat[:FIM_DESAT2 - LINHA_DESAT2 + 1]
-    _limpar(ed, "DESAT2", "ABCDEF", LINHA_DESAT2, FIM_DESAT2)
     for i, l in enumerate(linhas_desat):
         r = LINHA_DESAT2 + i
         for col, v in (("B", l["tipo"]), ("C", l["categoria"]), ("D", l["item"]), ("E", l["qtd"]), ("F", l["modo"])):
-            escrever("DESAT2", f"{col}{r}", v)
-        for cod, q in l["gerados"].items():
-            gerados_odd[cod] = gerados_odd.get(cod, 0.0) + q
-        if l.get("obs"):
-            avisos.append(f"DESAT2 {l['item']} ({l['modo']}): {l['obs']}")
-
-    # ── listas ODI e ODD
-    resumo = {"blocos": blocos, "desat2": len(linhas_desat)}
-    for aba, linhas, gerados in (("ODI", odi, gerados_odi), ("ODD", odd, gerados_odd)):
-        gerada, avulsa, av = _dividir(_somar(linhas), gerados)
-        avisos += [f"{aba}: {x}" for x in av]
-        todas = gerada + avulsa
-        cabem = FIM_LISTA - LINHA_LISTA + 1
-        if len(todas) > cabem:
-            avisos.append(f"{aba}: {len(todas)} linhas não cabem nas {cabem} da lista; as últimas ficaram de fora")
-            todas = todas[:cabem]
-        _limpar(ed, aba, "CDEFG", LINHA_LISTA, FIM_LISTA)
-        for i, (tipo, cod, q, desc) in enumerate(todas):
-            r = LINHA_LISTA + i
-            for col, v in (("C", tipo), ("D", _codigo_celula(cod)), ("E", q), ("F", CENTRO[tipo]), ("G", desc)):
-                escrever(aba, f"{col}{r}", v)
-        resumo[aba.lower()] = {"gerados": len(gerada), "avulsos": len(avulsa),
-                               "lista_avulsos": [{"tipo": t, "codigo": c, "qtd": q, "desc": d} for t, c, q, d in avulsa]}
-    for s in m_odi["sem_bloco"]:
-        avisos.append(f"{s['ativo']} ({s['modo']}): sem bloco na ICP, itens lançados como avulsos na ODI")
+            icp.escrever("DESAT2", f"{col}{r}", v)
     for s in m_odd["sem_item"]:
         avisos.append(f"{s['ativo']} ({s['modo']}): sem item na DESAT da ICP, itens lançados como avulsos na ODD")
-    return {"arquivo": ed.salvar(), "resumo": resumo, "avisos": avisos}
+    lista_odd = icp.gerar_odd() if local else []
+
+    # 7. avulsos no fim das listas
+    resumo = {"blocos": blocos, "desat2": len(linhas_desat), "contrato": _texto(icp.valor("DASHBORD", "B10")) if local else ""}
+    for aba, linhas, lista in (("ODI", odi, lista_odi), ("ODD", odd, lista_odd)):
+        av, extra = _avulsos(_somar(linhas), lista, aba)
+        avisos += extra
+        inicio = LINHA_LISTA + len(lista)
+        for i, (tipo, cod, q, desc) in enumerate(av):
+            r = inicio + i
+            for col, v in (("C", tipo), ("D", _codigo_celula(cod)), ("E", q), ("F", CENTRO[tipo]), ("G", desc)):
+                icp.escrever(aba, f"{col}{r}", v)
+        resumo[aba.lower()] = {"gerados": len(lista), "avulsos": len(av),
+                               "lista_avulsos": [{"tipo": t, "codigo": c, "qtd": q, "desc": d} for t, c, q, d in av]}
+    avisos += icp.avisos
+    if icp.livro.nao_suportadas:
+        avisos.append(f"{len(icp.livro.nao_suportadas)} fórmula(s) da ICP não calculadas aqui (ex.: {sorted(icp.livro.nao_suportadas)[:3]}): confira as listas no Excel")
+    return {"arquivo": ed.salvar(), "resumo": resumo, "avisos": avisos, "passos": icp.passos}
 
 
-def _limpar(ed, aba, cols, ini, fim):
-    """Apaga valores (sem fórmula) que a ICP enviada já tinha na faixa, para não misturar com um preenchimento anterior."""
-    for col in cols:
-        for linha, _v in ed.coluna(aba, col, ini, fim):
-            if not ed.tem_formula(aba, f"{col}{linha}"):
-                ed.escrever(aba, f"{col}{linha}", None)
+def _texto(v):
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    if isinstance(v, ErroExcel):
+        return v.codigo
+    return "" if v is VAZIO else str(v)

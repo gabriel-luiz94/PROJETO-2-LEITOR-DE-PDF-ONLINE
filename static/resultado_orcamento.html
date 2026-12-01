@@ -1119,7 +1119,7 @@
                 <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
                     Mostrar os parâmetros no Relatório ODI (em coluna própria, sem os parênteses)</label>
                 <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="icp" onchange="atualizarExportarExcel()">
-                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai preenchida com o título, as abas de estrutura e de cabo, a DESAT2 e as listas ODI e ODD (o que a ICP não reproduz pelas abas vai como avulso no fim). As macros continuam funcionando.</span></span></label>
+                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera lançado como avulso no fim da ODI e da ODD. As macros continuam funcionando.</span></span></label>
                 <div id="xl-icp-campos" style="display:none; margin-left:26px; flex-direction:column; gap:6px; font-size:0.85rem;">
                     <label>Planilha ICP (.xlsb): <input type="file" id="xl-icp-arquivo" accept=".xlsb" class="form-file-input"></label>
                     <label>Área: <select id="xl-icp-area" class="modal-input"></select></label>
@@ -2799,6 +2799,7 @@
                 }
                 const r = info.resumo || {}, odiR = r.odi || {}, oddR = r.odd || {};
                 log(`ICP preenchida: ${r.blocos || 0} bloco(s), ${r.desat2 || 0} linha(s) na DESAT2; ODI ${odiR.gerados || 0} + ${odiR.avulsos || 0} avulso(s); ODD ${oddR.gerados || 0} + ${oddR.avulsos || 0} avulso(s).`);
+                (info.passos || []).forEach(p => log('ICP › ' + p));
                 (info.avisos || []).forEach(a => log('ICP: ' + a));
                 if ((info.avisos || []).length) alert(`ICP preenchida, com ${info.avisos.length} aviso(s) para conferir (veja o log):\n\n` + info.avisos.slice(0, 12).join('\n') + (info.avisos.length > 12 ? '\n…' : ''));
             } catch (err) {

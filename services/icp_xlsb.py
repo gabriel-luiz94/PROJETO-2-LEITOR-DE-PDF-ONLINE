@@ -309,8 +309,8 @@ class XlsbEditor:
         cache = self.__dict__.setdefault("_formulas", {})
         col, lin = coluna_linha(ref)
         ate, cels = cache.get(aba, (-1, None))
-        if lin > ate:                                                  # lê até um pouco além (as escritas vêm em sequência)
-            ate, cels, linha = max(lin, 1000), set(), None
+        if lin > ate:                                                  # lê até um pouco além (as escritas vêm em sequência): dobra a cada falta
+            ate, cels, linha = max(lin * 2, ate * 2, 1000), set(), None
             for tipo, _b, p in _ler_registros(self._dados(self.abas[aba]), ate):
                 if tipo == BRT_ROW_HDR:
                     linha = struct.unpack_from("<I", p, 0)[0]
@@ -328,6 +328,50 @@ class XlsbEditor:
                         n = struct.unpack_from("<I", p, 1)[0]
                         self._sst.append(p[5:5 + 2 * n].decode("utf-16le", "replace"))
         return self._sst
+
+    ERROS = {0x00: "#NULL!", 0x07: "#DIV/0!", 0x0F: "#VALUE!", 0x17: "#REF!", 0x1D: "#NAME?", 0x24: "#NUM!", 0x2A: "#N/A"}
+
+    def valores(self, aba, ate=None, colunas=None):
+        """{(linha, col) 0-based: valor} das células da aba (até a linha `ate`, 0-based; só as `colunas` 0-based, se dadas).
+        Número → float, texto → str, lógico → bool, erro → ("#erro", código); fórmula → o valor guardado. As edições feitas aqui não entram."""
+        cache = self.__dict__.setdefault("_cache_valores", {})
+        chave = (aba, ate, frozenset(colunas) if colunas is not None else None)
+        if chave in cache:
+            return dict(cache[chave])
+        saida, linha = {}, None
+        textos = self._textos()
+        for tipo, _b, p in _ler_registros(self._dados(self.abas[aba]), ate):
+            if tipo == BRT_ROW_HDR:
+                linha = struct.unpack_from("<I", p, 0)[0]
+                continue
+            if tipo not in CELULAS or tipo == BRT_CELL_BLANK or linha is None or (ate is not None and linha > ate):
+                continue
+            col = struct.unpack_from("<I", p, 0)[0]
+            if colunas is not None and col not in colunas:
+                continue
+            if tipo in (BRT_CELL_REAL, 9):
+                v = struct.unpack_from("<d", p, 8)[0]
+            elif tipo == 2:
+                rk = struct.unpack_from("<I", p, 8)[0]
+                v = (struct.unpack("<d", struct.pack("<Q", (rk & 0xFFFFFFFC) << 32))[0] if not rk & 2 else float(rk >> 2)) / (100 if rk & 1 else 1)
+            elif tipo == BRT_CELL_ISST:
+                i = struct.unpack_from("<I", p, 8)[0]
+                v = textos[i] if i < len(textos) else ""
+            elif tipo in (BRT_CELL_ST, 8):                            # texto inline, fórmula com texto
+                n = struct.unpack_from("<I", p, 8)[0]
+                v = p[12:12 + 2 * n].decode("utf-16le", "replace")
+            elif tipo == 62:                                           # texto formatado (BrtCellRString: flags + XLWideString)
+                n = struct.unpack_from("<I", p, 9)[0]
+                v = p[13:13 + 2 * n].decode("utf-16le", "replace")
+            elif tipo in (4, 10):
+                v = bool(p[8])
+            elif tipo in (3, 11):
+                v = ("#erro", self.ERROS.get(p[8], "#N/A"))
+            else:
+                continue
+            saida[(linha, col)] = v
+        cache[chave] = saida                                           # valores do arquivo original (as edições não entram): pode guardar
+        return dict(saida)
 
     def coluna(self, aba, col, inicio=1, fim=100000):
         """Valores (texto ou número) da coluna `col` ("A") entre as linhas `inicio` e `fim` (1-based), na ordem; células com fórmula usam o valor guardado."""

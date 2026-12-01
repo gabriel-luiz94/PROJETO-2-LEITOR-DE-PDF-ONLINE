@@ -410,7 +410,7 @@ async def exportar_icp(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=str(e))
     resumo = {k: ({kk: vv for kk, vv in v.items() if kk != "lista_avulsos"} if isinstance(v, dict) else v) for k, v in r["resumo"].items()}
     avisos = r["avisos"][:80] + ([f"… e mais {len(r['avisos']) - 80} aviso(s)"] if len(r["avisos"]) > 80 else [])
-    info = {"avisos": avisos, "resumo": resumo}                       # cabeçalho HTTP: só contagens e avisos (limitados)
+    info = {"avisos": avisos, "resumo": resumo, "passos": r.get("passos", [])}                       # cabeçalho HTTP: só contagens e avisos (limitados)
     return Response(content=r["arquivo"], media_type="application/vnd.ms-excel.sheet.binary.macroEnabled.12",
                     headers={"Content-Disposition": 'attachment; filename="ICP.xlsb"', "Access-Control-Expose-Headers": "X-ICP-Avisos",
                              "X-ICP-Avisos": base64.b64encode(_json.dumps(info, ensure_ascii=False).encode("utf-8")).decode("ascii")})
