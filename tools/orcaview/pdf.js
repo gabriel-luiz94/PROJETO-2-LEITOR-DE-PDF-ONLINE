@@ -33,13 +33,25 @@
     });
     return { texto: texto, cores: cores, p: 0 };
   }
-  function corDoTexto(chave, fluxo) {
-    if (!chave) return undefined;
+  function posDoTexto(chave, fluxo) {
+    if (!chave) return -1;
     var i = fluxo.texto.indexOf(chave, fluxo.p);
     if (i < 0) i = fluxo.texto.indexOf(chave);
-    if (i < 0) return undefined;
+    if (i < 0) return -1;
     fluxo.p = i + chave.length;
-    return fluxo.cores[i];
+    return i;
+  }
+  // Um item do pdf.js pode juntar trechos de cores diferentes («(P2)» verde + «DT10/150 1-SI1» vermelho): divide nas mudanças de cor.
+  function trechosPorCor(texto, cores, ini) {
+    var runs = [], cur, buf = '', k = 0, primeiro = true;
+    Array.from(texto).forEach(function (ch) {
+      if (/\s/.test(ch)) { buf += ch; return; }
+      var c = cores[ini + k++];
+      if (!primeiro && c !== cur && buf.trim()) { runs.push({ s: buf, c: cur }); buf = ''; }
+      cur = c; primeiro = false; buf += ch;
+    });
+    if (buf.trim()) runs.push({ s: buf, c: cur });
+    return runs;
   }
 
   // O fundo do OrçaView é escuro: cores escuras do PDF (verde/azul/vinho) somem. Mantém o matiz e eleva o brilho.
@@ -47,10 +59,15 @@
     if (!cor) return cor;
     var r = (cor >> 16) & 255, g = (cor >> 8) & 255, b = cor & 255;
     var lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (lum >= 120) return cor;
-    var t = Math.min(0.6, (120 - lum) / 120 * 0.75);
-    function m(v) { return Math.round(v + (255 - v) * t); }
-    return (m(r) << 16) | (m(g) << 8) | m(b);
+    if (lum >= 110) return cor;
+    var m = Math.max(r, g, b), f = Math.min(150 / Math.max(lum, 1), 255 / m);   // 1º aumenta o brilho mantendo a cor (verde escuro → verde)
+    if (f > 1) { r = Math.round(r * f); g = Math.round(g * f); b = Math.round(b * f); lum = 0.299 * r + 0.587 * g + 0.114 * b; }
+    if (lum < 95) {                                                              // azul puro não ganha brilho só multiplicando: mistura um pouco de branco
+      var t = Math.min(0.6, (95 - lum) / 95 * 0.6);
+      var mix = function (v) { return Math.round(v + (255 - v) * t); };
+      r = mix(r); g = mix(g); b = mix(b);
+    }
+    return (r << 16) | (g << 8) | b;
   }
 
   textosPdf48 = function (conteudo, sequencias, vp) {
@@ -65,22 +82,33 @@
       itens.push({ i: i, altura: altura, chave: i.str.trim().normalize('NFKC').replace(/\s/g, '') });
     }
     if (itens.length !== base.length) return base; // não arrisca desalinhar
-    var escala = vp.scale || 1, fluxo = fluxoDeCores(sequencias);
+    var escala = vp.scale || 1, fluxo = fluxoDeCores(sequencias), saida = [];
     for (var n = 0; n < base.length; n++) {
       var t = base[n], it = itens[n];
-      var cor = corDoTexto(it.chave, fluxo);
-      if (cor !== undefined) t.cor = cor === null ? 0 : clarear(cor);
+      var ini = posDoTexto(it.chave, fluxo);
       var h = it.altura * CAP_ARIAL;
       t.altura = h;
       var alvo = (it.i.width || 0) * escala;
       var natural = larguraNatural(t.texto, h);
-      if (alvo > 0 && natural > 0) {
-        var f = alvo / natural;
-        t.largura = Math.min(3, Math.max(0.25, f));
+      if (alvo > 0 && natural > 0) t.largura = Math.min(3, Math.max(0.25, alvo / natural));
+      var runs = ini >= 0 ? trechosPorCor(t.texto, fluxo.cores, ini) : [];
+      if (runs.length > 1 && alvo > 0 && natural > 0) {
+        var ang = t.angulo * Math.PI / 180, prefixo = '';
+        runs.forEach(function (r) {
+          var dx = alvo * larguraNatural(prefixo, h) / natural;
+          saida.push({ texto: r.s.replace(/\s+$/, ''), pos: [t.pos[0] + dx * Math.cos(ang), t.pos[1] + dx * Math.sin(ang)], altura: h, angulo: t.angulo,
+            cor: r.c === null ? 0 : clarear(r.c), largura: t.largura });
+          prefixo += r.s;
+        });
+        continue;
       }
+      var cor = ini >= 0 ? fluxo.cores[ini] : undefined;
+      if (cor !== undefined) t.cor = cor === null ? 0 : clarear(cor);
+      saida.push(t);
     }
-    return base;
+    return saida;
   };
+
 
   modeloPdf48 = function (conteudo, vetores, owner) {
     var fundos = [], contornos = [];

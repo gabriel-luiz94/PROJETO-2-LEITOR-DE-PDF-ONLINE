@@ -30,7 +30,8 @@
 
     // ── modelo ──
     let proj = { nome: '', numero: '', pontos: [], cabos: [] };
-    let opPadrao = 'I', ferramenta = null, selecao = null, rascunho = [], cursor = null, coresLigadas = true, aberto = false;
+    let opPadrao = 'I', opBase = 'I', lvOn = false, ferramenta = null, selecao = null, rascunho = [], cursor = null, coresLigadas = true, mostrarLayers = false, aberto = false;
+    let modoMont = 'texto', atual = null, semSimbolo = true, marcas = new Map();
     const desfazer = [], refazer = [];
     const LIM_PONTOS = 3000, LIM_CABOS = 3000;
     const r2 = n => Math.round(n * 100) / 100;
@@ -47,11 +48,11 @@
         desfazer.push(JSON.stringify(proj)); if (desfazer.length > 60) desfazer.shift(); refazer.length = 0;
         fn(); gravar();
         if (estrutural !== false) listar(); else atualizarResumo();
-        redesenhar();
+        aplicarCores(); redesenhar();
     }
     function voltar(de, para) {
         if (!de.length) return;
-        para.push(JSON.stringify(proj)); proj = JSON.parse(de.pop()); selecao = null; gravar(); listar(); redesenhar();
+        para.push(JSON.stringify(proj)); proj = JSON.parse(de.pop()); selecao = null; atual = null; gravar(); listar(); aplicarCores(); redesenhar();
     }
     const redesenhar = () => { try { draw(false); } catch (e) { /* tela ainda não pronta */ } };
 
@@ -136,7 +137,9 @@
             for (const c of k.campos.filter(x => String(x.texto).trim())) {
                 const texto = String(c.texto).trim(), ativo = /\s[\d.,]+\s*m$/i.test(texto) ? texto : texto + ' ' + fmtM(k.metros) + ' m';
                 const base = c.raw ? JSON.parse(JSON.stringify(c.raw)) : { entidadeManual: true };
-                cabos.push(Object.assign(base, { entidade: 'CABO', ativo, textoOriginal: ativo, operacao: c.op === 'F' ? 'I' : c.op, _geo: k.pontos.map(q => [q[0], q[1]]), _geoTipo: k.tipo }));
+                const linha = Object.assign(base, { entidade: 'CABO', ativo, textoOriginal: ativo, operacao: c.op === 'F' ? 'I' : c.op, _geoTipo: k.tipo });
+                if (k.pontos.length > 1) linha._geo = k.pontos.map(q => [q[0], q[1]]);
+                cabos.push(linha);
             }
         }
         return { cabos, outros };
@@ -159,9 +162,23 @@
         return POR_LAYER[layer] || '#ffffff';
     };
     const buildAntes = build;
+    // Cada texto já escolhido para o projeto ganha a cor da sua operação na hora; o resto fica branco.
+    function reindexar() {
+        marcas = new Map();
+        for (const p of proj.pontos) for (const c of p.campos) if (c.h) marcas.set(c.h, c.op);
+        for (const k of proj.cabos) for (const c of k.campos) if (c.h) marcas.set(c.h, c.op);
+    }
+    function aplicarCores() {
+        if (!aberto) return;
+        reindexar();
+        for (const a of paths) {
+            const op = marcas.size && ehTexto(a.r) ? marcas.get(handleDe(a.r)) : undefined;
+            a.col = op ? corTela(op) : coresLigadas ? (mostrarLayers ? corPath(a) : '#ffffff') : a.col;
+        }
+    }
     build = function () {
         buildAntes();
-        if (aberto && coresLigadas) for (const a of paths) a.col = corPath(a);
+        aplicarCores();
     };
     const drawAntes = draw;
     draw = function (rebuild) {
@@ -208,6 +225,213 @@
         ctx.restore();
     }
 
+    // ── textos, postes e cabos do desenho (como «Selecionar poste / cabo» do plugin do nanoCAD) ──
+    const ehTexto = r => !!r && (r.type === 'TEXT' || r.type === 'MTEXT');
+    const handleDe = r => { try { return String(val(r, 5) || ''); } catch (e) { return ''; } };
+    const linhasDoTexto = r => { try { return apClean(textRaw(r)); } catch (e) { return []; } };
+    const ehSimboloPoste = r => !!r && (r.type === 'INSERT' || r.type === 'CIRCLE') && !(typeof nid === 'function' && nid(r));
+    const TIPOS_CABO = ['LINE', 'LWPOLYLINE', 'POLYLINE', 'SPLINE', 'ARC'];
+    function textoEm(x, y, folga) {
+        let melhor = null, bd = folga === undefined ? 10 : folga;
+        for (const a of nearby29(x, y, 14)) {
+            if (a.text === null || !ehTexto(a.r)) continue;
+            if (typeof textVisible29 === 'function' && !textVisible29(a)) continue;
+            for (const q of hitQuads29(a)) {
+                const z = q.map((p, i) => { const b = q[(i + 1) % 4]; return (b[0] - p[0]) * (y - p[1]) - (b[1] - p[1]) * (x - p[0]); });
+                if (z.every(v => v >= 0) || z.every(v => v <= 0)) return a.r;
+                const d = Math.min(...q.map((p, i) => segDist([x, y], p, q[(i + 1) % 4])));
+                if (d < bd) { bd = d; melhor = a.r; }
+            }
+        }
+        return melhor;
+    }
+    function simboloEm(x, y, tol) {
+        const alvo = tol || 14;
+        let melhor = null, bd = alvo;
+        for (const a of nearby29(x, y, alvo + 2)) {
+            if (a.text !== null || !ehSimboloPoste(a.r)) continue;
+            const p = a.p.map(screen);
+            let d = p.length === 1 ? Math.hypot(p[0][0] - x, p[0][1] - y) : Infinity;
+            for (let i = 1; i < p.length; i++) d = Math.min(d, segDist([x, y], p[i - 1], p[i]));
+            if (d < bd) { bd = d; melhor = a.r; }
+        }
+        return melhor;
+    }
+    const posSimbolo = r => { const q = anchor(r); return [r2(q[0]), r2(q[1])]; };
+    function redeTipo(r) {
+        try {
+            const cfg = pacoteObraCad.desenho, layer = String(val(r, 8) || '');
+            const tem = (lista, v) => (lista || []).some(x => v.toUpperCase().includes(String(x).toUpperCase()));
+            if (tem(cfg.layers_rede_bt, layer)) return 'BT';
+            if (tem(cfg.layers_rede_mt, layer)) return 'MT';
+            const aci = num(r, 62, 256), cor = aci === 256 ? (layers[layer] && layers[layer].color) : aci;
+            if (cor === 3) return 'BT';
+        } catch (e) { /* sem regra de rede: MT */ }
+        return 'MT';
+    }
+    // LINE vale inteira; polilinha vale o trecho clicado (de vértice a vértice), como no plugin
+    function geometriaCabo(r, w) {
+        let v = [];
+        if (r.type === 'LINE') v = [pt(r), pt(r, 11)];
+        else if (r.type === 'LWPOLYLINE') {
+            v = verts(r);
+            if (v.length > 2) {
+                let bi = 1, bd = Infinity;
+                for (let i = 1; i < v.length; i++) { const d = segDist(w, v[i - 1], v[i]); if (d < bd) { bd = d; bi = i; } }
+                v = [v[bi - 1], v[bi]];
+            }
+        } else {
+            const a = (spatial29().roots.get(r) || {}).paths;
+            const pts = (a && a[0] && a[0].p) || [];
+            v = pts.filter((_, i, l) => l.length < 61 || i % Math.ceil(l.length / 60) === 0 || i === l.length - 1);
+        }
+        return v.length > 1 ? v.map(q => [r2(q[0]), r2(q[1])]) : null;
+    }
+    function caboEm(x, y, tol) {
+        const alvo = tol || 12, w = world(x, y);
+        let melhor = null, bd = alvo;
+        for (const a of nearby29(x, y, alvo + 2)) {
+            const r = a.r;
+            if (a.text !== null || !TIPOS_CABO.includes(r.type) || (r.type === 'LWPOLYLINE' && (num(r, 70) & 1))) continue;
+            if (typeof nid === 'function' && nid(r)) continue;
+            const p = a.p.map(screen);
+            for (let i = 1; i < p.length; i++) { const d = segDist([x, y], p[i - 1], p[i]); if (d < bd) { bd = d; melhor = r; } }
+        }
+        if (!melhor) return null;
+        const pontos = geometriaCabo(melhor, w);
+        return pontos ? { r: melhor, pontos, tipo: redeTipo(melhor) } : null;
+    }
+    const iguais = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    function pontoPerto(pos, aprox) {
+        const lim = aprox ? 6 : 0.05;
+        let bi = -1, bd = lim;
+        proj.pontos.forEach((q, i) => { const d = Math.hypot(q.x - pos[0], q.y - pos[1]); if (d <= bd) { bd = d; bi = i; } });
+        return bi;
+    }
+    const criarPonto = (pos, aprox) => {
+        proj.pontos.push({ numero: proximo(proj.pontos, 'P'), nome: '', comentario: '', x: pos[0], y: pos[1], aproximado: !!aprox, campos: [] });
+        return proj.pontos.length - 1;
+    };
+    const criarCabo = c => {
+        const medido = r2(comp(c.pontos));
+        proj.cabos.push({ numero: proximo(proj.cabos, 'C'), tipo: c.tipo, pontos: c.pontos, medido, metros: Math.round(medido), campos: [] });
+        return proj.cabos.length - 1;
+    };
+    // dono = {tipo, obj}: o ponto/cabo que está recebendo textos (referência ao objeto; o índice muda quando algo é apagado)
+    const indiceDe = d => (d.tipo === 'ponto' ? proj.pontos : proj.cabos).indexOf(d.obj);
+    const selecionarDono = d => { const i = d ? indiceDe(d) : -1; selecao = i >= 0 ? { tipo: d.tipo, i } : null; };
+    function concluirAtual() {
+        if (atual && !atual.obj.campos.length) {
+            const lista = atual.tipo === 'ponto' ? proj.pontos : proj.cabos, i = lista.indexOf(atual.obj);
+            if (i >= 0) lista.splice(i, 1);
+        }
+        atual = null; selecao = null;
+    }
+    function camposComHandle(h) {
+        const out = [];
+        for (const p of proj.pontos) for (const c of p.campos) if (c.h === h) out.push({ dono: p, lista: p.campos, c, tipo: 'ponto' });
+        for (const k of proj.cabos) for (const c of k.campos) if (c.h === h) out.push({ dono: k, lista: k.campos, c, tipo: 'cabo' });
+        return out;
+    }
+    function removerMarca(h) {
+        const donos = new Set();
+        for (const x of camposComHandle(h)) { x.lista.splice(x.lista.indexOf(x.c), 1); donos.add(x); }
+        for (const x of donos) {
+            if (x.dono.campos.length || (atual && atual.obj === x.dono)) continue;
+            const lista = x.tipo === 'ponto' ? proj.pontos : proj.cabos, i = lista.indexOf(x.dono);
+            if (i >= 0) lista.splice(i, 1);
+        }
+        selecao = null;
+    }
+    const comprimentoDoTexto = t => { const m = /(\d+(?:[.,]\d+)?)\s*m\s*$/i.exec(String(t)); return m ? Number(m[1].replace(',', '.')) : 0; };
+    function destinoDoTexto(r) {
+        if (modoMont === 'pt') {
+            if (!atual || indiceDe(atual) < 0) { dizer('Clique primeiro ' + (ferramenta === 'pt-c' ? 'na linha do cabo' : 'no poste') + ', depois nos textos dele.'); return null; }
+            return { dono: atual };
+        }
+        const a = pt(r), raio = Math.max(4 * num(r, 40, 1), 3), [sx, sy] = screen(a), tol = Math.max(14, Math.min(500, raio * scale));
+        if (ferramenta === 'texto-c') {
+            const c = caboEm(sx, sy, tol);
+            if (!c) { dizer('Nenhuma linha de cabo perto deste texto. Use «Texto + ponto/cabo» e clique na linha.'); return null; }
+            return { cabo: c };
+        }
+        const s = simboloEm(sx, sy, tol);
+        return { poste: s ? posSimbolo(s) : [r2(a[0]), r2(a[1])], aprox: !s };
+    }
+    // Clique num texto: entra no projeto com a operação escolhida e fica colorido; de novo na mesma operação tira; em outra, troca a operação.
+    function marcarTexto(r) {
+        const h = handleDe(r);
+        if (!h) return dizer('Este texto não tem identificador no desenho.');
+        const linhas = linhasDoTexto(r);
+        if (!linhas.length) return dizer('Este texto está vazio.');
+        const ja = camposComHandle(h);
+        if (ja.length) {
+            if (ja[0].c.op === opPadrao) { mudar(() => removerMarca(h)); return dizer('Texto tirado do projeto.'); }
+            mudar(() => { for (const x of ja) x.c.op = opPadrao; });
+            return dizer('Operação do texto trocada para ' + opPadrao + '.');
+        }
+        const d = destinoDoTexto(r);
+        if (!d) return;
+        if (!d.dono && (proj.pontos.length >= LIM_PONTOS || proj.cabos.length >= LIM_CABOS)) return dizer('Limite de itens atingido.');
+        mudar(() => {
+            let dono = d.dono;
+            if (!dono) {
+                if (d.cabo) {
+                    let i = proj.cabos.findIndex(k => iguais(k.pontos, d.cabo.pontos));
+                    if (i < 0) i = criarCabo(d.cabo);
+                    dono = { tipo: 'cabo', obj: proj.cabos[i] };
+                } else {
+                    let i = pontoPerto(d.poste, d.aprox);
+                    if (i < 0) i = criarPonto(d.poste, d.aprox);
+                    dono = { tipo: 'ponto', obj: proj.pontos[i] };
+                }
+            }
+            const novas = linhas.map(t => ({ texto: t, op: opPadrao, origem: 'texto', h }));
+            if (dono.tipo === 'cabo' && !dono.obj.campos.length) {
+                const m = novas.map(n => comprimentoDoTexto(n.texto)).find(Boolean);
+                if (m) dono.obj.metros = m;
+            }
+            dono.obj.campos.push(...novas);
+            selecionarDono(dono);
+        });
+        const dn = selecao ? (selecao.tipo === 'ponto' ? proj.pontos[selecao.i] : proj.cabos[selecao.i]) : null;
+        dizer((dn ? dn.numero + ': ' : '') + linhas.join(' / ') + ' · ' + opPadrao + (modoMont === 'pt' ? ' · Enter vai ao próximo.' : ''));
+    }
+    function clicarPt(x, y) {
+        const esperando = !atual || indiceDe(atual) < 0;                              // ainda sem poste/cabo escolhido: o clique é no poste/cabo, mesmo sobre um texto
+        const dentro = textoEm(x, y, 0);
+        if (dentro && !(esperando && (ferramenta === 'pt-c' ? caboEm(x, y) : simboloEm(x, y)))) return marcarTexto(dentro);
+        if (ferramenta === 'pt-c') {
+            const c = caboEm(x, y);
+            if (!c) { const perto = textoEm(x, y); return perto ? marcarTexto(perto) : dizer('Clique sobre a linha do cabo (ou sobre um texto).'); }
+            mudar(() => {
+                concluirAtual();
+                let i = proj.cabos.findIndex(k => iguais(k.pontos, c.pontos));
+                if (i < 0) i = criarCabo(c);
+                atual = { tipo: 'cabo', obj: proj.cabos[i] }; selecionarDono(atual);
+            });
+            return dizer(selecao ? proj.cabos[selecao.i].numero + ' escolhido: clique nos textos dele e tecle Enter.' : '');
+        }
+        const s = simboloEm(x, y);
+        if (!s) { const perto = textoEm(x, y); if (perto) return marcarTexto(perto); }     // sem símbolo: texto por perto
+        const pos = s ? posSimbolo(s) : (semSimbolo ? mundo(x, y) : null);
+        if (!pos) return dizer('Clique no símbolo do poste (ou ligue «sem símbolo»).');
+        mudar(() => {
+            concluirAtual();
+            let i = pontoPerto(pos, false);
+            if (i < 0) i = criarPonto(pos, false);
+            atual = { tipo: 'ponto', obj: proj.pontos[i] }; selecionarDono(atual);
+        });
+        dizer(selecao ? proj.pontos[selecao.i].numero + ' escolhido' + (s ? '' : ' (sem símbolo)') + ': clique nos textos dele e tecle Enter.' : '');
+    }
+    function concluir() {
+        if (modoMont === 'pt' && atual) {
+            const n = atual.obj.numero, q = atual.obj.campos.length;
+            mudar(() => concluirAtual());
+            dizer(q ? n + ' concluído (' + q + ' linha(s)). Clique no próximo ' + (ferramenta === 'pt-c' ? 'cabo.' : 'poste.') : 'Nada marcado: ' + n + ' descartado. Clique no próximo.');
+        } else if (ferramenta === 'cabo') concluirCabo();
+    }
+
     // ── mouse/toque: só com uma ferramenta escolhida; sem ela o OrçaView age como sempre ──
     const mundo = (x, y, base) => {
         let p = null;
@@ -235,7 +459,13 @@
         return melhor;
     }
     function aoClicar(x, y) {
-        if (ferramenta === 'ponto') {
+        if (ferramenta === 'texto-p' || ferramenta === 'texto-c') {
+            const r = textoEm(x, y);
+            if (!r) return dizer('Clique num texto do desenho.');
+            marcarTexto(r);
+        } else if (ferramenta === 'pt-p' || ferramenta === 'pt-c') {
+            clicarPt(x, y);
+        } else if (ferramenta === 'ponto') {
             if (proj.pontos.length >= LIM_PONTOS) return dizer('Limite de pontos atingido.');
             const p = mundo(x, y);
             if (proj.pontos.some(q => Math.hypot(q.x - p[0], q.y - p[1]) < 0.01)) { selecao = { tipo: 'ponto', i: proj.pontos.findIndex(q => Math.hypot(q.x - p[0], q.y - p[1]) < 0.01) }; listar(); redesenhar(); return; }
@@ -246,6 +476,11 @@
             if (rascunho.length && Math.hypot(rascunho.at(-1)[0] - p[0], rascunho.at(-1)[1] - p[1]) * scale < 6) { concluirCabo(); return; }   // segundo clique no mesmo lugar = concluir
             rascunho.push(p); redesenhar();
         } else if (ferramenta === 'selecionar' || ferramenta === 'apagar') {
+            const rt = textoEm(x, y), ht = rt ? handleDe(rt) : '', dt = ht ? camposComHandle(ht) : [];
+            if (dt.length) {                                                              // clicou num texto que já está no projeto
+                if (ferramenta === 'apagar') { mudar(() => removerMarca(ht)); return dizer('Texto tirado do projeto.'); }
+                selecao = { tipo: dt[0].tipo, i: (dt[0].tipo === 'ponto' ? proj.pontos : proj.cabos).indexOf(dt[0].dono) }; listar(); redesenhar(); rolarParaSelecao(); return;
+            }
             const h = acertar(x, y);
             if (ferramenta === 'apagar') {
                 if (!h) return;
@@ -270,6 +505,8 @@
     pai.addEventListener('pointerdown', e => {
         if (!ativoFerr(e)) return;
         e.stopImmediatePropagation(); e.preventDefault();
+        const foco = document.activeElement;
+        if (foco && foco !== document.body && foco.blur) foco.blur();                      // as teclas I R M F L P C Enter Esc passam a valer no desenho
         try { cv.setPointerCapture(e.pointerId); } catch (x) { /* ponteiro já solto */ }
         dedos.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
         toque = dedos.size === 1 ? { x: e.offsetX, y: e.offsetY, moveu: false } : null;
@@ -310,10 +547,21 @@
     document.addEventListener('keydown', e => {
         if (!aberto || !ferramenta) return;
         const alvo = e.target && e.target.tagName;
-        if (alvo === 'INPUT' || alvo === 'TEXTAREA' || alvo === 'SELECT') return;
-        if (e.key === 'Enter' && ferramenta === 'cabo') { e.stopImmediatePropagation(); e.preventDefault(); concluirCabo(); }
-        else if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); if (rascunho.length) { rascunho = []; redesenhar(); } else escolher(null); }
-        else if (e.key === 'Backspace' && ferramenta === 'cabo' && rascunho.length) { e.stopImmediatePropagation(); e.preventDefault(); rascunho.pop(); redesenhar(); }
+        const digitando = alvo === 'TEXTAREA' || alvo === 'SELECT' || (alvo === 'INPUT' && !/^(radio|checkbox|button)$/i.test(e.target.type || ''));
+        if (digitando) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = e.key, parar = () => { e.stopImmediatePropagation(); e.preventDefault(); };
+        if (k === 'Enter' && (ferramenta === 'cabo' || ferramenta === 'pt-p' || ferramenta === 'pt-c')) { parar(); concluir(); }
+        else if (k === 'Escape') {
+            parar();
+            if (atual) mudar(() => concluirAtual());
+            else if (rascunho.length) { rascunho = []; redesenhar(); } else escolher(null);
+        }
+        else if (k === 'Backspace' && ferramenta === 'cabo' && rascunho.length) { parar(); rascunho.pop(); redesenhar(); }
+        else if (/^[irmf]$/i.test(k)) { parar(); definirOp(k.toUpperCase()); }
+        else if (k === 'l' || k === 'L') { parar(); alternarLV(); }
+        else if ((k === 'p' || k === 'P') && (modoMont === 'texto' || modoMont === 'pt')) { parar(); escolher(modoMont === 'texto' ? 'texto-p' : 'pt-p'); }
+        else if ((k === 'c' || k === 'C') && (modoMont === 'texto' || modoMont === 'pt')) { parar(); escolher(modoMont === 'texto' ? 'texto-c' : 'pt-c'); }
     }, true);
 
     // ── painel ──
@@ -358,56 +606,94 @@
 ` });
 
     const botao = (texto, onclick, attrs) => { const b = el('button', Object.assign({ type: 'button', text: texto }, attrs || {})); b.onclick = onclick; return b; };
-    const fonteRadios = ['zero:Do zero', 'leitor:Pela leitura (Leitor)', 'combinado:Pela leitura (Leitor + RN)'].map((s, i) => {
-        const [v, t] = s.split(':');
-        const r = el('input', { type: 'radio', name: 'mp-fonte', value: v }); if (!i) r.checked = true;
-        return el('label', {}, [r, document.createTextNode(' ' + t)]);
-    });
-    const botaoLer = botao('Ler e pré-montar', async () => {
-        const modo = painel.querySelector('input[name=mp-fonte]:checked').value;
-        if (modo === 'zero') {
-            if ((proj.pontos.length || proj.cabos.length) && !confirm('Começar do zero apaga a montagem atual. Continuar?')) return;
-            mudar(() => { proj = { nome: proj.nome, numero: proj.numero, pontos: [], cabos: [] }; selecao = null; });
-            return dizer('Montagem vazia. Use + Ponto e + Cabo.');
-        }
+    async function preMontar(modo) {
         if ((proj.pontos.length || proj.cabos.length) && !confirm('A leitura substitui a montagem atual. Continuar?')) return;
-        botaoLer.disabled = true; dizer('Lendo o desenho…');
+        botaoLeitor.disabled = botaoLeitorRN.disabled = true; dizer('Lendo o desenho…');
         try {
             const r = await lerDoDesenho(modo);
-            mudar(() => { proj.pontos = r.pontos; proj.cabos = r.cabos; selecao = null; });
+            mudar(() => { proj.pontos = r.pontos; proj.cabos = r.cabos; selecao = null; atual = null; });
             const falhas = [r.semPosicao ? r.semPosicao + ' linha(s) sem posição' : '', r.semGeometria ? r.semGeometria + ' cabo(s) sem geometria' : ''].filter(Boolean);
             dizer(r.pontos.length + ' ponto(s) e ' + r.cabos.length + ' cabo(s) lidos' + (r.textosSoltos ? ' dos textos do desenho (sem notas estruturadas)' : '') + (falhas.length ? ' · fora: ' + falhas.join(', ') : '') + '. Confira e complete.');
-            if (typeof fit === 'function' && proj.pontos.length) { /* o desenho já está enquadrado */ }
-        } catch (e) { dizer(e.message || String(e)); } finally { botaoLer.disabled = false; }
-    }, { title: 'Do zero: limpa a montagem. Pela leitura: usa as regras do Leitor (e as notas RN) como o Exportar .obra' });
+        } catch (e) { dizer(e.message || String(e)); } finally { botaoLeitor.disabled = botaoLeitorRN.disabled = false; }
+    }
+    const botaoLeitor = botao('Ler (Leitor)', () => preMontar('leitor'), { title: 'Pré-monta com as regras do Leitor, como o Exportar .obra' });
+    const botaoLeitorRN = botao('Ler (Leitor + RN)', () => preMontar('combinado'), { title: 'Pré-monta com o Leitor e as notas RN, como o Exportar .obra (Leitor + RN)' });
 
+    // ── modos e ferramentas ──
+    const MODOS = {
+        texto: { nome: 'Só texto', ferr: [
+            ['texto-p', 'Texto → Poste', 'Escolha a operação e clique nos textos dos postes (ex.: 9200D, N1): cada um entra no poste mais perto e fica colorido na hora. Clicar de novo tira (ou troca a operação).'],
+            ['texto-c', 'Texto → Cabo', 'Escolha a operação e clique nos textos dos cabos: cada um entra na linha de cabo mais perta e fica colorido na hora.']] },
+        pt: { nome: 'Texto + ponto/cabo', ferr: [
+            ['pt-p', 'Poste + textos', 'Clique no poste (símbolo), depois nos textos dele; Enter conclui e vai para o próximo poste.'],
+            ['pt-c', 'Cabo + textos', 'Clique na linha do cabo (na polilinha vale o trecho clicado), depois nos textos dele; Enter conclui e vai para o próximo.']] },
+        digitar: { nome: 'Digitar', ferr: [
+            ['ponto', '+ Ponto', 'Clique no desenho para criar um ponto (poste) e digite as linhas na lista. Pode encaixar no OSNAP.'],
+            ['cabo', '+ Cabo', 'Clique os vértices; segundo clique no mesmo lugar, Enter ou Concluir termina. Backspace volta um vértice.']] }
+    };
+    const COMUNS = [['selecionar', 'Selecionar', 'Clique num ponto, cabo ou texto marcado para editar na lista.'], ['apagar', 'Apagar', 'Clique num ponto, cabo ou texto marcado para tirá-lo do projeto.']];
+    const DICAS = {};
+    for (const m of Object.values(MODOS)) for (const f of m.ferr) DICAS[f[0]] = f[2];
+    for (const f of COMUNS) DICAS[f[0]] = f[2];
     const ferrBotoes = {};
-    const defFerr = [['ponto', '+ Ponto', 'Clique no desenho para criar um ponto (poste). Pode encaixar no OSNAP.'], ['cabo', '+ Cabo', 'Clique os vértices; segundo clique no mesmo lugar, Enter ou Concluir termina. Backspace volta um vértice.'],
-        ['selecionar', 'Selecionar', 'Clique num ponto ou cabo para editar na lista.'], ['apagar', 'Apagar', 'Clique num ponto ou cabo para apagá-lo.']];
-    const barraFerr = el('fieldset', { 'data-mini': '' }, [el('legend', { text: 'Ferramenta' })]);
-    for (const [id, t, dica] of defFerr) { const b = botao(t, () => escolher(ferramenta === id ? null : id), { 'aria-pressed': 'false', title: dica }); ferrBotoes[id] = b; barraFerr.append(b); }
-    const botaoConcluir = botao('Concluir cabo', () => concluirCabo(), { hidden: '' });
-    barraFerr.append(botaoConcluir);
+    const ferrArea = el('div', { class: 'mp-linha', style: 'flex-wrap:wrap' });
+    const radiosModo = Object.keys(MODOS).map(k => {
+        const r = el('input', { type: 'radio', name: 'mp-modo', value: k }); if (k === modoMont) r.checked = true;
+        r.onchange = () => { modoMont = k; renderFerr(); escolher(MODOS[k].ferr[0][0]); };
+        return el('label', {}, [r, document.createTextNode(' ' + MODOS[k].nome)]);
+    });
+    const botaoConcluir = botao('Concluir ⏎ próximo', () => concluir(), { hidden: '', title: 'Enter: conclui este poste/cabo e passa ao próximo' });
+    const chkSimbolo = el('input', { type: 'checkbox', checked: '' });
+    chkSimbolo.onchange = () => { semSimbolo = chkSimbolo.checked; };
+    const rotSimbolo = el('label', { class: 'mp-dim', title: 'Em Poste + textos: clicar onde não há símbolo cria o ponto naquele lugar' }, [chkSimbolo, document.createTextNode(' Poste sem símbolo: criar o ponto onde clicar')]);
+    function renderFerr() {
+        ferrArea.replaceChildren();
+        for (const k in ferrBotoes) delete ferrBotoes[k];
+        for (const [id, t, dica] of MODOS[modoMont].ferr.concat(COMUNS)) {
+            const b = botao(t, () => escolher(ferramenta === id ? null : id), { 'aria-pressed': String(id === ferramenta), title: dica });
+            ferrBotoes[id] = b; ferrArea.append(b);
+        }
+        ferrArea.append(botaoConcluir);
+        rotSimbolo.hidden = modoMont !== 'pt';
+    }
+    const barraFerr = el('fieldset', { 'data-mini': '' }, [el('legend', { text: 'Modo' }), ...radiosModo, ferrArea, rotSimbolo]);
     function escolher(id) {
+        if (atual && id !== ferramenta) mudar(() => concluirAtual());
         ferramenta = id; rascunho = []; cursor = null;
         for (const k in ferrBotoes) ferrBotoes[k].setAttribute('aria-pressed', String(k === id));
-        botaoConcluir.hidden = id !== 'cabo';
+        botaoConcluir.hidden = !(id === 'cabo' || id === 'pt-p' || id === 'pt-c');
         if (id && window.matchMedia && matchMedia('(max-width:700px)').matches) minimizar(true);   // celular: libera o desenho para tocar
         cv.style.cursor = id ? 'crosshair' : '';
-        if (id) dizer(defFerr.find(f => f[0] === id)[2] + ' Esc sai da ferramenta.');
+        if (id) dizer(DICAS[id] + ' Teclas: I R M F operação · L linha viva · P/C poste/cabo · Esc sai.');
         redesenhar();
     }
 
-    const opSel = el('select', { 'aria-label': 'Operação padrão das linhas novas' }, OPS.filter(o => !o.startsWith('*')).map(o => el('option', { value: o, text: o + ' · ' + NOME_OP[o] })));
-    opSel.value = 'I';
+    // operação das linhas novas: I R M F + linha viva (*)
+    const NOMES_BASE = { I: 'Instalar', R: 'Remover', M: 'Manter', F: 'Fictício' };
+    const opBotoes = {};
     const lv = el('input', { type: 'checkbox', id: 'mp-lv' });
-    const sincOp = () => { opPadrao = (lv.checked && opSel.value !== 'F' ? '*' : '') + opSel.value; gravar(); };
-    opSel.onchange = lv.onchange = sincOp;
+    function sincOp() {
+        opPadrao = (lvOn && opBase !== 'F' ? '*' : '') + opBase;
+        for (const k in opBotoes) opBotoes[k].setAttribute('aria-pressed', String(k === opBase));
+        lv.checked = lvOn; lv.disabled = opBase === 'F';
+        gravar();
+    }
+    function definirOp(b) { opBase = b; sincOp(); dizer('Operação: ' + opPadrao + ' · ' + NOME_OP[opPadrao]); }
+    function alternarLV() { if (opBase === 'F') return; lvOn = !lvOn; sincOp(); dizer('Operação: ' + opPadrao + ' · ' + NOME_OP[opPadrao]); }
+    lv.onchange = () => { lvOn = lv.checked; sincOp(); };
+    const linhaOps = el('div', { class: 'mp-linha', style: 'flex-wrap:wrap' });
+    for (const b of ['I', 'R', 'M', 'F']) {
+        const bt = botao(b + ' · ' + NOMES_BASE[b], () => definirOp(b), { 'aria-pressed': String(b === opBase), title: 'Tecla ' + b });
+        bt.style.borderLeft = '5px solid ' + corTela(b); opBotoes[b] = bt; linhaOps.append(bt);
+    }
     const legenda = el('div', { class: 'mp-leg' }, ['I', '*I', 'R', '*R', 'M', '*M'].map(o => { const s = el('span', { text: o + ' ' + NOME_OP[o].replace(/ \(linha viva\)/, ' LV') }); s.style.setProperty('--c', corTela(o)); return s; }));
-    const blocoOp = el('fieldset', { 'data-mini': '' }, [el('legend', { text: 'Operação das linhas novas' }), opSel, el('label', {}, [lv, document.createTextNode(' Linha viva (*)')]), legenda]);
+    const blocoOp = el('fieldset', { 'data-mini': '' }, [el('legend', { text: 'Operação dos textos novos' }), linhaOps, el('label', {}, [lv, document.createTextNode(' Linha viva (*) · tecla L')]), legenda]);
+    renderFerr(); sincOp();
 
     const chkCores = el('input', { type: 'checkbox', checked: '' });
-    chkCores.onchange = () => { coresLigadas = chkCores.checked; redesenhar(); draw(true); };
+    chkCores.onchange = () => { coresLigadas = chkCores.checked; draw(true); };
+    const chkLayers = el('input', { type: 'checkbox' });
+    chkLayers.onchange = () => { mostrarLayers = chkLayers.checked; draw(true); };
     const inNome = el('input', { type: 'text', maxlength: '120', placeholder: 'Nome da obra', 'aria-label': 'Nome da obra' });
     const inNumero = el('input', { type: 'text', maxlength: '40', placeholder: 'Número', 'aria-label': 'Número da obra', style: 'flex:0 0 90px' });
     inNome.oninput = () => { proj.nome = inNome.value; gravar(); }; inNumero.oninput = () => { proj.numero = inNumero.value; gravar(); };
@@ -427,9 +713,9 @@
             const pend = (obra.diagnostico || []).slice(0, 4);
             const nomeArq = (obra.nome_arquivo || 'montagem.obra').replace(/[^\w.\- ]+/g, '_').replace(/\.obra$/i, '') + '.obra';
             if (enviar) {
-                const ponte = window.OrcaViewPonte;
-                if (!ponte || !ponte.enviar(nomeArq, texto)) { dizer('Abra o OrçaView pelo OrçaCore para enviar; por aqui, baixe o .obra.'); return; }
-                dizer('Obra enviada ao OrçaCore.' + (pend.length ? ' Pendências: ' + pend.join(' · ') : ''));
+                const ponte = window.OrcaViewPonte, via = enviar === 'ir' ? 'ir' : 'enviar';
+                if (!ponte || !ponte[via](nomeArq, texto)) { dizer('Abra o OrçaView pelo OrçaCore para enviar; por aqui, baixe o .obra.'); return; }
+                dizer((via === 'ir' ? 'Indo para o OrçaCore…' : 'Obra enviada ao OrçaCore.') + (pend.length ? ' Pendências: ' + pend.join(' · ') : ''));
             } else {
                 baixarTexto(nomeArq, texto);
                 dizer('Arquivo ' + nomeArq + ' gerado.' + (pend.length ? ' Pendências: ' + pend.join(' · ') : ' Sem pendências de vínculo.'));
@@ -437,6 +723,7 @@
         } catch (e) { dizer(e.message || String(e)); }
     }
     const botaoBaixar = botao('Baixar .obra', () => exportar(false));
+    const botaoIr = botao('Ir para o OrçaCore', () => exportar('ir'), { title: 'Abre o Resumo do OrçaCore já preenchido com esta montagem (nas tabelas da tela, sem salvar: lá você salva numa obra ou não)' });
     const botaoEnviar = botao('Enviar ao OrçaCore', () => exportar(true), { title: 'Entrega ao Importar do Resumo (só quando o OrçaView foi aberto pelo OrçaCore)' });
     const botaoAbrir = botao('Abrir .obra…', () => entradaArq.click(), { title: 'Continua uma montagem salva pelo OrçaView' });
     const entradaArq = el('input', { type: 'file', accept: '.obra,.json,application/json', hidden: '' });
@@ -454,7 +741,7 @@
     const botaoDesfazer = botao('Desfazer', () => voltar(desfazer, refazer)), botaoRefazer = botao('Refazer', () => voltar(refazer, desfazer));
     const botaoLimpar = botao('Limpar', () => {
         if (!(proj.pontos.length || proj.cabos.length)) return;
-        if (confirm('Apagar toda a montagem?')) mudar(() => { proj.pontos = []; proj.cabos = []; selecao = null; });
+        if (confirm('Apagar toda a montagem?')) mudar(() => { proj.pontos = []; proj.cabos = []; selecao = null; atual = null; });
     });
 
     const botaoMini = botao('▾', () => minimizar(!painel.classList.contains('mini')), { 'aria-label': 'Recolher ou expandir o painel', title: 'Recolher (deixa só as ferramentas e libera o desenho)' });
@@ -462,14 +749,15 @@
     painel.append(
         el('div', { class: 'mp-barra' }, [el('h3', { text: 'Montar projeto' }), botaoMini, botao('×', () => abrirPainel(false), { 'aria-label': 'Fechar', title: 'Fechar (a montagem fica guardada)' })]),
         el('div', { class: 'mp-corpo' }, [
-            el('fieldset', {}, [el('legend', { text: 'Origem' }), ...fonteRadios, botaoLer]),
             barraFerr, blocoOp,
-            el('label', { class: 'mp-dim' }, [chkCores, document.createTextNode(' Cores da AuditaLayers (o resto do desenho fica branco)')]),
+            el('fieldset', {}, [el('legend', { text: 'Pré-montar pela leitura' }), botaoLeitor, botaoLeitorRN]),
+            el('label', { class: 'mp-dim' }, [chkCores, document.createTextNode(' Cores da AuditaLayers (só o que está no projeto; o resto fica branco)')]),
+            el('label', { class: 'mp-dim' }, [chkLayers, document.createTextNode(' Mostrar também as notas já coloridas pelas layers POSTE_*')]),
             el('div', { class: 'mp-linha' }, [botaoDesfazer, botaoRefazer, botaoLimpar]),
             resumoEl, lista]),
         el('div', { class: 'mp-rodape' }, [
             el('div', { class: 'mp-linha' }, [inNome, inNumero]),
-            el('div', { class: 'mp-linha' }, [botaoBaixar, botaoEnviar, botaoAbrir, entradaArq]),
+            el('div', { class: 'mp-linha' }, [botaoIr, botaoBaixar, botaoEnviar, botaoAbrir, entradaArq]),
             aviso]));
     painel.addEventListener('keydown', e => e.stopPropagation());
     painel.addEventListener('keyup', e => e.stopPropagation());
@@ -571,7 +859,7 @@
     function abrirPainel(on) {
         aberto = on; painel.hidden = !on;
         if (botaoTopo) botaoTopo.setAttribute('aria-pressed', String(on));
-        if (!on) escolher(null);
+        if (!on) { if (atual) mudar(() => concluirAtual()); escolher(null); }
         draw(true);
         if (on) listar();
     }
@@ -588,19 +876,19 @@
             const salvo = JSON.parse(localStorage.getItem('orcaview-montar-v1') || 'null');
             if (salvo && salvo.proj && Array.isArray(salvo.proj.pontos) && Array.isArray(salvo.proj.cabos)) {
                 proj = salvo.proj;
-                if (OPS.includes(salvo.opPadrao)) { opPadrao = salvo.opPadrao; opSel.value = opPadrao.replace('*', ''); lv.checked = opPadrao.startsWith('*'); }
+                if (OPS.includes(salvo.opPadrao)) { opBase = salvo.opPadrao.replace('*', ''); lvOn = salvo.opPadrao.startsWith('*'); sincOp(); }
                 inNome.value = proj.nome || ''; inNumero.value = proj.numero || '';
             }
         } catch (e) { /* armazenamento indisponível ou corrompido: começa vazio */ }
         atualizarResumo();
-        const ponte = window.OrcaViewPonte;
-        botaoEnviar.disabled = !(ponte && ponte.integrado && ponte.integrado());
-        setInterval(() => { const p = window.OrcaViewPonte; botaoEnviar.disabled = !(p && p.integrado && p.integrado()); }, 1500);
+        const sincIntegrado = () => { const p = window.OrcaViewPonte, on = !!(p && p.integrado && p.integrado()); botaoEnviar.disabled = botaoIr.disabled = !on; botaoIr.hidden = !on; };
+        sincIntegrado();
+        setInterval(sincIntegrado, 1500);
     }
     window.OrcaViewMontar = {
         COR, OPS, deLeitura, linhasDoModelo, gerarObra, lerDoDesenho,
         estado: () => proj, definir: p => { proj = p; selecao = null; listar(); redesenhar(); },
-        abrir: on => abrirPainel(on !== false), escolher
+        abrir: on => abrirPainel(on !== false), escolher, definirOp, alternarLV, marcarTexto, concluir
     };
     montar();
 })();

@@ -75,6 +75,7 @@ def test_pdf_melhorado_260_embutido_e_valido(orcaview, tmp_path):
     r = subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert "'HATCH'" in pdf and "SOLID" in pdf and "[41," in pdf and "fluxoDeCores" in pdf
+    assert "function trechosPorCor" in pdf and "function posDoTexto" in pdf          # item com trechos de cores diferentes é dividido (não herda a cor do vizinho)
 
 
 def test_montar_projeto_260_embutido_cores_e_contrato(orcaview, tmp_path):
@@ -97,8 +98,12 @@ def test_montar_projeto_260_embutido_cores_e_contrato(orcaview, tmp_path):
         assert op in montar
     for exigido in ("prepararExportacao41(modo, true)", "prepararExportacao41(modo, false)", "montarObraCad(base,", "orcaview_montagem", "grupoDecl", "grupoDe: gid"):
         assert exigido in montar, exigido
+    # modos do plugin («Selecionar poste / cabo»): só texto, texto + ponto/cabo (Enter vai ao próximo) e digitar; texto escolhido fica colorido na hora
+    for exigido in ("Só texto", "Texto + ponto/cabo", "'texto-p'", "'texto-c'", "'pt-p'", "'pt-c'", "function marcarTexto", "function clicarPt",
+                    "function concluirAtual", "aplicarCores", "Pré-montar pela leitura", "definirOp"):
+        assert exigido in montar, exigido
     ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
-    assert "window.OrcaViewPonte = { enviar: enviarAoOrcaCore" in ponte                                 # «Enviar ao OrçaCore» do Montar projeto
+    assert "window.OrcaViewPonte = {" in ponte and "enviar: enviarAoOrcaCore" in ponte                                 # «Enviar ao OrçaCore» do Montar projeto
 
 
 def test_obra_montada_no_orcaview_e_importavel_no_orcacore():
@@ -118,6 +123,18 @@ def test_obra_montada_no_orcaview_e_importavel_no_orcacore():
     assert {r["operacao"] for r in membros} == {"I", "R", "*I"}                                         # instalar, remover e linha viva
     assert all(r["entidade"] == "CABO" and len(r["_geo"]) >= 2 and r["_geoTipo"] == "MT" and r["ativo"].endswith(" m") for r in cabos)
     assert any(c.get("vinculoEstruturas") for c in cabos)                                               # vínculo cabo ↔ estrutura calculado pelas regras
+
+
+def test_obra_montada_por_texto_e_poste_no_orcaview_e_importavel():
+    """Fluxo «Texto + ponto/cabo» (clica no poste, nos textos, Enter; depois no cabo): gerado de verdade no Chromium."""
+    from services import obras_arquivo as oa
+    env = json.loads(_ler(RAIZ, "tests", "fixtures", "orcaview_montagem_texto.obra"))
+    pronta = oa.validar_importacao(env, "081")
+    assert pronta["dados"]["outros"] == env["dados"]["outros"] and pronta["dados"]["cabos"] == env["dados"]["cabos"]
+    outros, (cabo,) = env["dados"]["outros"], env["dados"]["cabos"]
+    membros = [r for r in outros if not r.get("grupoDecl")]
+    assert [(r["ativo"], r["operacao"], r["entidade"]) for r in membros] == [("9200D, N1", "I", "POSTE"), ("12600D", "R", "POSTE"), ("N3", "R", "ESTRUTURA")]
+    assert cabo["_geo"] == [[1000, 2000], [1040, 2000]] and cabo["ativo"] == "3xA35P(7,94)-13,8kV 40 m" and cabo["vinculoEstruturas"]
 
 
 def test_rotas_orcaview_e_baixar():
@@ -161,8 +178,23 @@ const f = (n, c) => new File([c || 'x'], n);
 """
     r = subprocess.run([NODE, "-e", script, os.path.join(STATIC, "orcaview_app.js")], capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == {"a.dxf": ["dxf", "a.dxf", False], "a.json": ["json", "a.json", False], "a.obra": ["json", "a.obra", False], "a.pdf": ["aviso", None, True],
+    assert json.loads(r.stdout) == {"a.dxf": ["dxf", "a.dxf", False], "a.json": ["json", "a.json", False], "a.obra": ["json", "a.obra", False], "a.pdf": ["pdf", "a.pdf", False],
                                     "a.txt": ["aviso", None, True], "dwgSemConversor": "aviso", "dwg": ["dwg-convertido", "Obra.dxf", "Obra.DWG", 3], "nenhum": None}
+
+
+def test_pdf_abre_no_orcaview_e_ir_para_o_orcacore_263():
+    """TASK-263: PDF do «Visualizador» chega ao OrçaView (que pergunta a página); «Ir para o OrçaCore» enche o Resumo com a montagem."""
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    assert "d.formato === 'pdf'" in ponte and "$('arquivoPdf48')" in ponte and "entrada.files = dt.files" in ponte
+    assert "ir: (nomeArquivo, texto)" in ponte and "ir: true" in ponte
+    montar = _ler(RAIZ, "tools", "orcaview", "montar.js")
+    assert "'Ir para o OrçaCore'" in montar and "exportar('ir')" in montar
+    app = _ler(STATIC, "orcaview_app.js")
+    assert "function irParaOrcaCore" in app and "orcaview_obra_pendente" in app and "if (d.ir) return irParaOrcaCore(d)" in app
+    resumo = _ler(STATIC, "resumo.js")
+    assert "window.carregarObraDoOrcaView = carregarObraDoOrcaView" in resumo
+    assert "restoreObraSnapshot(d.dados)" in resumo.split("async function carregarObraDoOrcaView")[1].split("window.carregarObraDoOrcaView")[0]
+    assert "localStorage.getItem('orcaview_obra_pendente')" in resumo and "localStorage.removeItem('orcaview_obra_pendente')" in resumo
 
 
 def test_ponte_so_age_integrada_e_usa_as_rotas_do_orcacore():
