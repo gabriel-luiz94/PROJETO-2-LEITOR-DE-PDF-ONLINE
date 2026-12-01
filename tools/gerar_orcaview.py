@@ -1,0 +1,57 @@
+"""
+tools/gerar_orcaview.py — gera static/orcaview/orcaview.html (OrçaView) a partir do HTML do CADSuite Web (v29.29) (TASK-259).
+
+    python tools/gerar_orcaview.py caminho/CADSuite_v29_29.html
+
+O que muda no arquivo original (nada além disto):
+  1. Nome visível: «CADSuite» → «OrçaView» (título, cabeçalho, dicas, origem do .obra, diálogo de salvar). Identificadores internos — chaves de
+     localStorage, `cadsuiteFile`/`cadsuitePatch` dos JSON, aplicativos XDATA (CADSUITE_*) — ficam como estão: os arquivos já gravados continuam abrindo.
+  2. O .obra exportado leva o código do projeto do OrçaCore quando integrado (`window.__orcaviewProjeto`), senão '081' como antes.
+  3. tools/orcaview/ponte.js é colocada num <script> no fim: ponte com o OrçaCore (regras do projeto, «Ler com o OrçaCore», «Enviar ao OrçaCore»).
+     Fora do OrçaCore ela não faz nada.
+O motor DWG (GNU LibreDWG/WASM, GPL-3.0-or-later) e o pdf.js (Apache-2.0) seguem embutidos, com as licenças do original.
+"""
+import os
+import sys
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SAIDA = os.path.join(RAIZ, "static", "orcaview", "orcaview.html")           # fora de static/*.html: é um arquivo avulso (distribuível), não uma tela do OrçaCore
+PONTE = os.path.join(RAIZ, "tools", "orcaview", "ponte.js")
+
+# (antes, depois, quantas vezes aparece) — conferido: se o original mudar, o gerador para em vez de gerar um arquivo diferente do esperado
+TROCAS = [
+    ("<title>CADSuite Web v29.29</title>", "<title>OrçaView</title>", 1),
+    ("<header><strong>CADSuite v29</strong>", "<header><strong>OrçaView</strong>", 1),
+    ("brand.textContent='CADSuite';brand.title='CADSuite Web v26.2';", "brand.textContent='OrçaView';brand.title='OrçaView';", 1),
+    ("brand.title='CADSuite Web v29.29';", "brand.title='OrçaView';", 1),
+    ("querySelector('strong').title='CADSuite Web v29.29';", "querySelector('strong').title='OrçaView';", 1),
+    ("description:'Projeto CADSuite JSON'", "description:'Projeto OrçaView JSON'", 1),
+    ("arquivo.origem='CADSuite RN'", "arquivo.origem='OrçaView RN'", 1),
+    ("obra.arquivo.origem='CADSuite Leitor + RN'", "obra.arquivo.origem='OrçaView Leitor + RN'", 1),
+    ("pacote de Pernambuco incluído no CADSuite", "pacote de Pernambuco incluído no OrçaView", 1),
+    ("projeto:'081',nome,exportado_em", "projeto:(window.__orcaviewProjeto||'081'),nome,exportado_em", 1),
+]
+
+
+def gerar(origem: str, saida: str = SAIDA) -> str:
+    with open(origem, encoding="utf-8") as f:
+        html = f.read()
+    for antes, depois, n in TROCAS:
+        achou = html.count(antes)
+        if achou != n:
+            raise SystemExit(f"O CADSuite mudou: «{antes[:60]}…» aparece {achou}x (esperado {n}x). Revise tools/gerar_orcaview.py.")
+        html = html.replace(antes, depois)
+    with open(PONTE, encoding="utf-8") as f:
+        ponte = f.read()
+    if "</script>" in ponte:
+        raise SystemExit("A ponte não pode conter </script>.")
+    html = html.rstrip("\n") + '\n<script id="orcacore-ponte">\n' + ponte + "</script>\n"
+    with open(saida, "w", encoding="utf-8", newline="\n") as f:
+        f.write(html)
+    return saida
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    print(gerar(sys.argv[1]))

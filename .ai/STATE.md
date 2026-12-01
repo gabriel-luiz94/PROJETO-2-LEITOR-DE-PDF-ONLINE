@@ -103,6 +103,7 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 
 ## Implementado
 
+- [x] [TASK-259](tasks/TASK-259-01-12-2026.md) — OrçaView (CADSuite Web renomeado) dentro do OrçaCore: /orcaview, «Baixar OrçaView», «Visualizador» (Leitor/Resumo), ponte com as regras e o leitor do projeto, enviar a obra ao Resumo. Validação no Windows/celular pendente.
 - [x] [TASK-258](tasks/TASK-258-01-12-2026.md) — Fase 1 do OrçaView: DWG→DXF no navegador (LibreDWG/WASM em Worker), CloudConvert como reserva. Falta validar com um DWG real do usuário.
 - [x] [TASK-254](tasks/TASK-254-27-11-2026.md) — Exibição: mostrar/ocultar grupos, fictícios e comentários na tabela Demais ativos.
 - [x] [TASK-255](tasks/TASK-255-27-11-2026.md) — Conversor local para gráficos de proxies CADSuite. Validação no Windows pendente.

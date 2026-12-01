@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-01 — OrçaView (CADSuite Web renomeado) integrado ao OrçaCore
+
+`static/orcaview/orcaview.html` = CADSuite Web v29.29 renomeado (arquivo único; JSON/DXF/DWG/PDF; DWG por LibreDWG/WASM, PDF por pdf.js; licenças embutidas), gerado por `tools/gerar_orcaview.py` com a ponte `tools/orcaview/ponte.js`. Servido em `/orcaview` e baixável em `/orcaview/baixar`. **Botões:** «Baixar OrçaView» e «OrçaView» ao lado do «Plugin nanoCAD» (Leitor); «Visualizador» ao lado de «Ler projeto» (Resumo, abre como visualização minimizável) e ao lado de «Extrair Dados» (Leitor, tela cheia). **Ponte (só quando servido pelo OrçaCore, com login e projeto):** usa as regras do projeto do OrçaCore no lugar das de Pernambuco embutidas; «Ler com o OrçaCore» manda o DXF/DWG aberto ao leitor do OrçaCore (`/upload`, o mais atualizado) e monta a obra com as regras do projeto; «Enviar ao OrçaCore» entrega o `.obra` ao Importar JSON do Resumo (no Leitor, baixa o arquivo). O DWG vindo do OrçaCore é convertido pelo conversor local (TASK-258). Baixado e aberto fora do OrçaCore, o OrçaView funciona sozinho (celular/offline). [TASK-259](tasks/TASK-259-01-12-2026.md).
+
 ## 2026-12-01 — DWG lido no próprio navegador (fase 1 do OrçaView)
 
 O `.dwg` deixa de depender do CloudConvert: `static/dwg_local.js` + `static/dwg_worker.js` convertem DWG → DXF no navegador com GNU LibreDWG 0.9.6 (WebAssembly, `static/vendor/libredwg/`, GPL-3.0-or-later, licença e fonte junto) num Web Worker — sem internet, sem chave, o desenho não sai do computador. O DXF gerado segue pelo `/upload` de sempre (Leitor e «Ler projeto» do Resumo). O CloudConvert fica como reserva: se o conversor local falhar, o servidor tenta e a mensagem mostra as duas causas. Motor trazido do CADSuite Web v29.29. [TASK-258](tasks/TASK-258-01-12-2026.md).

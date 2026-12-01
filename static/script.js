@@ -257,6 +257,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const fileName = document.getElementById('file-name');
     const removeBtn = document.getElementById('remove-file');
     const extractBtn = document.getElementById('extract-btn');
+    const visualizarBtn = document.getElementById('visualizar-orcaview');                  // TASK-259: abre o arquivo escolhido no OrçaView
+    if (visualizarBtn) visualizarBtn.addEventListener('click', () => { if (currentFile && window.OrcaViewApp) window.OrcaViewApp.abrir(currentFile); });
     const spinner = document.getElementById('loading-spinner');
     const resultsSection = document.getElementById('results-section');
     const tableBody = document.getElementById('table-body');
@@ -390,6 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 uploadZone.classList.add('hidden');
                 fileInfo.classList.remove('hidden');
                 extractBtn.classList.remove('hidden');
+                if (visualizarBtn) visualizarBtn.classList.remove('hidden');
                 resultsSection.classList.add('hidden');
             } else {
                 alert("Selecione um arquivo PDF, DXF ou DWG.");
@@ -403,6 +406,7 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadZone.classList.remove('hidden');
         fileInfo.classList.add('hidden');
         extractBtn.classList.add('hidden');
+        if (visualizarBtn) visualizarBtn.classList.add('hidden');
         resultsSection.classList.add('hidden');
         extractedDataCache = [];
         userFields = {};
