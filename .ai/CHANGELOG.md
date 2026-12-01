@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-01 — OrçaView: Montar projeto no estilo do plugin (TASK-262)
+
+Modos **Só texto** (operação + clique nos textos → poste/cabo mais perto) e **Texto + ponto/cabo** (poste/cabo + textos, Enter vai ao próximo), com cada texto escolhido colorido na hora pela operação (AuditaLayers) e o resto branco; **Digitar** e **Pré-montar pela leitura** continuam. [TASK-262](tasks/TASK-262-01-12-2026.md).
+
 ## 2026-12-01 — OrçaView: «Montar projeto» (TASK-261)
 
 `tools/orcaview/montar.js`: painel para montar pontos, cabos e linhas I/R/M (e *I/*R/*M) em cima do desenho, do zero ou pela leitura (Leitor ou Leitor + RN, via `prepararExportacao41`); cores da AuditaLayers com o resto branco; vínculo pelas regras (`montarObraCad`); saída `.obra` (grupos `@P1`, `_poste`, `_geo`) para baixar ou **Enviar ao OrçaCore**. [TASK-261](tasks/TASK-261-01-12-2026.md).

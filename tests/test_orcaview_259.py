@@ -97,6 +97,10 @@ def test_montar_projeto_260_embutido_cores_e_contrato(orcaview, tmp_path):
         assert op in montar
     for exigido in ("prepararExportacao41(modo, true)", "prepararExportacao41(modo, false)", "montarObraCad(base,", "orcaview_montagem", "grupoDecl", "grupoDe: gid"):
         assert exigido in montar, exigido
+    # modos do plugin («Selecionar poste / cabo»): só texto, texto + ponto/cabo (Enter vai ao próximo) e digitar; texto escolhido fica colorido na hora
+    for exigido in ("Só texto", "Texto + ponto/cabo", "'texto-p'", "'texto-c'", "'pt-p'", "'pt-c'", "function marcarTexto", "function clicarPt",
+                    "function concluirAtual", "aplicarCores", "Pré-montar pela leitura", "definirOp"):
+        assert exigido in montar, exigido
     ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
     assert "window.OrcaViewPonte = { enviar: enviarAoOrcaCore" in ponte                                 # «Enviar ao OrçaCore» do Montar projeto
 
@@ -118,6 +122,18 @@ def test_obra_montada_no_orcaview_e_importavel_no_orcacore():
     assert {r["operacao"] for r in membros} == {"I", "R", "*I"}                                         # instalar, remover e linha viva
     assert all(r["entidade"] == "CABO" and len(r["_geo"]) >= 2 and r["_geoTipo"] == "MT" and r["ativo"].endswith(" m") for r in cabos)
     assert any(c.get("vinculoEstruturas") for c in cabos)                                               # vínculo cabo ↔ estrutura calculado pelas regras
+
+
+def test_obra_montada_por_texto_e_poste_no_orcaview_e_importavel():
+    """Fluxo «Texto + ponto/cabo» (clica no poste, nos textos, Enter; depois no cabo): gerado de verdade no Chromium."""
+    from services import obras_arquivo as oa
+    env = json.loads(_ler(RAIZ, "tests", "fixtures", "orcaview_montagem_texto.obra"))
+    pronta = oa.validar_importacao(env, "081")
+    assert pronta["dados"]["outros"] == env["dados"]["outros"] and pronta["dados"]["cabos"] == env["dados"]["cabos"]
+    outros, (cabo,) = env["dados"]["outros"], env["dados"]["cabos"]
+    membros = [r for r in outros if not r.get("grupoDecl")]
+    assert [(r["ativo"], r["operacao"], r["entidade"]) for r in membros] == [("9200D, N1", "I", "POSTE"), ("12600D", "R", "POSTE"), ("N3", "R", "ESTRUTURA")]
+    assert cabo["_geo"] == [[1000, 2000], [1040, 2000]] and cabo["ativo"] == "3xA35P(7,94)-13,8kV 40 m" and cabo["vinculoEstruturas"]
 
 
 def test_rotas_orcaview_e_baixar():
