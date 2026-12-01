@@ -255,16 +255,17 @@ def test_roteiro_das_macros(mapa_falso):
     assert linhas(ed, "10.", 3, 6) == [["TIPO", "CODIGO", "QTD", "CENTRO", "DESCRIÇÃO"], ["M", 3428086.0, 3.0, 1600.0, "PARAFUSO ICP"],
                                        ["N", "SDEMU3203II", 1.0, 1000.0, "INST ICP"], [None] * 5]
     assert ed.ler("10.", ["C50"]) == {"C50": None}
-    assert linhas(ed, "ODI", 11, 15) == [["M", 3428086.0, 3.0, 1600.0, "PARAFUSO ICP"], ["N", "SDEMU3203II", 1.0, 1000.0, "INST ICP"],
-                                         ["M", 3428086.0, 1.0, 1600.0, "PARAFUSO"], ["M", 2402002.0, 3.0, 1600.0, "CARTUCHO"],     # avulsos no fim
+    assert linhas(ed, "ODI", 11, 14) == [["M", 3428086.0, 4.0, 1600.0, "PARAFUSO ICP"],      # a ICP deu 3: corrigido na linha para o orçamento
+                                         ["N", "SDEMU3203II", 1.0, 1000.0, "INST ICP"],
+                                         ["M", 2402002.0, 3.0, 1600.0, "CARTUCHO"],          # a ICP não gera: avulso no fim
                                          [None] * 5]
     assert ed.ler("ODI", ["C30"]) == {"C30": None}
     # DESAT2 + Gerar Material: DESAT3 calculada → ODD (cabeçalho na linha 10), avulso no fim
     assert linhas(ed, "DESAT2", 2, 2, "BCDEF") == [["POSTE", "POSTE_DT", "PT_DT_9 A 14 METROS", 1.0, "LM"]]
     assert linhas(ed, "ODD", 10, 14) == [["TIPO", "CÓDIGO", "QTD", "CENTRO", "DESCRIÇÃO DO MATERIAL"], ["N", "SDEMU1004RD", 1.0, 1000.0, "RETIRAR POSTE ICP"],
-                                         ["M", 7930005.0, 2.0, 1600.0, "SUCATA ICP"], ["M", 7901004.0, 0.6, 1600.0, "FERRO"], [None] * 5]
-    assert r["resumo"]["odi"]["avulsos"] == 2 and r["resumo"]["odd"] == {"gerados": 2, "avulsos": 1, "lista_avulsos": r["resumo"]["odd"]["lista_avulsos"]}
-    assert any("7930005" in a and "ficou o da ICP" in a for a in r["avisos"])                  # a ICP gera a mais: fica e avisa
+                                         ["M", 7930005.0, 1.0, 1600.0, "SUCATA ICP"], ["M", 7901004.0, 0.6, 1600.0, "FERRO"], [None] * 5]
+    assert {k: v for k, v in r["resumo"]["odi"].items() if k != "lista_avulsos"} == {"gerados": 2, "ajustados": 1, "removidos": 0, "avulsos": 1}
+    assert any("7930005" in a and "corrigida" in a for a in r["avisos"])                       # a ICP gera a mais: corrigido e avisado
     assert any("G9 travado" in a for a in r["avisos"]) and any("ATR_TEMP" in a for a in r["avisos"])
 
 
@@ -289,11 +290,14 @@ def test_arquivo_que_nao_e_icp():
         preencher_icp(montar_xlsb({"X": {}}), [], [], [], {})
 
 
-def test_avulsos_e_sobras():
-    from services.icp_preencher import _avulsos
-    orc = {"2202040": {"tipo": "M", "qtd": 32.05, "desc": ""}, "SDETU5011SI": {"tipo": "N", "qtd": 1, "desc": "D"}}
-    av, avisos = _avulsos(orc, [["M", 2202040.0, 32.0486, 1600.0, ""], ["M", 400057.0, 3.0, 1600.0, ""]], "ODI")
-    assert av == [("N", "SDETU5011SI", 1, "D")] and avisos == ["ODI: a ICP gera 400057 ×3, o orçamento tem 0 (ficou o da ICP)"]
+def test_ajuste_manual_deixa_a_lista_igual_ao_orcamento():
+    from services.icp_preencher import _ajustar
+    orc = {"2202040": {"tipo": "M", "qtd": 32.05, "desc": ""}, "SDETU5011SI": {"tipo": "N", "qtd": 1, "desc": "D"}, "3428086": {"tipo": "M", "qtd": 2, "desc": "P"}}
+    icp = [["M", 400057.0, 3.0, 1600.0, "PARA-RAIOS"], ["M", 2202040.0, 32.0486, 1600.0, "CABO"], ["M", 3428086.0, 5.0, 1600.0, "PAR"], ["M", 3428086.0, 1.0, 1600.0, "PAR"]]
+    final, av, avisos, cont = _ajustar(orc, icp, "ODI")
+    assert final == [("M", 2202040.0, 32.05, 1600.0, "CABO"), ("M", 3428086.0, 2.0, 1600.0, "PAR"), ("N", "SDETU5011SI", 1, 1000, "D")]
+    assert cont == {"ajustados": 2, "removidos": 2} and av == [("N", "SDETU5011SI", 1, 1000, "D")]
+    assert len(avisos) == 3 and "400057" in avisos[0] and "apagada" in avisos[0]               # o arredondamento do cabo não gera aviso
 
 
 def test_altura_do_poste_ambigua():
@@ -338,7 +342,7 @@ def test_rota_exportar_icp(client):
     r = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps(dados)})
     assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.ms-excel.sheet.binary")
     info = json.loads(base64.b64decode(r.headers["X-ICP-Avisos"]))
-    assert info["resumo"]["odi"] == {"gerados": 2, "avulsos": 2} and info["passos"][0] == "LIMPAR TUDO"
+    assert info["resumo"]["odi"] == {"gerados": 2, "ajustados": 1, "removidos": 0, "avulsos": 1} and info["passos"][0] == "LIMPAR TUDO"
     assert XlsbEditor(r.content).ler("DASHBORD", ["C4"]) == {"C4": "BOA VIAGEM"}           # local vem da obra quando o cabeçalho não tem
     sem_pedido = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps({"odi": ODI})})
     assert sem_pedido.status_code == 400 and "Montar Orçamento" in sem_pedido.json()["detail"]

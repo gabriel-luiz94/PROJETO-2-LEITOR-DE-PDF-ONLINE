@@ -8,8 +8,8 @@ Roteiro (cada botão é reproduzido por services/icp_macros.py, que lê o que a 
 4. Componentes: quantidade de cada bloco (coluna A) e fatores G que mudam nas abas de estrutura e de cabo (services/icp_mapa.mapear_odi).
 5. GERAR LISTA e ENVIAR ODI: a lista da Mat_Base_2 (calculada pelas fórmulas da ICP) vai para a "10." e para a ODI.
 6. DESAT2 (tipo, categoria, item, qtd, LM/LV — services/icp_mapa.mapear_odd) e Gerar Material: a lista da DESAT3 vai para a ODD.
-7. AVULSOS no fim da ODI e da ODD: o que o orçamento tem e a ICP não gerou (ou gerou a menos). O que a ICP gera a mais fica (como ficaria
-   para quem preenche à mão) e vai nos avisos.
+7. Ajustes "à mão" (TASK-267): a ODI e a ODD ficam IGUAIS ao orçamento — quantidade corrigida na linha que a ICP gerou diferente, linha apagada
+   quando o orçamento não tem o código, e AVULSOS no fim para o que a ICP não gerou. Cada correção vai nos avisos.
 
 O arquivo é editado no próprio .xlsb (services/icp_xlsb.py): macros, botões e Power Pivot continuam lá; o Excel recalcula ao abrir.
 Rodar de novo "Enviar ODI"/"Gerar Material" na ICP refaz as listas e apaga os avulsos (é o comportamento da ICP).
@@ -75,23 +75,36 @@ def _somar(linhas):
     return tot
 
 
-def _avulsos(orcado, lista_icp, rotulo):
-    """O que o orçamento tem e a lista da ICP não (ou tem a menos): [(tipo, codigo, qtd, desc)]; avisos do que a ICP gera a mais."""
-    icp = {}
+def _ajustar(orcado, lista_icp, rotulo):
+    """Lista final = o orçamento, partindo da lista que a ICP gerou e corrigindo como faria quem ajusta à mão:
+    - código da ICP que o orçamento tem: a quantidade da linha vira a do orçamento (o que a ICP repetir do mesmo código sai);
+    - código que o orçamento não tem: a linha sai (as de baixo sobem);
+    - código do orçamento que a ICP não gerou: avulso no fim (descrição do orçamento).
+    Devolve (linhas [(tipo, codigo, qtd, centro, desc)], avulsos, avisos dos ajustes)."""
+    final, avisos, vistos = [], [], set()
+    removidos = ajustados = 0
     for l in lista_icp:
-        q = l[2]
-        if isinstance(q, (int, float)) and not isinstance(q, bool):
-            icp[_cod(l[1])] = icp.get(_cod(l[1]), 0.0) + float(q)
-    avulsos, avisos = [], []
-    for cod, t in orcado.items():
-        falta = round(t["qtd"] - icp.get(cod, 0.0), 6)
-        if falta > max(0.01, 0.001 * t["qtd"]):                        # sobra de arredondamento (a ICP arredonda a 2 casas) não vira avulso
-            avulsos.append((t["tipo"], cod, round(falta, 4), t["desc"]))
-    for cod, q in icp.items():
-        a_mais = round(q - orcado.get(cod, {"qtd": 0.0})["qtd"], 6)
-        if a_mais > max(0.01, 0.001 * q):
-            avisos.append(f"{rotulo}: a ICP gera {cod} ×{_n(q)}, o orçamento tem {_n(orcado.get(cod, {'qtd': 0})['qtd'])} (ficou o da ICP)")
-    return avulsos, avisos
+        cod = _cod(l[1])
+        q = l[2] if isinstance(l[2], (int, float)) and not isinstance(l[2], bool) else 0.0
+        if cod not in orcado:
+            removidos += 1
+            avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}, o orçamento não tem: linha apagada")
+            continue
+        if cod in vistos:
+            removidos += 1
+            avisos.append(f"{rotulo}: {cod} — a ICP gerou outra linha do mesmo código ({_n(q)}): apagada (o total ficou na primeira)")
+            continue
+        vistos.add(cod)
+        alvo = round(orcado[cod]["qtd"], 6)
+        if abs(alvo - q) > 1e-6:
+            ajustados += 1
+            if abs(alvo - q) > max(0.01, 0.001 * abs(alvo)):           # arredondamento (a ICP arredonda a 2 casas) não precisa de aviso
+                avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}, o orçamento tem {_n(alvo)}: quantidade corrigida na linha")
+        final.append((l[0], l[1], alvo, l[3], l[4]))
+    avulsos = [(t["tipo"], cod, round(t["qtd"], 6), CENTRO[t["tipo"]], t["desc"]) for cod, t in orcado.items()
+               if cod not in vistos and abs(t["qtd"]) > 1e-9]
+    final += [(t, _codigo_celula(c), q, ce, d) for t, c, q, ce, d in avulsos]
+    return final, avulsos, avisos, {"ajustados": ajustados, "removidos": removidos}
 
 
 def _n(x):
@@ -199,18 +212,19 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None) -> dict:
         avisos.append(f"{s['ativo']} ({s['modo']}): sem item na DESAT da ICP, itens lançados como avulsos na ODD")
     lista_odd = icp.gerar_odd() if local else []
 
-    # 7. avulsos no fim das listas
+    # 7. ajustes "à mão": a ODI e a ODD ficam iguais ao orçamento (quantidade corrigida na linha, linha a mais apagada, avulso no fim)
     resumo = {"blocos": blocos, "desat2": len(linhas_desat), "contrato": _texto(icp.valor("DASHBORD", "B10")) if local else ""}
     for aba, linhas, lista in (("ODI", odi, lista_odi), ("ODD", odd, lista_odd)):
-        av, extra = _avulsos(_somar(linhas), lista, aba)
-        avisos += extra
-        inicio = LINHA_LISTA + len(lista)
-        for i, (tipo, cod, q, desc) in enumerate(av):
-            r = inicio + i
-            for col, v in (("C", tipo), ("D", _codigo_celula(cod)), ("E", q), ("F", CENTRO[tipo]), ("G", desc)):
+        final, av, ajustes, cont = _ajustar(_somar(linhas), lista, aba)
+        avisos += ajustes
+        for i, (tipo, cod, q, centro, desc) in enumerate(final):
+            r = LINHA_LISTA + i
+            for col, v in (("C", tipo), ("D", cod), ("E", q), ("F", centro), ("G", desc)):
                 icp.escrever(aba, f"{col}{r}", v)
-        resumo[aba.lower()] = {"gerados": len(lista), "avulsos": len(av),
-                               "lista_avulsos": [{"tipo": t, "codigo": c, "qtd": q, "desc": d} for t, c, q, d in av]}
+        if len(lista) > len(final):                                    # sobraram linhas da lista da ICP (linhas apagadas): limpa o fim
+            icp.limpar(aba, f"C{LINHA_LISTA + len(final)}:G{LINHA_LISTA + len(lista) - 1}")
+        resumo[aba.lower()] = {"gerados": len(lista) - cont["removidos"], "ajustados": cont["ajustados"], "removidos": cont["removidos"], "avulsos": len(av),
+                               "lista_avulsos": [{"tipo": t, "codigo": c, "qtd": q, "desc": d} for t, c, q, _ce, d in av]}
     avisos += icp.avisos
     if icp.livro.nao_suportadas:
         avisos.append(f"{len(icp.livro.nao_suportadas)} fórmula(s) da ICP não calculadas aqui (ex.: {sorted(icp.livro.nao_suportadas)[:3]}): confira as listas no Excel")
