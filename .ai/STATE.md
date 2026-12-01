@@ -109,6 +109,7 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 - [x] [TASK-262](tasks/TASK-262-01-12-2026.md) — OrçaView: Montar projeto estilo plugin (só texto; texto + poste/cabo com Enter; cores na hora). Validação no uso real pendente.
 - [x] [TASK-263](tasks/TASK-263-01-12-2026.md) — OrçaView: PDF do Visualizador abre perguntando a página; «Ir para o OrçaCore» enche o Resumo com a montagem.
 - [x] [TASK-265](tasks/TASK-265-01-12-2026.md) — Cava em rocha: arredondamento para cima (⌈F × índice⌉, máx. F).
+- [x] [TASK-272](tasks/TASK-272-01-12-2026.md) — OrçaView: aba Suspeitos no Layers (AL) (4 motivos, aceitar/ignorar/todas, aviso antes de enviar). Validação em desenho real do 081 pendente.
 - [x] [TASK-258](tasks/TASK-258-01-12-2026.md) — Fase 1 do OrçaView: DWG→DXF no navegador (LibreDWG/WASM em Worker), CloudConvert como reserva. Falta validar com um DWG real do usuário.
 - [x] [TASK-254](tasks/TASK-254-27-11-2026.md) — Exibição: mostrar/ocultar grupos, fictícios e comentários na tabela Demais ativos.
 - [x] [TASK-255](tasks/TASK-255-27-11-2026.md) — Conversor local para gráficos de proxies CADSuite. Validação no Windows pendente.
