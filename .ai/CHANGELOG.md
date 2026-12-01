@@ -8,9 +8,9 @@
 
 ---
 
-## 2026-12-01 — Cava em rocha: arredondamento para cima (TASK-264)
+## 2026-12-01 — Cava em rocha: arredondamento para cima (TASK-265)
 
-`cavas = ⌈F × índice⌉`, no máximo F (antes: arredonda a 0,1 e trunca, como a aba da ICP). `services/cava_rocha.py` e `static/cava_rocha.js` iguais; pode dar 1 a mais que a ICP. [TASK-264](tasks/TASK-264-01-12-2026.md).
+`cavas = ⌈F × índice⌉`, no máximo F (antes: arredonda a 0,1 e trunca, como a aba da ICP). `services/cava_rocha.py` e `static/cava_rocha.js` iguais; pode dar 1 a mais que a ICP. [TASK-265](tasks/TASK-265-01-12-2026.md).
 
 ## 2026-12-01 — OrçaView: PDF pelo Visualizador e «Ir para o OrçaCore» (TASK-263)
 

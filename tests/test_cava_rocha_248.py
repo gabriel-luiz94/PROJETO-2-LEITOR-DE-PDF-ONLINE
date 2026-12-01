@@ -1,4 +1,4 @@
-"""TASK-248 + TASK-264 — cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA (a ICP arredonda a 0,1 e trunca): a mesma grade
+"""TASK-248 + TASK-265 — cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA (a ICP arredonda a 0,1 e trunca): a mesma grade
 de 5.687 pontos e os 7 casos, Python e JS com a mesma saída, parte `cava_rocha` do pacote (só o projeto que a tem mostra o botão) e a linha lançada em Outros."""
 import json
 import os
@@ -31,7 +31,7 @@ TABELA = [(l["localidade"], l["indice"]) for l in DADOS["localidades"]]
 
 
 def _esperado(f, indice):
-    """Regra da TASK-264 escrita à parte: F × índice (15 algarismos) para cima, no máximo F."""
+    """Regra da TASK-265 escrita à parte: F × índice (15 algarismos) para cima, no máximo F."""
     from decimal import Decimal, ROUND_CEILING
     g = float(Decimal(format(f * indice, ".15g")).quantize(Decimal(1), rounding=ROUND_CEILING))
     return f if g > f else g

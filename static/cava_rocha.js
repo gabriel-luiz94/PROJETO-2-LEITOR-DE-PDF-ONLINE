@@ -1,5 +1,5 @@
 /*
- * cava_rocha.js (TASK-248 + TASK-264) — cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
+ * cava_rocha.js (TASK-248 + TASK-265) — cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
  * MESMA função de services/cava_rocha.py (paridade testada em tests/test_cava_rocha_248.py). A parte de cálculo não usa DOM;
  * o modal (abrirModal) só existe no navegador.
  *   F     = estais em solo + postes de 9 m para cima (os códigos de `contagem`, na instalação da ODI)

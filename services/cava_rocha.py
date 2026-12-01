@@ -1,10 +1,10 @@
 """
-services/cava_rocha.py — TASK-248 (+ TASK-264): cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
+services/cava_rocha.py — TASK-248 (+ TASK-265): cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
 
 A parte `cava_rocha` do pacote do projeto traz os dados (ativo, serviço, códigos contados e o índice de cada localidade).
     F     = estais em solo + postes de 9 m para cima (os códigos de `contagem`, nos serviços de instalação da ODI)
     cavas = F × índice arredondado PARA CIMA (inteiro), limitado a F
-A aba da ICP arredonda a 0,1 e depois trunca (ARREDMULTB(MARRED(F × índice; 0,1); 1)); o pedido (TASK-264) é arredondar para cima, então este
+A aba da ICP arredonda a 0,1 e depois trunca (ARREDMULTB(MARRED(F × índice; 0,1); 1)); o pedido (TASK-265) é arredondar para cima, então este
 cálculo NÃO dá mais o mesmo número da ICP quando F × índice não é inteiro (o anexo da TASK-248 guarda a conta original).
 Localidade fora da tabela → 0. static/cava_rocha.js tem a mesma função (paridade testada em tests/test_cava_rocha_248.py).
 """
