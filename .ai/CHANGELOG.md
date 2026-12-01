@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-01 — DWG lido no próprio navegador (fase 1 do OrçaView)
+
+O `.dwg` deixa de depender do CloudConvert: `static/dwg_local.js` + `static/dwg_worker.js` convertem DWG → DXF no navegador com GNU LibreDWG 0.9.6 (WebAssembly, `static/vendor/libredwg/`, GPL-3.0-or-later, licença e fonte junto) num Web Worker — sem internet, sem chave, o desenho não sai do computador. O DXF gerado segue pelo `/upload` de sempre (Leitor e «Ler projeto» do Resumo). O CloudConvert fica como reserva: se o conversor local falhar, o servidor tenta e a mensagem mostra as duas causas. Motor trazido do CADSuite Web v29.29. [TASK-258](tasks/TASK-258-01-12-2026.md).
+
 ## 2026-11-30 — Relatório ODI por seções, parâmetros opcionais e tabela de nomes
 
 O Relatório ODI do Excel detalhado sai em seções:

@@ -1228,3 +1228,9 @@ O mapa coloca cada ponto na coordenada do desenho. Quando você **arrasta** um p
 ## Exibição: grupos, fictícios e comentários (27/11/2026)
 
 - No menu **Exibição**, seção **Linhas da tabela Demais ativos**: os botões **Grupos**, **Fictícios** e **Comentários** (todos ligados) mostram ou escondem essas linhas na tabela. Esconder não apaga nada: elas continuam na obra, no cálculo e no Mapa. A escolha fica lembrada neste computador.
+
+## DWG lido no próprio programa (01/12/2026)
+
+- Ao abrir um arquivo **.dwg** no Leitor ou em **Ler projeto**, o programa converte o desenho para DXF **no seu próprio computador** (sem internet, sem chave do CloudConvert; o desenho não sai da máquina) e segue a leitura normal. Aparece «Convertendo o DWG neste computador…».
+- Se a conversão local falhar, o programa tenta a conversão antiga (CloudConvert, se houver chave) e a mensagem mostra o motivo das duas falhas. DXF e PDF funcionam como antes.
+- Se um DWG não abrir ou vier sem textos, mande o arquivo para análise.

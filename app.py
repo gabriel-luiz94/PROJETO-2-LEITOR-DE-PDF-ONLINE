@@ -117,6 +117,16 @@ async def serve_transporte_js():
     return _serve_js("transporte.js")           # TASK-245
 
 
+@app.get("/static/dwg_local.js")
+async def serve_dwg_local_js():
+    return _serve_js("dwg_local.js")            # TASK-258
+
+
+@app.get("/static/dwg_worker.js")
+async def serve_dwg_worker_js():
+    return _serve_js("dwg_worker.js")           # TASK-258
+
+
 @app.get("/static/cava_rocha.js")
 async def serve_cava_rocha_js():
     return _serve_js("cava_rocha.js")           # TASK-248
