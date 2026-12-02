@@ -1135,7 +1135,7 @@
                 <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
                     Mostrar os parâmetros no Relatório ODI (em coluna própria, sem os parênteses)</label>
                 <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="icp" onchange="atualizarExportarExcel()">
-                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera lançado como avulso no fim da ODI e da ODD. As macros continuam funcionando.</span></span></label>
+                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera encaixado numa estrutura da obra ou numa aba-catálogo e, só se não couber, lançado como avulso no fim da ODI e da ODD. As macros continuam funcionando.</span></span></label>
                 <div id="xl-icp-campos" style="display:none; margin-left:26px; flex-direction:column; gap:6px; font-size:0.85rem;">
                     <label>Planilha ICP (.xlsb): <input type="file" id="xl-icp-arquivo" accept=".xlsb" class="form-file-input"></label>
                     <div id="xl-icp-guardada" style="font-size:0.8rem; color:var(--text-secondary);"></div>
@@ -1146,7 +1146,7 @@
                     <label id="xl-icp-plano-rotulo">Plano: <select id="xl-icp-plano" class="modal-input"></select></label>
                     <label id="xl-icp-placa-rotulo">Placa/barramento: <input type="text" id="xl-icp-placa" class="modal-input" placeholder="opcional"></label>
                     </div>
-                    <span style="font-size:0.75rem; color:var(--text-secondary);">Atenção: na ICP, rodar de novo "Enviar ODI" ou "Gerar ODD" refaz as listas pelas abas e apaga os avulsos.</span>
+                    <span style="font-size:0.75rem; color:var(--text-secondary);">O que a ICP não gera é encaixado, quando cabe, numa estrutura da obra ou numa aba-catálogo (fica mesmo se rodar as macros de novo). Só o que não couber vai como avulso no fim — esses somem se rodar de novo "Enviar ODI" ou "Gerar ODD".</span>
                 </div>
                 <p id="xl-sem-pedido" style="display:none; margin:0 0 0 26px; font-size:0.78rem; color:#d29922;">Este resultado foi aberto sem o pedido do cálculo (arquivo .obra gravado antes desta versão): os Relatórios ODI e ODD só saem completos depois de um <b>Montar Orçamento</b> no Resumo.</p>
             </div>
