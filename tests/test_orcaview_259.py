@@ -319,3 +319,16 @@ def test_ler_com_orcacore_le_a_tela_e_pergunta_ir_ou_criar_obra_274(orcaview):
         assert exigido in pdf, exigido
     assert 'name="todas"> Abrir todas as folhas lado a lado' in orcaview and "importarTodasPdf260(pdf,motor,arquivo,f,info,d,()=>cancelado" in orcaview
 
+
+def test_dxf_da_tela_de_pdf_leva_rede_folhas_e_cores_originais_277(orcaview):
+    """TASK-277: o DXF de «Ler com o OrçaCore» a partir de um PDF leva layers de rede pela cor, a tabela de folhas (PDF_FOLHAS) e as cores originais dos textos."""
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    for exigido in ("function copiaDeLeituraDePdf", "const veioDePdf", "'REDE_' + tipo", "'PDF_FOLHAS'", "cor_mt != null ? cfg.cor_mt : COR_REDE.MT", "structuredClone(data)", "dxfDaTela: () => dxfDaTela()"):
+        assert exigido in ponte, exigido
+    pdf = _ler(RAIZ, "tools", "orcaview", "pdf.js")
+    for exigido in ("window.__folhasPdfPendente", "j.folhasPdf = pendente", "VAO = 72", "[420, '0']", "cor ORIGINAL do PDF", "layer !== 'PDF_TEXTOS'"):
+        assert exigido in pdf, exigido
+    assert "clarear(r.c)" not in pdf and "clarear(cor)" not in pdf.split("window.importarTodasPdf260")[0]      # a cor original vai para o DXF; clarear() é só da tela
+    pg = _ler(RAIZ, "services", "pdf_geometria.py")
+    assert "def extrair_dxf_de_pdf" in pg and "LAYER_FOLHAS" in pg and "def enriquecer_paginas" in pg
+

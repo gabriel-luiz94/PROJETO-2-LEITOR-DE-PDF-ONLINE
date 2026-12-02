@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-02 — Ler com o OrçaCore num PDF lê igual ao PDF original (TASK-277)
+
+O DXF que o OrçaView grava do PDF aberto leva layers de rede pela cor (REDE_MT/REDE_BT), a tabela de folhas em pontos (PDF_FOLHAS) e as cores originais dos textos; o servidor lê esse DXF como o PDF (rede pela cor, postes nas pontas, escala 1:500/1:1000, metros) — `services/pdf_geometria.extrair_dxf_de_pdf`. [TASK-277](tasks/TASK-277-02-12-2026.md).
+
 ## 2026-12-02 — OrçaView: Ler com o OrçaCore lê a tela; Ir para o OrçaCore; PDF com todas as folhas (TASK-274)
 
 «Ler com o OrçaCore» manda ao leitor o DXF do que está na tela (PDF, DXF ou DWG, com as edições); o resultado pergunta **Ir para o OrçaCore** (fecha o OrçaView e abre o Resumo preenchido) ou **Criar .obra**. O diálogo «Abrir PDF» tem «Abrir todas as folhas lado a lado». [TASK-274](tasks/TASK-274-02-12-2026.md).

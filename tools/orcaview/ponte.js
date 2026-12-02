@@ -78,9 +78,54 @@
     /** O que está NA TELA (vindo de PDF, DXF ou DWG, com o que foi editado — layers do Layers (AL), textos…) vira um DXF e vai ao leitor do OrçaCore →
      *  regras do projeto → obra no formato .obra. Não usa o arquivo original: o que o usuário vê é o que é lido. */
     const temDesenho = () => typeof items !== 'undefined' && Array.isArray(items) && items.length > 0 && typeof outputDxf27 === 'function';
+    /** TASK-277 — a tela veio de um PDF? (traços em PDF_GEOMETRIA e textos em PDF_TEXTOS, criados pela importação de PDF do OrçaView) */
+    const veioDePdf = () => items.some(r => { try { return val(r, 8) === 'PDF_TEXTOS'; } catch (e) { return false; } });
+    const COR_REDE = { MT: { r: [170, 255], g: [0, 100], b: [0, 100] }, BT: { r: [0, 120], g: [140, 255], b: [0, 120] } };     // as faixas do leitor (leitura_desenho.py)
+    const ACI_RGB = { 1: [255, 0, 0], 2: [255, 255, 0], 3: [0, 255, 0], 4: [0, 255, 255], 5: [0, 0, 255], 6: [255, 0, 255], 7: [255, 255, 255] };
+    function casaCor(spec, rgb) {
+        if (Array.isArray(spec)) return spec.some(x => casaCor(x, rgb));
+        if (typeof spec === 'number') { const c = ACI_RGB[spec]; return !!c && c[0] === rgb[0] && c[1] === rgb[1] && c[2] === rgb[2]; }
+        if (typeof spec === 'string') { const m = /^#?([0-9a-f]{6})$/i.exec(spec.trim()); return !!m && parseInt(m[1], 16) === ((rgb[0] << 16) | (rgb[1] << 8) | rgb[2]); }
+        if (spec && typeof spec === 'object') return ['r', 'g', 'b'].every((k, i) => Array.isArray(spec[k]) && rgb[i] >= spec[k][0] && rgb[i] <= spec[k][1]);
+        return false;
+    }
+    function tipoDaRede(rgb) {                               // a regra de cor do projeto (cor_mt/cor_bt), senão a padrão: vermelho = MT, verde = BT
+        let cfg = {};
+        try { cfg = (typeof pacoteObraCad !== 'undefined' && pacoteObraCad.desenho) || {}; } catch (e) { cfg = {}; }
+        if (casaCor(cfg.cor_mt != null ? cfg.cor_mt : COR_REDE.MT, rgb)) return 'MT';
+        if (casaCor(cfg.cor_bt != null ? cfg.cor_bt : COR_REDE.BT, rgb)) return 'BT';
+        return '';
+    }
+    /** Cópia do desenho para o leitor: o que o PDF seria para ele. Layers REDE_MT/REDE_BT pela cor do traço, a tabela de FOLHAS (retângulos em pontos, folhas
+     *  lado a lado com 72 pt de vão) que dá a unidade e permite a escala 1:500/1:1000 e os metros, textos e demais traços como estão. O desenho aberto não muda. */
+    function copiaDeLeituraDePdf() {
+        const copia = structuredClone(data), owner = modelOwner27(copia), ents = section(copia, 'ENTITIES');
+        let tab = section(copia, 'TABLES'); const iTab = tab.findIndex(r => r.type === 'TABLE' && val(r, 2) === 'LAYER'), fim = tab.findIndex((r, k) => k > iTab && r.type === 'ENDTAB');
+        const criarLayer = (nome, aci) => {
+            if (iTab < 0 || fim < 0 || tab.some(r => r.type === 'LAYER' && val(r, 2) === nome)) return;
+            tab.splice(fim, 0, { type: 'LAYER', tags: [[0, 'LAYER'], [5, freshHandle()], [330, val(tab[iTab], 5)], [100, 'AcDbSymbolTableRecord'], [100, 'AcDbLayerTableRecord'], [2, nome], [70, '0'], [62, String(aci)], [6, 'Continuous']] });
+        };
+        criarLayer('REDE_MT', 1); criarLayer('REDE_BT', 3); criarLayer('PDF_FOLHAS', 8);
+        let maxX = 0, maxY = 0, redes = 0;
+        for (const r of ents) {
+            const layer = String(val(r, 8) || '');
+            for (const t of r.tags) { if (t[0] === 10 || t[0] === 11) maxX = Math.max(maxX, +t[1] || 0); else if (t[0] === 20 || t[0] === 21) maxY = Math.max(maxY, +t[1] || 0); }
+            if (layer !== 'PDF_GEOMETRIA' || !['LINE', 'LWPOLYLINE'].includes(r.type)) continue;
+            const t420 = r.tags.find(t => t[0] === 420);
+            if (!t420) continue;
+            const n = +t420[1], tipo = tipoDaRede([(n >> 16) & 255, (n >> 8) & 255, n & 255]);
+            if (tipo) { setTag(r, 8, 'REDE_' + tipo); redes++; }
+        }
+        const folhas = Array.isArray(copia.folhasPdf) && copia.folhasPdf.length ? copia.folhasPdf : [{ x0: 0, w: Math.ceil(maxX), h: Math.ceil(maxY) }];
+        for (const f of folhas) {
+            ents.push({ type: 'LWPOLYLINE', tags: [[0, 'LWPOLYLINE'], [5, freshHandle()], [330, owner], [100, 'AcDbEntity'], [8, 'PDF_FOLHAS'], [62, '8'], [100, 'AcDbPolyline'], [90, '4'], [70, '1'],
+                [10, String(f.x0)], [20, '0'], [10, String(f.x0 + f.w)], [20, '0'], [10, String(f.x0 + f.w)], [20, String(f.h)], [10, String(f.x0)], [20, String(f.h)]] });
+        }
+        return copia;
+    }
     async function dxfDaTela() {
         if (!temDesenho()) throw new Error('Abra um PDF, DXF ou DWG para usar o Leitor do OrçaCore.');
-        const bruto = outputDxf27(data, typeof source27 !== 'undefined' ? source27 : null);
+        const bruto = outputDxf27(veioDePdf() ? copiaDeLeituraDePdf() : data, typeof source27 !== 'undefined' ? source27 : null);
         const blob = bruto && typeof bruto.then === 'function' ? await bruto : bruto;
         const base = String((typeof projectName27 === 'string' && projectName27) || (typeof source27 !== 'undefined' && source27 && source27.name) || 'desenho').replace(/\.[^.]+$/, '').replace(/[^\w. -]+/g, '_').slice(0, 80) || 'desenho';
         return new File([blob], base + '.dxf', { type: 'application/dxf' });
@@ -116,7 +161,7 @@
 
     const enviarAoOrcaCore = (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto }, location.origin); return true; };
     window.OrcaViewPonte = {
-        enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai,
+        enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai, dxfDaTela: () => dxfDaTela(),                 // dxfDaTela: o DXF que «Ler com o OrçaCore» envia (diagnóstico/testes)
         // «Ir para o OrçaCore» (Montar projeto): o OrçaCore abre o Resumo já preenchido com a montagem
         ir: (nomeArquivo, texto) => {
             if (!pai) return false;

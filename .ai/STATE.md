@@ -114,7 +114,7 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 - [x] [TASK-274](tasks/TASK-274-02-12-2026.md) — OrçaView: Ler com o OrçaCore lê a tela (PDF/DXF/DWG) e pergunta Ir para o OrçaCore / Criar .obra; PDF com todas as folhas lado a lado.
 - [ ] [TASK-275](tasks/TASK-275-02-12-2026.md) — OrçaView: notas de correção, fase 1 (balão com seta, linha, polilinha, retângulo, mão livre; exportar DXF/DWG com as notas). PLANEJAMENTO.
 - [ ] [TASK-276](tasks/TASK-276-02-12-2026.md) — OrçaView: notas de correção, fase 2 (exportar o PDF original com anotações; pdf-lib). PLANEJAMENTO.
-- [ ] [TASK-277](tasks/TASK-277-02-12-2026.md) — OrçaView: «Ler com o OrçaCore» num PDF deve ler como o Leitor direto (rede, postes e escala; hoje o DXF da tela perde a geometria). PLANEJAMENTO.
+- [x] [TASK-277](tasks/TASK-277-02-12-2026.md) — OrçaView: Ler com o OrçaCore num PDF (da tela) lê igual ao PDF original: layers de rede pela cor + tabela de folhas no DXF; servidor lê como PDF.
 - [x] [TASK-258](tasks/TASK-258-01-12-2026.md) — Fase 1 do OrçaView: DWG→DXF no navegador (LibreDWG/WASM em Worker), CloudConvert como reserva. Falta validar com um DWG real do usuário.
 - [x] [TASK-254](tasks/TASK-254-27-11-2026.md) — Exibição: mostrar/ocultar grupos, fictícios e comentários na tabela Demais ativos.
 - [x] [TASK-255](tasks/TASK-255-27-11-2026.md) — Conversor local para gráficos de proxies CADSuite. Validação no Windows pendente.

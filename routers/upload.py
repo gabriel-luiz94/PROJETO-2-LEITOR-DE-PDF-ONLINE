@@ -86,18 +86,41 @@ def _leitura_do_projeto(projeto):
 
 
 def _extrair_dxf(caminho: str, leitura):
+    """(linhas, geometria) — e `self.escala` não existe aqui: use `_extrair_dxf_completo` quando a escala importa."""
+    return _extrair_dxf_completo(caminho, leitura)[:2]
+
+
+def _extrair_dxf_completo(caminho: str, leitura):
+    """(linhas, geometria, escala). TASK-277: o DXF que o OrçaView grava a partir de um PDF (layer PDF_FOLHAS) é lido como o PDF seria —
+    rede pela cor do traço, postes nas pontas, escala 1:500/1:1000 e metros; os demais DXF seguem o caminho de sempre (escala None)."""
     import ezdxf
     from services.dxf_service import extract_dxf_content
 
-    return extract_dxf_content(ezdxf.readfile(caminho), com_geometria=True, leitura=leitura)
+    doc = ezdxf.readfile(caminho)
+    try:
+        from services.pdf_geometria import eh_dxf_de_pdf, extrair_dxf_de_pdf
+        if eh_dxf_de_pdf(doc):
+            lido = extrair_dxf_de_pdf(doc, leitura)
+            if lido:
+                return lido
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"DXF de PDF lido como DXF comum: {e}")
+    linhas, geometria = extract_dxf_content(doc, com_geometria=True, leitura=leitura)
+    return linhas, geometria, None
 
 
 def _extrair_de_bytes_dxf(conteudo: bytes, leitura=None):
+    """(linhas, geometria) — usado também pelo plugin (routers/plugin_cad.py)."""
+    return _extrair_de_bytes_dxf_completo(conteudo, leitura)[:2]
+
+
+def _extrair_de_bytes_dxf_completo(conteudo: bytes, leitura=None):
+    """(linhas, geometria, escala)."""
     with tempfile.NamedTemporaryFile(delete=False, suffix=".dxf") as tmp:
         tmp.write(conteudo)
         tmp_path = tmp.name
     try:
-        return _extrair_dxf(tmp_path, leitura)
+        return _extrair_dxf_completo(tmp_path, leitura)
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
@@ -114,11 +137,11 @@ async def upload_file(request: Request, file: UploadFile = File(...), projeto: s
                 contents = _dxf_de_dwg(contents, file.filename, request.headers.get("X-CloudConvert-Key"))
             except ErroConversaoDwg as e:
                 return {"error": str(e), "data": []}
-            linhas, geometria = _extrair_de_bytes_dxf(contents, leitura)
-            return {"data": linhas, "geometria": geometria}
+            linhas, geometria, escala = _extrair_de_bytes_dxf_completo(contents, leitura)
+            return {"data": linhas, "geometria": geometria, **({"escala": escala} if escala else {})}
         if nome.endswith(".dxf"):
-            linhas, geometria = _extrair_de_bytes_dxf(contents, leitura)
-            return {"data": linhas, "geometria": geometria}
+            linhas, geometria, escala = _extrair_de_bytes_dxf_completo(contents, leitura)
+            return {"data": linhas, "geometria": geometria, **({"escala": escala} if escala else {})}
 
         import pymupdf
         from services.pdf_geometria import extrair_pdf_com_geometria
@@ -150,11 +173,11 @@ async def extract_local(request: Request, path: str, projeto: str = ""):
                 dxf_bytes = _dxf_de_dwg(conteudo, os.path.basename(path), request.headers.get("X-CloudConvert-Key"))
             except ErroConversaoDwg as e:
                 return {"error": str(e), "data": []}
-            linhas, geometria = _extrair_de_bytes_dxf(dxf_bytes, leitura)
-            return {"data": linhas, "geometria": geometria, "filename": os.path.basename(path)}
+            linhas, geometria, escala = _extrair_de_bytes_dxf_completo(dxf_bytes, leitura)
+            return {"data": linhas, "geometria": geometria, **({"escala": escala} if escala else {}), "filename": os.path.basename(path)}
         if caminho_min.endswith(".dxf"):
-            linhas, geometria = _extrair_dxf(path, leitura)
-            return {"data": linhas, "geometria": geometria, "filename": os.path.basename(path)}
+            linhas, geometria, escala = _extrair_dxf_completo(path, leitura)
+            return {"data": linhas, "geometria": geometria, **({"escala": escala} if escala else {}), "filename": os.path.basename(path)}
         import pymupdf
         from services.pdf_geometria import extrair_pdf_com_geometria
 
