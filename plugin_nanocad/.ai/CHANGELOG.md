@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-02 — 0.19.0
+
+Montagem manual: botão **Selecionar** (decide poste ou cabo pelo objeto clicado), atalhos **P / C / S** com o painel em foco e **validação por cor** dos textos (todos brancos; cada anotação usada ganha a cor da operação; opção ligada/desligada, padrão desligada, só visual, nanoCAD 26). `ORC_PONTO_MAPA` e `ORC_CABO_MAPA` mantêm o comportamento. [TASK-050](tasks/TASK-050-02-12-2026.md).
+
 ## 2026-11-27 — 0.18.7
 
 `ORC_SINCRONIZAR_JSON` usa uma captura do DWG e aplica o patch com confirmação e transação, sem exigir backup em arquivo. A validação de referências para exclusões usa uma única passagem. [TASK-049](tasks/TASK-049-27-11-2026.md).

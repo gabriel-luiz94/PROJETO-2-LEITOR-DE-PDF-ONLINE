@@ -1026,6 +1026,7 @@ namespace OrcamentoNanoCAD
                 s.Destacar(null,null);
                 s.AnaliseCores = false;
                 s.Obra = null;
+                AplicarValidacaoCor(s);
                 s.Modificada = false;
                 s.Marcas.Limpar();
                 s.MarcasMapa.Limpar();

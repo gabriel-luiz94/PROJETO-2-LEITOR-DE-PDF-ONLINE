@@ -1,0 +1,68 @@
+"""TASK-050 (plugin 0.19.0): botão «Selecionar» (decide poste ou cabo pelo objeto), atalhos P/C/S no painel e validação por cor (liga/desliga).
+O CAD não roda aqui: confere o contrato no código-fonte e nas DLLs compiladas (a lógica pura está em MapaManualTests, no núcleo)."""
+import os
+import re
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLUGIN = os.path.join(RAIZ, "plugin_nanocad")
+
+
+def _src(*p):
+    with open(os.path.join(PLUGIN, "src", *p), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_versao_0_19_0_em_todo_lugar():
+    assert "<Version>0.19.0</Version>" in _src("Versao.props")
+    assert 'VersaoPlugin = "0.19.0"' in _src("Nucleo", "ObraArquivo.cs")
+    for pasta in ("nanoCAD26", "nanoCAD5"):
+        with open(os.path.join(PLUGIN, "appload", pasta, "versao.json"), encoding="utf-8") as f:
+            assert '"versao": "0.19.0"' in f.read()
+
+
+def test_selecionar_decide_pelo_objeto_e_reaproveita_os_dois_fluxos():
+    src = _src("Plugin", "ComandosMapa.cs")
+    i = src.index('[CommandMethod("ORC_SELECIONAR_MAPA")]')
+    corpo = src[i:src.index("// ── 0.19.0: validação por cor", i)]
+    assert "PosteDoObjeto(s, r.ObjectId" in corpo and "LinhaDoObjeto(s, r.ObjectId, r.PickedPoint" in corpo
+    assert "ColetarPonto(s, null" in corpo and "ColetarCabo(s, linha" in corpo           # Enter = poste sem símbolo
+    # os dois comandos de antes seguem existindo e usam as MESMAS funções de coleta
+    assert src.count("ColetarPonto(") >= 3 and src.count("ColetarCabo(") >= 2
+    assert '[CommandMethod("ORC_PONTO_MAPA")]' in src and '[CommandMethod("ORC_CABO_MAPA")]' in src
+
+
+def test_painel_tem_o_botao_e_os_atalhos_p_c_s():
+    src = _src("Plugin", "PainelObra.cs")
+    assert 'Visual.Botao("Selecionar (S)"' in src and "ORC_SELECIONAR_MAPA" in src
+    assert 'Visual.Botao("Selecionar poste (P)"' in src and 'Visual.Botao("Selecionar cabo (C)"' in src
+    assert re.search(r"case Keys\.P: return \"ORC_PONTO_MAPA\"", src)
+    assert re.search(r"case Keys\.C: return \"ORC_CABO_MAPA\"", src)
+    assert re.search(r"case Keys\.S: return \"ORC_SELECIONAR_MAPA\"", src)
+    i = src.index("protected override bool ProcessCmdKey")
+    corpo = src[i:src.index("internal static string ComandoDoAtalho", i)]
+    assert 'Modo == "construir"' in corpo and "!Digitando()" in corpo and "base.ProcessCmdKey" in corpo   # só na montagem e fora de campo de texto
+
+
+def test_validacao_por_cor_ligada_desligada_e_so_visual():
+    cor = _src("Plugin", "ValidacaoPorCor.cs")
+    assert "DrawableOverrule" in cor and "traits as SubEntityTraits" in cor and "Branco = 7" in cor
+    assert "#if NANOCAD5" in cor and "return false;" in cor                                  # nanoCAD 5: indisponível, sem quebrar
+    for op, aci in (("I", "Vermelho"), ("R", "Magenta"), ("M", "Azul"), ("*I", "VermelhoEscuro"), ("*R", "MagentaEscuro"), ("*M", "AzulEscuro")):
+        assert 'case "%s": return %s;' % (op, aci) in cor
+    mapa = _src("Plugin", "ComandosMapa.cs")
+    assert '[CommandMethod("ORC_VALIDAR_COR")]' in mapa and "s.ValidacaoCor = !s.ValidacaoCor;" in mapa
+    assert "ValidacaoCor;" in _src("Plugin", "Aplicacao.cs") and "Comandos.AplicarValidacaoCor(this)" in _src("Plugin", "Aplicacao.cs")
+    painel = _src("Plugin", "PainelObra.cs")
+    assert '"Validar por cor"' in painel and "ORC_VALIDAR_COR" in painel
+    # padrão DESLIGADO e nada gravado no desenho: não há transação nem alteração de cor de entidade no módulo
+    assert "public bool ValidacaoCor;" in _src("Plugin", "Aplicacao.cs")
+    assert "StartTransaction" not in cor and "UpgradeOpen" not in cor
+
+
+def test_dlls_trazem_os_comandos_novos():
+    for pasta in ("nanoCAD26", "nanoCAD5"):
+        with open(os.path.join(PLUGIN, "appload", pasta, "OrcamentoNanoCAD.dll"), "rb") as f:
+            dados = f.read()
+        assert b"ORC_SELECIONAR_MAPA" in dados and b"ORC_VALIDAR_COR" in dados, pasta
+    with open(os.path.join(PLUGIN, "appload", "nanoCAD5", "OrcamentoNanoCAD.dll"), "rb") as f:
+        assert b"Recolorir" not in f.read()                                                   # o overrule só existe no 26

@@ -251,5 +251,36 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Equal(new[] { 10.0, 19.0, 12.0, 20.0 }, lida.PontosMapa[0].Caixas[0]);
             Assert.Equal(new[] { 1.0, 1.0, 3.0, 2.0 }, lida.CabosMapa[0].Caixas[0]);
         }
+
+        // ── 0.19.0: validação por cor — operação de cada anotação ──
+        private static TextoDesenho TH(string handle, string texto, double y, int parte = 0)
+        {
+            return new TextoDesenho { Handle = handle, Texto = texto, X = 0, Y = y, Altura = 1, Parte = parte, Tipo = "MTEXT" };
+        }
+
+        [Fact]
+        public void Cor_cada_texto_ganha_a_operacao_do_seu_campo()
+        {
+            var textos = new[] { TH("A1", "12600D", 10), TH("A2", "N3", 8), TH("A3", "IT-R", 6) };
+            var campos = new List<CampoMapa> { new CampoMapa { Operacao = "I" }, new CampoMapa { Operacao = "*R" }, new CampoMapa { Operacao = "m" } };
+            var o = MapaManual.OperacoesDosTextos(textos, campos);
+            Assert.Equal("I", o["A1"]); Assert.Equal("*R", o["A2"]); Assert.Equal("M", o["A3"]);
+        }
+
+        [Fact]
+        public void Cor_quando_os_numeros_nao_batem_uma_operacao_so_vale_para_todos_e_varias_viram_misto()
+        {
+            var textos = new[] { TH("A1", "FLABIT, IT-R", 10), TH("A1", "FLABIM", 9, 1), TH("A2", "N3", 5) };
+            Assert.Equal("I", MapaManual.OperacoesDosTextos(textos, new List<CampoMapa> { new CampoMapa { Operacao = "I" }, new CampoMapa { Operacao = "I" }, new CampoMapa { Operacao = "I" }, new CampoMapa { Operacao = "I" } })["A1"]);
+            Assert.Equal("?", MapaManual.OperacoesDosTextos(textos, new List<CampoMapa> { new CampoMapa { Operacao = "I" }, new CampoMapa { Operacao = "R" }, new CampoMapa { Operacao = "R" }, new CampoMapa { Operacao = "M" } })["A1"]);
+        }
+
+        [Fact]
+        public void Cor_sem_campos_ou_sem_handle_nao_colore()
+        {
+            Assert.Empty(MapaManual.OperacoesDosTextos(new[] { TH("A1", "X", 1) }, new List<CampoMapa>()));
+            Assert.Empty(MapaManual.OperacoesDosTextos(new[] { TH("", "X", 1) }, new List<CampoMapa> { new CampoMapa { Operacao = "I" } }));
+            Assert.Empty(MapaManual.OperacoesDosTextos(null, null));
+        }
 }
 }

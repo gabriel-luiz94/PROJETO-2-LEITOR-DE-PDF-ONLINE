@@ -327,6 +327,23 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         /// <summary>0.16.3: contorno de cada texto coletado (a caixa que o CAD informa ou, sem ela, um quadrado em volta do ponto de inserção).</summary>
+        /// <summary>0.19.0 — validação por cor: operação de cada anotação (handle) do item. Um campo por texto, na ordem de leitura: cada texto
+        /// ganha a operação do SEU campo; quando os números não batem (parágrafo de continuação, metragem absorvida), todos recebem a operação dos
+        /// campos se for uma só, ou «?» (misto) se houver várias. Item sem campos → vazio (o texto fica branco).</summary>
+        public static Dictionary<string, string> OperacoesDosTextos(IEnumerable<TextoDesenho> textos, IList<CampoMapa> campos)
+        {
+            var saida = new Dictionary<string, string>();
+            if (campos == null || campos.Count == 0) return saida;
+            var handles = new List<string>();
+            foreach (TextoDesenho t in OrdemDeLeitura(textos))
+                if (!string.IsNullOrEmpty(t.Handle) && !handles.Contains(t.Handle)) handles.Add(t.Handle);
+            var ops = campos.Select(c => NormalizarOperacao(c.Operacao) ?? "F").ToList();
+            if (handles.Count == ops.Count) { for (int i = 0; i < handles.Count; i++) saida[handles[i]] = ops[i]; return saida; }
+            string unica = ops.Distinct().Count() == 1 ? ops[0] : "?";
+            foreach (string h in handles) saida[h] = unica;
+            return saida;
+        }
+
         public static List<double[]> CaixasDosTextos(IEnumerable<TextoDesenho> textos)
         {
             var saida = new List<double[]>();

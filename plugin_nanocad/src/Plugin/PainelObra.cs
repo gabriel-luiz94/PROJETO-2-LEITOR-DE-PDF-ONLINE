@@ -19,6 +19,7 @@ namespace OrcamentoNanoCAD.UI
         private readonly ComboBox _poste = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 155 };
         private readonly ComboBox _estado = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 85 };
         private readonly CheckBox _mudancas = new CheckBox { Text = "Só mudanças", AutoSize = true };
+        private readonly CheckBox _validarCor = new CheckBox { Text = "Validar por cor", AutoSize = true };   // 0.19.0: textos brancos → cor da operação
         private readonly Label _titulo, _subtitulo;
         private readonly ToolTip _dicas = new ToolTip();
         private readonly TextBox _busca = new TextBox { Width = 145, AccessibleName = "Buscar texto, placa ou layer" };
@@ -124,6 +125,7 @@ namespace OrcamentoNanoCAD.UI
             Acao(conferir, "Vínculos", "ORC_VINCULOS");
             Acao(conferir, "Ativos com parâmetros", "ORC_ATIVOS");
             Acao(conferir, "Mostrar ou ocultar marcas", "ORC_MARCAS");
+            Acao(conferir, "Validação por cor dos textos (ligar/desligar)", "ORC_VALIDAR_COR");
             ToolStripMenuItem config = Grupo(menu, "Configurações");
             Acao(config, "Leitura do desenho", "ORC_LEITURA");
             Acao(config, "Conectar à aplicação", "ORC_CONECTAR");
@@ -158,14 +160,21 @@ namespace OrcamentoNanoCAD.UI
             };
             _botoesConstruir.Controls.Add(Visual.Botao("Ler por região", (o, e) => Visual.Executar("ORC_REGIAO"), true));
             // TASK-038: no formato do mapa do OrçaCore (ponto = «@nome - comentário» + campos com operação; cabo = linha/trecho + campos)
-            _botoesConstruir.Controls.Add(Visual.Botao("Selecionar poste", (o, e) => Visual.Executar("ORC_PONTO_MAPA"), false, "poste"));
-            _botoesConstruir.Controls.Add(Visual.Botao("Selecionar cabo", (o, e) => Visual.Executar("ORC_CABO_MAPA"), false, "vao"));
+            // 0.19.0: «Selecionar» decide sozinho (bloco/círculo = poste, linha/polilinha = cabo); atalhos P, C e S com o painel em foco
+            Button botaoSelecionar = Visual.Botao("Selecionar (S)", (o, e) => Visual.Executar("ORC_SELECIONAR_MAPA"), false, "todos");
+            _dicas.SetToolTip(botaoSelecionar, "Clique no poste (bloco/círculo) ou no cabo (linha/polilinha): abre a tela certa. Enter = poste sem símbolo. Atalho: S");
+            _botoesConstruir.Controls.Add(botaoSelecionar);
+            _botoesConstruir.Controls.Add(Visual.Botao("Selecionar poste (P)", (o, e) => Visual.Executar("ORC_PONTO_MAPA"), false, "poste"));
+            _botoesConstruir.Controls.Add(Visual.Botao("Selecionar cabo (C)", (o, e) => Visual.Executar("ORC_CABO_MAPA"), false, "vao"));
             _botoesConstruir.Controls.Add(Visual.Botao("Regras / sem regras", (o, e) => Visual.Executar("ORC_MODO_MANUAL")));
             _botoesConstruir.Controls.Add(Visual.Botao("Limpar", (o, e) => Visual.Executar("ORC_LIMPAR_MONTAGEM")));
             _botoesConstruir.Controls.Add(Visual.Botao("Vincular automático", (o, e) => Visual.Executar("ORC_VINCULAR"), false, "vincular"));
             _botoesConstruir.Controls.Add(Visual.Botao("Selecionar cabos", (o,e) => Visual.Executar("ORC_SELECIONAR_CABOS")));
             _botoesConstruir.Controls.Add(Visual.Botao("+ Cabo", (o, e) => Visual.Executar("ORC_NOVO_CABO"), false, "cabos"));
             _botoesConstruir.Controls.Add(Visual.Botao("+ Outros", (o, e) => Visual.Executar("ORC_NOVO_OUTROS"), false, "ativos"));
+            _dicas.SetToolTip(_validarCor, "Liga/desliga: todos os textos ficam brancos e cada anotação usada ganha a cor da operação (I vermelho, R magenta, M azul, * escuro, F amarelo, misto laranja). Só visual: o desenho não é alterado.");
+            _validarCor.CheckedChanged += (o, e) => { if (!_preenchendo && _s != null && _validarCor.Checked != _s.ValidacaoCor) Visual.Executar("ORC_VALIDAR_COR"); };
+            _botoesConstruir.Controls.Add(_validarCor);
             topo.Controls.Add(_botoesLer);
             topo.Controls.Add(_botoesConstruir);
 
@@ -288,6 +297,7 @@ namespace OrcamentoNanoCAD.UI
             foreach (Poste p in s.Obra.Postes.Where(x => x.IrmaoDe == null))
                 _poste.Items.Add((p.Numero + " " + p.Placa).Trim());
             _poste.SelectedIndex = Math.Max(0, _poste.Items.IndexOf(poste));
+            _validarCor.Checked = s.ValidacaoCor;
             _mudancas.Enabled = s.Obra.LeituraAnterior != null;
             if (!_mudancas.Enabled) _mudancas.Checked = false;
             _preenchendo = false;
@@ -609,10 +619,42 @@ namespace OrcamentoNanoCAD.UI
             {
                 _s.Destacar(null,null);
                 _s.MarcasMapa.Limpar();                                                         // 0.16.3: fechou o painel → as marcas do modo mapa somem
+                Comandos.AplicarValidacaoCor(_s);                                               // 0.19.0: fechou o painel → os textos voltam às cores do desenho
                 _ultimoZoomMapa = null;
                 if (_s.AnaliseCores) { _s.AnaliseCores = false; _s.Atualizar(); }
             }
             else if (Visible && Ativa && _s.Obra.Modo == "construir") _s.Atualizar();         // reabriu → voltam
+        }
+
+        /// <summary>0.19.0: atalhos P, C e S (sem Ctrl/Alt) com a montagem manual aberta: Selecionar poste, Selecionar cabo e Selecionar. Não valem enquanto
+        /// se digita (busca, anotação, caixas de escolha) nem quando há um comando em andamento (Visual.Executar avisa).</summary>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            string comando = ComandoDoAtalho(keyData);
+            if (comando != null && _s != null && _s.Obra != null && _s.Obra.Modo == "construir" && !_s.EnviandoAnotacoes && Visible && !Digitando())
+            {
+                Visual.Executar(comando);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        /// <summary>P → Selecionar poste, C → Selecionar cabo, S → Selecionar (poste ou cabo). Qualquer outra tecla (ou com modificador) = null.</summary>
+        internal static string ComandoDoAtalho(Keys keyData)
+        {
+            switch (keyData)
+            {
+                case Keys.P: return "ORC_PONTO_MAPA";
+                case Keys.C: return "ORC_CABO_MAPA";
+                case Keys.S: return "ORC_SELECIONAR_MAPA";
+                default: return null;
+            }
+        }
+
+        private bool Digitando()
+        {
+            Control c = ActiveControl;
+            return c is TextBoxBase || c is ComboBox;                // CampoAtivo (ativo com autocompletar) é um TextBox por dentro
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
