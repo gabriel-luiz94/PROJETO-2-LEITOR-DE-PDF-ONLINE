@@ -4,6 +4,18 @@
 
 ---
 
+## 2026-12-02 — 0.19.2
+
+Clicar num ponto/cabo do painel (ORC_MAPA_ZOOM, ORC_ZOOM…) agora enquadra o item: `ZoomVista` usava o centro do item como `CenterPoint` (coordenadas da vista, a partir do Target), o que levava a tela «para o meio do nada» depois de um PAN; passa a mover o Target e zerar o CenterPoint. [TASK-050](tasks/TASK-050-02-12-2026.md).
+
+## 2026-12-02 — 0.19.1
+
+Cabo (Selecionar / Selecionar cabo): o comprimento ANOTADO no desenho («9 m», escolhido ou ao lado do rótulo) é o padrão do comprimento usado; o medido na linha vira alternativa (botões «Usar o anotado» / «Usar o medido»). [TASK-050](tasks/TASK-050-02-12-2026.md).
+
+## 2026-12-02 — 0.19.0
+
+Montagem manual: botão **Selecionar** (decide poste ou cabo pelo objeto clicado), atalhos **P / C / S** com o painel em foco e **validação por cor** dos textos (todos brancos; cada anotação usada ganha a cor da operação; opção ligada/desligada, padrão desligada, só visual, nanoCAD 26). `ORC_PONTO_MAPA` e `ORC_CABO_MAPA` mantêm o comportamento. [TASK-050](tasks/TASK-050-02-12-2026.md).
+
 ## 2026-11-27 — 0.18.7
 
 `ORC_SINCRONIZAR_JSON` usa uma captura do DWG e aplica o patch com confirmação e transação, sem exigir backup em arquivo. A validação de referências para exclusões usa uma única passagem. [TASK-049](tasks/TASK-049-27-11-2026.md).

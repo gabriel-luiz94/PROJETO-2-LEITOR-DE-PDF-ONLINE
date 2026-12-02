@@ -3,6 +3,18 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin 0.19.2
+
+Zoom do painel (clique/duplo clique em ponto ou cabo) enquadra o item: centro pelo Target da vista. ✅ DLLs 5 e 26 compiladas. 🟡 Validar no nanoCAD (com PAN/ZOOM feitos antes e vista girada).
+
+## Plugin 0.19.1
+
+Cabo: comprimento usado começa no ANOTADO («9 m» no desenho); o medido na linha é a alternativa (botões). ✅ 189 testes do núcleo, DLLs 5 e 26. 🟡 Validar com os desenhos reais (vizinhança de até 8 alturas). [TASK-050](tasks/TASK-050-02-12-2026.md).
+
+## Plugin 0.19.0
+
+TASK-050: botão **Selecionar** (poste ou cabo pelo objeto), atalhos P/C/S no painel da montagem e **validação por cor** dos textos (brancos → cor da operação; liga/desliga; nanoCAD 26). ✅ DLLs 5 e 26 compiladas; testes do núcleo. 🟡 Validar no nanoCAD 26: cor do overrule, tempo do regen, atalhos com o foco no painel. [TASK-050](tasks/TASK-050-02-12-2026.md).
+
 ## Plugin 0.18.7
 
 TASK-049: a sincronização incremental usa uma captura do DWG e aplica o plano após a confirmação, sem pedir um arquivo de backup. A verificação de referências para exclusões percorre o DXF uma vez. 🟡 Validar tempos e desfazer no CAD. [TASK-049](tasks/TASK-049-27-11-2026.md).

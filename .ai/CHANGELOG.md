@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-02 — Plugin nanoCAD 0.19.0: Selecionar, atalhos P/C/S e validação por cor
+
+Botão **Selecionar** (poste ou cabo pelo objeto clicado), atalhos P/C/S com o painel em foco e validação por cor dos textos (brancos → cor da operação; liga/desliga; nanoCAD 26). Detalhes em [TASK-050 do plugin](../plugin_nanocad/.ai/tasks/TASK-050-02-12-2026.md).
+
 ## 2026-12-02 — OrçaView: Notas de correção, fase 2 — exporta o PDF original com anotações (TASK-276)
 
 `notas.js` `exportarPdf()` + pdf-lib 1.17.1 (MIT, `tools/orcaview/vendor/`, carregada sob demanda): grava as notas como anotações PDF (Line/Square/PolyLine/Ink/FreeText) nas páginas de origem, com autor e AP próprio. Reescreve o arquivo (assinaturas digitais são invalidadas). `window.__pdfOrigem260` guarda arquivo/página de origem. [TASK-276](tasks/TASK-276-02-12-2026.md).

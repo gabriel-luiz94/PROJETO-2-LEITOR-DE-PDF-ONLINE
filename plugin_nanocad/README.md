@@ -47,6 +47,12 @@ Abra **`ORCACORE`** (ou **`OC`**) e escolha **Intercâmbio de desenhos**. As mes
 - Em **Conferir → Cores por operação**, vermelho indica instalação, magenta indica remoção e azul indica reaplicação. O asterisco e o rótulo LV identificam linha viva. O modo usa marcas temporárias.
 - Em **Configurações → Leitura do desenho**, configure a tolerância de metragem em metros para o projeto. O valor inicial zero desativa esse aviso. O detalhe do vão sempre pode mostrar as três medidas disponíveis.
 
+### Montagem manual: Selecionar, atalhos e validação por cor
+
+- **Selecionar (S)** (`ORC_SELECIONAR_MAPA`): clique no poste (bloco/círculo) ou no cabo (linha/polilinha) e abre a tela certa; Enter = poste sem símbolo; Esc termina. **Selecionar poste (P)** e **Selecionar cabo (C)** seguem como antes.
+- Com o painel da montagem em foco, as teclas **P**, **C** e **S** acionam os três botões (não valem enquanto você digita em um campo).
+- **Validar por cor** (caixa no painel ou Conferir → Validação por cor, `ORC_VALIDAR_COR`; começa desligada): todos os textos ficam brancos e cada anotação usada ganha a cor da operação — I vermelho, R magenta, M azul, `*` tom escuro, F amarelo, misto laranja. É só visual (o DWG não muda) e exige o nanoCAD 26.
+
 ### Anotações e auditoria de layers
 
 - **Anotações → Criar nota** (`ORC_NOTA`) cria um MTEXT com operação, altura, alinhamento e guia opcional. **Editar nota** e **Mover nota** trabalham com MTEXT. No movimento, você pode selecionar textos acompanhantes, alinhar o grupo ou limitar o deslocamento à vertical.
