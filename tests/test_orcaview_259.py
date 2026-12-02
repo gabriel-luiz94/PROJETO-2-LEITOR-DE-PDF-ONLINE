@@ -315,7 +315,7 @@ def test_ler_com_orcacore_le_a_tela_e_pergunta_ir_ou_criar_obra_274(orcaview):
     assert "fecharVisualizacaoDe(CHAVE)" in app and "AbrirNaApp.fechar()" in app
     assert "fecharVisualizacaoDe" in _ler(STATIC, "abrir_na_app.js")
     pdf = _ler(RAIZ, "tools", "orcaview", "pdf.js")
-    for exigido in ("window.importarTodasPdf260 = async function", "LIMITE = 60", "VAO = 40", "lado a lado"):
+    for exigido in ("window.importarTodasPdf260 = async function", "LIMITE = 60", "VAO = 72", "lado a lado"):
         assert exigido in pdf, exigido
     assert 'name="todas"> Abrir todas as folhas lado a lado' in orcaview and "importarTodasPdf260(pdf,motor,arquivo,f,info,d,()=>cancelado" in orcaview
 
