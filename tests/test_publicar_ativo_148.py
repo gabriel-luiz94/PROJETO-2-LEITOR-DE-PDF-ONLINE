@@ -42,7 +42,7 @@ class Nuvem:
         self.op, self.args, self.chamadas = None, None, []
 
     def table(self, nome):
-        self.op, self.filtro = None, None
+        self.op, self.filtro, self.args = None, None, None
         return self
 
     def select(self, *_): self.op = "select"; return self
@@ -56,7 +56,10 @@ class Nuvem:
     def execute(self):
         class R: pass
         r = R()
-        if self.op == "select":
+        if self.op == "select" and self.args is not None:                    # TASK-270: linhas completas só dos ids
+            self.chamadas.append(("select_ids", len(self.args)))
+            r.data = [dict(x) for x in self.t if x["id"] in set(self.args)]
+        elif self.op == "select":
             r.data = [dict(x) for x in self.t if str(x.get("projeto", "")).upper() == self.filtro[2].upper()][self.faixa[0]:self.faixa[1] + 1]
         elif self.op == "insert":
             if self.falha_insert:
