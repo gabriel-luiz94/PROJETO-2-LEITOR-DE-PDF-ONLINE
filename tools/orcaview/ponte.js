@@ -100,10 +100,12 @@
      *  lado a lado com 72 pt de vão) que dá a unidade e permite a escala 1:500/1:1000 e os metros, textos e demais traços como estão. O desenho aberto não muda. */
     function copiaDeLeituraDePdf() {
         const copia = structuredClone(data), owner = modelOwner27(copia), ents = section(copia, 'ENTITIES');
+        let proximoHandle = parseInt(freshHandle(), 16);                                  // freshHandle() só enxerga o desenho aberto: a numeração dos novos é por aqui, sem repetir
+        const novoHandle = () => (proximoHandle++).toString(16).toUpperCase();
         let tab = section(copia, 'TABLES'); const iTab = tab.findIndex(r => r.type === 'TABLE' && val(r, 2) === 'LAYER'), fim = tab.findIndex((r, k) => k > iTab && r.type === 'ENDTAB');
         const criarLayer = (nome, aci) => {
             if (iTab < 0 || fim < 0 || tab.some(r => r.type === 'LAYER' && val(r, 2) === nome)) return;
-            tab.splice(fim, 0, { type: 'LAYER', tags: [[0, 'LAYER'], [5, freshHandle()], [330, val(tab[iTab], 5)], [100, 'AcDbSymbolTableRecord'], [100, 'AcDbLayerTableRecord'], [2, nome], [70, '0'], [62, String(aci)], [6, 'Continuous']] });
+            tab.splice(fim, 0, { type: 'LAYER', tags: [[0, 'LAYER'], [5, novoHandle()], [330, val(tab[iTab], 5)], [100, 'AcDbSymbolTableRecord'], [100, 'AcDbLayerTableRecord'], [2, nome], [70, '0'], [62, String(aci)], [6, 'Continuous']] });
         };
         criarLayer('REDE_MT', 1); criarLayer('REDE_BT', 3); criarLayer('PDF_FOLHAS', 8);
         let maxX = 0, maxY = 0, redes = 0;
@@ -118,7 +120,7 @@
         }
         const folhas = Array.isArray(copia.folhasPdf) && copia.folhasPdf.length ? copia.folhasPdf : [{ x0: 0, w: Math.ceil(maxX), h: Math.ceil(maxY) }];
         for (const f of folhas) {
-            ents.push({ type: 'LWPOLYLINE', tags: [[0, 'LWPOLYLINE'], [5, freshHandle()], [330, owner], [100, 'AcDbEntity'], [8, 'PDF_FOLHAS'], [62, '8'], [100, 'AcDbPolyline'], [90, '4'], [70, '1'],
+            ents.push({ type: 'LWPOLYLINE', tags: [[0, 'LWPOLYLINE'], [5, novoHandle()], [330, owner], [100, 'AcDbEntity'], [8, 'PDF_FOLHAS'], [62, '8'], [100, 'AcDbPolyline'], [90, '4'], [70, '1'],
                 [10, String(f.x0)], [20, '0'], [10, String(f.x0 + f.w)], [20, '0'], [10, String(f.x0 + f.w)], [20, String(f.h)], [10, String(f.x0)], [20, String(f.h)]] });
         }
         return copia;

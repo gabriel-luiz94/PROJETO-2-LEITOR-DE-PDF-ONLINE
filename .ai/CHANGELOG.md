@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-02 — OrçaView: Notas de correção, fase 1 — exporta DXF com as notas (TASK-275)
+
+`tools/orcaview/notas.js`: balão com seta, linha, polilinha, retângulo e mão livre sobre o desenho (um autor); «Exportar com correções» grava o desenho aberto (DXF/DWG/PDF vetorizado) mais as notas na layer `OC_CORRECAO`, cada uma com XDATA `ORCACORE`; o original não muda. [TASK-275](tasks/TASK-275-02-12-2026.md).
+
 ## 2026-12-02 — Ler com o OrçaCore num PDF lê igual ao PDF original (TASK-277)
 
 O DXF que o OrçaView grava do PDF aberto leva layers de rede pela cor (REDE_MT/REDE_BT), a tabela de folhas em pontos (PDF_FOLHAS) e as cores originais dos textos; o servidor lê esse DXF como o PDF (rede pela cor, postes nas pontas, escala 1:500/1:1000, metros) — `services/pdf_geometria.extrair_dxf_de_pdf`. [TASK-277](tasks/TASK-277-02-12-2026.md).
