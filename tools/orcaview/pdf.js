@@ -12,7 +12,7 @@
   /* TASK-274 — todas as folhas do PDF numa só vista, lado a lado (mesma escala; a folha n começa depois das anteriores + um vão).
    * Chamada pelo diálogo «Abrir PDF» (marcador «Abrir todas as folhas lado a lado»). */
   window.importarTodasPdf260 = async function (pdf, motor, arquivo, f, info, d, cancelado, definirRender) {
-    var N = pdf.numPages, LIMITE = 60, VAO = 40;
+    var N = pdf.numPages, LIMITE = 60, VAO = 72;                              // 72 pt (1 pol.) de vão: o mesmo do leitor de PDF do OrçaCore (FOLGA_PAGINAS_PT)
     if (N > LIMITE) throw new Error('o PDF tem ' + N + ' folhas; o limite lado a lado é ' + LIMITE + '.');
     var dx = 0, vetores = [], textos = [], folhas = [], imagem = false, truncado = false;
     for (var n = 1; n <= N; n++) {
@@ -48,9 +48,12 @@
     }
     if (cancelado()) return;
     var j = parseDxf27($('pdfModelo48').textContent);
+    window.__folhasMulti260 = folhas.map(function (x) { return { x0: x.dx, w: x.vp.width, h: x.vp.height }; });
     var registros = modeloPdf48(textos, vetores, modelOwner27(j));
+    window.__folhasMulti260 = null;
     j.sections.find(function (s) { return s.name === 'ENTITIES'; }).records = registros;
     if (fundo) j.referenciaPdf = fundo;
+    window.__pdfOrigem260 = { arquivo: arquivo, pagina: 0 };                          // o PDF original (para exportar com notas — TASK-276); pagina 0 = todas as folhas
     loadProject27(j, arquivo.name.replace(/\.pdf$/i, '') + '-todas.json');
     msg('PDF · ' + N + ' folhas lado a lado · ' + textos.length + ' texto(s) e ' + (registros.length - textos.length) + ' traçado(s).' + (textos.length ? '' : ' Nenhuma folha forneceu texto selecionável. Imagens não passam por OCR.') +
       (fundo ? ' Fundo visual incluído.' : '') + (truncado ? ' Limite de vetores alcançado em alguma folha. O fundo preserva a referência.' : ''));
@@ -131,6 +134,7 @@
       itens.push({ i: i, altura: altura, chave: i.str.trim().normalize('NFKC').replace(/\s/g, '') });
     }
     if (itens.length !== base.length) return base; // não arrisca desalinhar
+    window.__vpPdf260 = { w: vp.width, h: vp.height };                                       // tamanho da folha, para o DXF «Ler com o OrçaCore» (TASK-277)
     var escala = vp.scale || 1, fluxo = fluxoDeCores(sequencias), saida = [];
     for (var n = 0; n < base.length; n++) {
       var t = base[n], it = itens[n];
@@ -146,13 +150,13 @@
         runs.forEach(function (r) {
           var dx = alvo * larguraNatural(prefixo, h) / natural;
           saida.push({ texto: r.s.replace(/\s+$/, ''), pos: [t.pos[0] + dx * Math.cos(ang), t.pos[1] + dx * Math.sin(ang)], altura: h, angulo: t.angulo,
-            cor: r.c === null ? 0 : clarear(r.c), largura: t.largura });
+            cor: r.c === null ? 0 : r.c, largura: t.largura });
           prefixo += r.s;
         });
         continue;
       }
       var cor = ini >= 0 ? fluxo.cores[ini] : undefined;
-      if (cor !== undefined) t.cor = cor === null ? 0 : clarear(cor);
+      if (cor !== undefined) t.cor = cor === null ? 0 : cor;                              // cor ORIGINAL do PDF (o leitor usa); clarear() é só da tela
       saida.push(t);
     }
     return saida;
@@ -163,10 +167,16 @@
     var fundos = [], contornos = [];
     for (var k = 0; k < vetores.length; k++) (vetores[k].fundo ? fundos : contornos).push(vetores[k]);
     var entidades = modeloOriginal(conteudo, contornos, owner);
+    var vpf = window.__vpPdf260;
+    window.__folhasPdfPendente = window.__folhasMulti260 || (vpf ? [{ x0: 0, w: vpf.w, h: vpf.h }] : null);
     // Ajuste dos textos (largura) – as entidades TEXT são as últimas, na mesma ordem de «conteudo».
     var textos = entidades.filter(function (e) { return e.type === 'TEXT'; });
     conteudo.forEach(function (t, n) {
       var e = textos[n];
+      if (e && !e.tags.some(function (z) { return z[0] === 420; }) && !t.cor) {            // texto preto: cor explícita (senão vira «cor padrão» e o leitor lê branco)
+        var k = e.tags.findIndex(function (z) { return z[0] === 100 && z[1] === 'AcDbText'; });
+        if (k >= 0) e.tags.splice(k, 0, [420, '0']);
+      }
       if (!e || !t.largura || Math.abs(t.largura - 1) < 0.03) return;
       var j = e.tags.findIndex(function (z) { return z[0] === 50; });
       if (j >= 0) e.tags.splice(j + 1, 0, [41, String(+t.largura.toFixed(4))]);
@@ -186,4 +196,33 @@
     // Preenchimentos primeiro (ficam atrás dos traços e textos).
     return hatches.concat(entidades);
   };
+
+  // Tela: as cores dos textos do PDF ficam ORIGINAIS no desenho (o leitor usa); aqui só se clareia o que sumiria no fundo escuro (preto vira branco).
+  if (typeof build === 'function' && typeof val === 'function') {
+    var buildAntesPdf = build;
+    build = function () {
+      buildAntesPdf();
+      if (typeof paths === 'undefined') return;
+      for (var i = 0; i < paths.length; i++) {
+        var a = paths[i];
+        if (a.text === null || typeof a.col !== 'string' || a.col.charAt(0) !== '#' || a.col.length !== 7) continue;
+        var layer = ''; try { layer = String(val(a.r, 8) || ''); } catch (e) { continue; }
+        if (layer !== 'PDF_TEXTOS') continue;
+        var n = parseInt(a.col.slice(1), 16);
+        a.col = n === 0 ? '#ffffff' : ('#' + ('000000' + clarear(n).toString(16)).slice(-6));
+      }
+    };
+  }
+  // A tabela de folhas (tamanho em pontos) acompanha o projeto: vai no JSON e dá a unidade/escala ao «Ler com o OrçaCore» (TASK-277).
+  if (typeof loadProject27 === 'function') {
+    var carregarAntesPdf = loadProject27;
+    loadProject27 = function (j, n) {
+      var pendente = window.__folhasPdfPendente, origem = window.__pdfOrigem260;
+      window.__folhasPdfPendente = null;
+      if (pendente && j && j.format === 'cad-dxf-tags-v1') {
+        j.folhasPdf = pendente.map(function (f, i) { return Object.assign({ pagina: origem && origem.pagina ? origem.pagina : i + 1 }, f); });   // folha i+1 do PDF (ou a página escolhida)
+      } else window.__pdfOrigem260 = null;                                              // outro arquivo: já não há PDF original aberto
+      return carregarAntesPdf.apply(this, arguments);
+    };
+  }
 })();
