@@ -60,12 +60,13 @@ def erros(orcado, lista):
     return out
 
 
-def faltas(orcado, lista):
-    """{código: quanto falta na ICP} (orçado > ICP)."""
+def faltas(orcado, lista, reservado=None):
+    """{código: quanto falta na ICP} (orçado > ICP). `reservado` = {código: qtd} que fica de fora do encaixe (vai como avulso de propósito:
+    obra de religador, TASK-281)."""
     icp = totais_da_lista(lista)
     out = {}
     for c, t in orcado.items():
-        d = t["qtd"] - icp.get(c, 0.0)
+        d = t["qtd"] - icp.get(c, 0.0) - (reservado or {}).get(c, 0.0)
         if d > _tol(t["qtd"]) and not c.startswith(AUTOMATICOS):
             out[c] = d
     return out
@@ -97,14 +98,14 @@ class _Escrita:
         self.feitas = []
 
 
-def encaixar_odi(icp, orcado, lista, usados, fatores, limite_s=45.0):
+def encaixar_odi(icp, orcado, lista, usados, fatores, limite_s=45.0, reservado=None):
     """`usados` = {(aba, linha do A): A escrito}; `fatores` = {(aba, linha do G): G escrito}. Devolve (lista nova, encaixes, avisos)."""
     dados = carregar()
     ed = icp.ed
     encaixes, avisos = [], []
     inicio = time.monotonic()
     sujo = False
-    for codigo in sorted(faltas(orcado, lista)):
+    for codigo in sorted(faltas(orcado, lista, reservado)):
         if time.monotonic() - inicio > limite_s:
             avisos.append("encaixe de avulsos na ODI interrompido pelo tempo: o restante ficou como avulso")
             break
@@ -121,7 +122,7 @@ def encaixar_odi(icp, orcado, lista, usados, fatores, limite_s=45.0):
                     cands.append((0 if usado else 1, efeitos, b["aba"], b["l"], b, i))
         cands.sort(key=lambda t: t[:4])
         for _u, _ef, aba, _l, b, i in cands[:_TENTATIVAS_POR_CODIGO]:
-            falta = faltas(orcado, lista).get(codigo, 0.0)
+            falta = faltas(orcado, lista, reservado).get(codigo, 0.0)
             if falta <= 0:
                 break
             w = _Escrita(icp)
@@ -152,7 +153,7 @@ def encaixar_odi(icp, orcado, lista, usados, fatores, limite_s=45.0):
                     (usados if ref[0] == "A" else fatores)[chave] = v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
                 lista, sujo = nova, False
                 encaixes.append({"lista": "ODI", "codigo": codigo, "qtd": round(falta - e1.get(codigo, 0.0), 6), "aba": aba, "bloco": b["titulo"],
-                                 "celulas": [ref for _a, ref, _v in w.feitas]})
+                                 "celulas": [ref for _a, ref, _v in w.feitas if ref in (f"A{i['a']}", f"G{i['l']}")]})
                 if codigo not in e1:
                     break
             else:
@@ -164,14 +165,14 @@ def encaixar_odi(icp, orcado, lista, usados, fatores, limite_s=45.0):
     return lista, encaixes, avisos
 
 
-def encaixar_odd(icp, orcado, lista, linhas_desat, linha_inicio, linha_fim, limite_s=45.0):
+def encaixar_odd(icp, orcado, lista, linhas_desat, linha_inicio, linha_fim, limite_s=45.0, reservado=None):
     """Linhas novas na DESAT2 (a partir de `linha_inicio`) para o que falta na ODD. Devolve (lista nova, encaixes, avisos)."""
     dados = carregar()
     encaixes, avisos = [], []
     inicio = time.monotonic()
     proxima = linha_inicio
     sujo = False
-    for codigo in sorted(faltas(orcado, lista)):
+    for codigo in sorted(faltas(orcado, lista, reservado)):
         if time.monotonic() - inicio > limite_s:
             avisos.append("encaixe de avulsos na ODD interrompido pelo tempo: o restante ficou como avulso")
             break
@@ -185,7 +186,7 @@ def encaixar_odd(icp, orcado, lista, linhas_desat, linha_inicio, linha_fim, limi
                     cands.append((len(x["itens"]), x["item"], x, _num(it["f"])))
         cands.sort(key=lambda t: t[:2])
         for _n, _item, x, f in cands[:_TENTATIVAS_POR_CODIGO]:
-            falta = faltas(orcado, lista).get(codigo, 0.0)
+            falta = faltas(orcado, lista, reservado).get(codigo, 0.0)
             if falta <= 0:
                 break
             modo = "LV" if codigo.startswith("SDEV") else "LM"

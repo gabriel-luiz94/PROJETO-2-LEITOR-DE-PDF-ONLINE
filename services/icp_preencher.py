@@ -100,7 +100,15 @@ def listas_da_icp(lista):
     return [dict(v, qtd=round(v["qtd"], 6)) for v in saida.values() if abs(v["qtd"]) > 1e-9]
 
 
-def _ajustar(orcado, lista_icp, rotulo):
+def _origem(cod, ativos):
+    """«N3 ×2, CE_4_TR ×1» — os ativos do pedido que geram o código (TASK-281: motivo na aba de mudanças)."""
+    por = {}
+    for x in (ativos or {}).get(cod, []):
+        por[x["ativo"]] = por.get(x["ativo"], 0.0) + float(x.get("qtd") or 0)
+    return ", ".join(f"{a} ×{_n(q)}" for a, q in por.items())
+
+
+def _ajustar(orcado, lista_icp, rotulo, registro=None, ativos=None, motivos=None, reservado=None):
     """Lista final = o orçamento, partindo da lista que a ICP gerou e corrigindo como faria quem ajusta à mão:
     - código da ICP que o orçamento tem: a quantidade da linha vira a do orçamento (o que a ICP repetir do mesmo código sai);
     - código que o orçamento não tem: a linha sai (as de baixo sobem);
@@ -108,26 +116,43 @@ def _ajustar(orcado, lista_icp, rotulo):
     Devolve (linhas [(tipo, codigo, qtd, centro, desc)], avulsos, avisos dos ajustes)."""
     final, avisos, vistos = [], [], set()
     removidos = ajustados = 0
+
+    def reg(tipo, cod, desc, q_icp, q_final, motivo, mdo="", centro=""):
+        if registro is not None:
+            registro.append({"lista": rotulo, "tipo": tipo, "codigo": cod, "desc": str(desc or "").strip(), "qtd_icp": q_icp, "qtd_final": q_final,
+                             "local": f"{rotulo}!lista", "ativos": _origem(cod, ativos), "motivo": motivo, "mdo": mdo, "centro": centro})
     for l in lista_icp:
         cod = _cod(l[1])
         q = l[2] if isinstance(l[2], (int, float)) and not isinstance(l[2], bool) else 0.0
         if cod not in orcado:
             removidos += 1
             avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}, o orçamento não tem: linha apagada")
+            reg("linha apagada", cod, l[4], q, 0.0, "removido — não faz parte da obra", l[0], l[3])
             continue
         if cod in vistos:
             removidos += 1
             avisos.append(f"{rotulo}: {cod} — a ICP gerou outra linha do mesmo código ({_n(q)}): apagada (o total ficou na primeira)")
+            reg("linha repetida apagada", cod, l[4], q, 0.0, "removido — linha repetida (o total ficou na outra linha do mesmo código)", l[0], l[3])
             continue
         vistos.add(cod)
-        alvo = round(orcado[cod]["qtd"], 6)
+        alvo = round(orcado[cod]["qtd"] - (reservado or {}).get(cod, 0.0), 6)   # TASK-281: a parte do religador vai à parte, como avulso
+        if alvo <= 1e-9:
+            removidos += 1
+            avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}; o orçamento só tem este item na obra de religador (avulso): linha apagada")
+            reg("linha apagada", cod, l[4], q, 0.0, "removido — entra como adicionado (obra de religador)", l[0], l[3])
+            continue
         if abs(alvo - q) > 1e-6:
             ajustados += 1
             if abs(alvo - q) > max(0.01, 0.001 * abs(alvo)):           # arredondamento (a ICP arredonda a 2 casas) não precisa de aviso
                 avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}, o orçamento tem {_n(alvo)}: quantidade corrigida na linha")
+                reg("quantidade corrigida", cod, l[4], q, alvo, f"alterado — a ICP gerou {_n(q)}", l[0], l[3])
         final.append((l[0], l[1], alvo, l[3], l[4]))
     avulsos = [(t["tipo"], cod, round(t["qtd"], 6), CENTRO[t["tipo"]], t["desc"]) for cod, t in orcado.items()
                if cod not in vistos and abs(t["qtd"]) > 1e-9]
+    avulsos += [(t["tipo"], cod, round(min((reservado or {}).get(cod, 0.0), t["qtd"]), 6), CENTRO[t["tipo"]], t["desc"]) for cod, t in orcado.items()
+                if cod in vistos and (reservado or {}).get(cod, 0.0) > 1e-9]
+    for _t, cod, q, _ce, d in avulsos:
+        reg("avulso", cod, d, 0.0, q, "adicionado — " + ((motivos or {}).get(cod) or "item não gerado pela ICP"), _t, _ce)
     final += [(t, _codigo_celula(c), q, ce, d) for t, c, q, ce, d in avulsos]
     return final, avulsos, avisos, {"ajustados": ajustados, "removidos": removidos}
 
@@ -309,8 +334,31 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
             icp.escrever(b["aba"], a["celula"], a["valor"] if a["valor"] != "" else None)
         blocos += 1
         avisos += [f"{b['aba']} ({b['titulo']}): {x}" for x in b["avisos"] if "a ICP calcula sozinha" not in x]
+    mudancas = []                                                      # TASK-281: aba «Mudanças ICP» do relatório detalhado
+    for c in trocados:
+        mudancas.append({"lista": "ODI", "tipo": "código trocado pela ICP", "codigo": c, "desc": descs.get(pares[c], ""), "qtd_icp": None, "qtd_final": None,
+                         "local": "DE-PARA KIM", "ativos": "", "motivo": f"a ICP troca {c} por {pares[c]} (material temporário substituto)"})
+    for linha in m_odi["linhas"]:
+        if any(o.startswith("a ICP não tem a estrutura pronta") for o in linha["obs"].split("; ")):
+            mudancas.append({"lista": "ODI", "tipo": "estrutura dividida", "codigo": "", "desc": linha["ativo"], "qtd_icp": None, "qtd_final": linha["qtd"],
+                             "local": linha["aba"], "ativos": linha["ativo"], "motivo": next(o for o in linha["obs"].split("; ") if o.startswith("a ICP não tem"))})
+    for b in m_odi["blocos"]:
+        for a in b["ajustes"]:
+            mudancas.append({"lista": "ODI", "tipo": "fator G alterado", "codigo": a["codigo"], "desc": "", "qtd_icp": a.get("de", ""), "qtd_final": a["valor"],
+                             "local": f"{b['aba']}!{a['celula']}", "ativos": ", ".join(b["ativos"]),
+                             "motivo": f"o OrçaCore compõe {', '.join(b['ativos'])} com outra quantidade deste item (fator editável da ICP)"})
+    reservado_odi, motivos_odi = {}, {}
     for s in m_odi["sem_bloco"]:
-        avisos.append(f"{s['ativo']} ({s['modo']}): sem bloco na ICP, itens lançados como avulsos na ODI")
+        if s.get("motivo"):
+            avisos.append(f"{s['ativo']} ({s['modo']}): {s['motivo']} na ODI")
+            mudancas.append({"lista": "ODI", "tipo": "lançado como avulso", "codigo": "", "desc": s["ativo"], "qtd_icp": None, "qtd_final": None,
+                             "local": "", "ativos": s["ativo"], "motivo": s["motivo"]})
+            for c, (_m, q) in s["itens"].items():
+                c2 = pares.get(_cod(c), _cod(c))
+                reservado_odi[c2] = reservado_odi.get(c2, 0.0) + q
+                motivos_odi[c2] = s["motivo"].split(":")[0]
+        else:
+            avisos.append(f"{s['ativo']} ({s['modo']}): sem bloco na ICP, itens lançados como avulsos na ODI")
 
     # 5. GERAR LISTA + ENVIAR ODI
     icp.gerar_lista() if local else None
@@ -319,7 +367,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     if local:                                                          # TASK-280: o que a ICP não gerou vai, se couber, num bloco que a ICP já tem
         usados = {(bb["aba"], int(c["celula"][1:])): float(c["valor"] or 0) for bb in m_odi["blocos"] for c in bb["celulas"]}
         fatores = {(bb["aba"], int(a["celula"][1:])): (a["valor"] if isinstance(a["valor"], (int, float)) else None) for bb in m_odi["blocos"] for a in bb["ajustes"]}
-        lista_odi, enc, av_enc = encaixar_odi(icp, _somar(odi), lista_odi, usados, fatores)
+        lista_odi, enc, av_enc = encaixar_odi(icp, _somar(odi), lista_odi, usados, fatores, reservado=reservado_odi)
         encaixes += enc
         avisos += av_enc
 
@@ -333,15 +381,29 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
         r = LINHA_DESAT2 + i
         for col, v in (("B", l["tipo"]), ("C", l["categoria"]), ("D", l["item"]), ("E", l["qtd"]), ("F", l["modo"])):
             icp.escrever("DESAT2", f"{col}{r}", v)
+    reservado_odd, motivos_odd = {}, {}
     for s in m_odd["sem_item"]:
-        avisos.append(f"{s['ativo']} ({s['modo']}): sem item na DESAT da ICP, itens lançados como avulsos na ODD")
+        if s.get("motivo"):
+            avisos.append(f"{s['ativo']} ({s['modo']}): {s['motivo']} na ODD")
+            mudancas.append({"lista": "ODD", "tipo": "lançado como avulso", "codigo": "", "desc": s["ativo"], "qtd_icp": None, "qtd_final": None,
+                             "local": "", "ativos": s["ativo"], "motivo": s["motivo"]})
+            for c, (_m, q) in s["itens"].items():
+                reservado_odd[_cod(c)] = reservado_odd.get(_cod(c), 0.0) + q
+                motivos_odd[_cod(c)] = s["motivo"].split(":")[0]
+        else:
+            avisos.append(f"{s['ativo']} ({s['modo']}): sem item na DESAT da ICP, itens lançados como avulsos na ODD")
     lista_odd = icp.gerar_odd() if local else []
     if local:
-        lista_odd, enc, av_enc = encaixar_odd(icp, _somar(odd), lista_odd, linhas_desat, LINHA_DESAT2 + len(linhas_desat), FIM_DESAT2)
+        lista_odd, enc, av_enc = encaixar_odd(icp, _somar(odd), lista_odd, linhas_desat, LINHA_DESAT2 + len(linhas_desat), FIM_DESAT2,
+                                              reservado=reservado_odd)
         encaixes += enc
         avisos += av_enc
+    origem = {"ODI": _ativos_por_codigo(entidades, "I", pares), "ODD": _ativos_por_codigo(entidades, "R")}
     for e in encaixes:
         avisos.append(f"{e['lista']}: {e['codigo']} ×{_n(e['qtd'])} encaixado na aba {e['aba']} ({e['bloco']}, {', '.join(e['celulas'])}) em vez de avulso")
+        mudancas.append({"lista": e["lista"], "tipo": "encaixado", "codigo": e["codigo"], "desc": "", "qtd_icp": None, "qtd_final": e["qtd"],
+                         "local": f"{e['aba']}!{','.join(e['celulas'])}", "ativos": _origem(e["codigo"], origem[e["lista"]]),
+                         "motivo": f"item que o bloco da estrutura não traz: encaixado em {e['bloco']} (fica se rodar as macros de novo)"})
 
     # 7. ajustes "à mão": a ODI e a ODD ficam iguais ao orçamento (quantidade corrigida na linha, linha a mais apagada, avulso no fim)
     listas = {"odi": listas_da_icp(lista_odi), "odd": listas_da_icp(lista_odd)}     # TASK-279: como a ICP gerou, antes de ajustar à mão
@@ -349,8 +411,9 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     diferencas = []
     for aba, linhas, lista in (("ODI", odi, lista_odi), ("ODD", odd, lista_odd)):
         orcado = _somar(linhas)
-        diferencas += _diferencas(orcado, lista, aba, _ativos_por_codigo(entidades, "I" if aba == "ODI" else "R", pares if aba == "ODI" else None))
-        final, av, ajustes, cont = _ajustar(orcado, lista, aba)
+        diferencas += _diferencas(orcado, lista, aba, origem[aba])
+        final, av, ajustes, cont = _ajustar(orcado, lista, aba, mudancas, origem[aba], motivos_odi if aba == "ODI" else motivos_odd,
+                                            reservado_odi if aba == "ODI" else reservado_odd)
         avisos += ajustes
         for i, (tipo, cod, q, centro, desc) in enumerate(final):
             r = LINHA_LISTA + i
@@ -364,7 +427,8 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     if icp.livro.nao_suportadas:
         avisos.append(f"{len(icp.livro.nao_suportadas)} fórmula(s) da ICP não calculadas aqui (ex.: {sorted(icp.livro.nao_suportadas)[:3]}): confira as listas no Excel")
     resumo["do_titulo"] = do_titulo
-    return {"arquivo": ed.salvar() if salvar else None, "resumo": resumo, "avisos": avisos, "passos": icp.passos, "diferencas": diferencas, "encaixes": encaixes, "listas": listas}
+    return {"arquivo": ed.salvar() if salvar else None, "resumo": resumo, "avisos": avisos, "passos": icp.passos, "diferencas": diferencas, "encaixes": encaixes,
+            "listas": listas, "mudancas": mudancas}
 
 
 def _texto(v):
