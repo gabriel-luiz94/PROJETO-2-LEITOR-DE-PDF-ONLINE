@@ -57,21 +57,31 @@ def test_parte_do_religador_sai_como_avulso_separado_com_motivo():
     orcado = {"3490080": {"tipo": "M", "qtd": 10.0, "desc": "PORCA"}, "5555": {"tipo": "M", "qtd": 2.0, "desc": "SO DO RL"}}
     lista_icp = [["M", 3490080.0, 4.0, 1600, "PORCA"]]                    # a N3 gera 4; o religador tem mais 6 porcas e o 5555
     reg = []
-    final, avulsos, _av, _c = _ajustar(orcado, lista_icp, "ODI", reg, {}, {"3490080": "obra de religador (RL)", "5555": "obra de religador (RL)"},
+    final, avulsos, _av, _c = _ajustar(orcado, lista_icp, "ODI", reg, {}, {"3490080": "obra de religador", "5555": "obra de religador"},
                                        {"3490080": 6.0, "5555": 2.0})
     assert final[0][2] == 4.0                                            # a linha da ICP fica com a parte da N3
     assert sorted((c, q) for _t, c, q, _ce, _d in avulsos) == [("3490080", 6.0), ("5555", 2.0)]
-    assert all(r["motivo"] == "obra de religador (RL)" for r in reg if r["tipo"] == "avulso")
+    assert all(r["motivo"] == "adicionado — obra de religador" for r in reg if r["tipo"] == "avulso")
 
 
 def test_aba_mudancas_icp_no_relatorio_detalhado():
+    """Layout da lista da ICP + OBS: removidas (vermelho) e alteradas (laranja) primeiro, adicionadas depois, sem ativos nem parâmetros."""
     from openpyxl import load_workbook
-    mud = [{"lista": "ODI", "tipo": "avulso", "codigo": "2025151", "desc": "RELIGADOR", "qtd_icp": 0, "qtd_final": 1, "local": "ODI!lista",
-            "ativos": "RL ×1", "motivo": "obra de religador (RL)"},
-           {"lista": "ODI", "tipo": "estrutura dividida", "codigo": "", "desc": "CE_4_TR", "qtd_icp": None, "qtd_final": 1, "local": "CE-4; TT",
-            "ativos": "CE_4_TR", "motivo": "a ICP não tem a estrutura pronta: dividida em CE-4 + TT"}]
+    mud = [{"lista": "ODI", "tipo": "avulso", "codigo": "2025151", "desc": "RELIGADOR", "qtd_icp": 0, "qtd_final": 1, "mdo": "M", "centro": 1600,
+            "ativos": "RL ×1", "motivo": "adicionado — obra de religador"},
+           {"lista": "ODI", "tipo": "linha apagada", "codigo": "530010", "desc": "CHAVE FUS", "qtd_icp": 3, "qtd_final": 0, "mdo": "M", "centro": 1600,
+            "ativos": "", "motivo": "removido — não faz parte da obra"},
+           {"lista": "ODI", "tipo": "quantidade corrigida", "codigo": "SDEMU3205II", "desc": "INST EST", "qtd_icp": 1, "qtd_final": 2, "mdo": "N", "centro": 1000,
+            "ativos": "N3 ×2", "motivo": "alterado — a ICP gerou 1"},
+           {"lista": "ODI", "tipo": "estrutura dividida", "codigo": "", "desc": "CE_4_TR", "motivo": "x"}]
     odi = [{"mdo": "MATERIAL", "codigo": "2025151", "desc": "RELIGADOR", "qtd": 1}]
-    wb = load_workbook(io.BytesIO(gerar_relatorio_xlsx(odi, [], {}, None, None, mudancas_icp=mud)))
-    ws = wb["Mudanças ICP"]
-    assert ws.cell(5, 2).value == "estrutura dividida" and ws.cell(6, 3).value == "2025151" and ws.cell(6, 9).value == "obra de religador (RL)"
+    ws = load_workbook(io.BytesIO(gerar_relatorio_xlsx(odi, [], {}, None, None, mudancas_icp=mud)))["Mudanças ICP"]
+    linhas = [[c.value for c in r] for r in ws.iter_rows()]
+    dados = [l for l in linhas if l[1] in (530010, "SDEMU3205II", 2025151)]
+    assert [l[1] for l in dados] == [530010, "SDEMU3205II", 2025151]                       # removida, alterada, adicionada
+    assert dados[0][:5] == ["M", 530010, 3, 1600, "CHAVE FUS"] and dados[1][2] == 2 and dados[2][:5] == ["M", 2025151, 1, 1600, "RELIGADOR"]
+    cores = {r[1].value: r[0].fill.fgColor.rgb for r in ws.iter_rows() if r[1].value in (530010, "SDEMU3205II")}
+    assert cores[530010].endswith("F8CBAD") and cores["SDEMU3205II"].endswith("FCE4D6")
+    texto = " ".join(str(v) for l in linhas for v in l if v is not None)
+    assert "OrçaCore" not in texto and "CE_4_TR" not in texto and "RL ×1" not in texto and "Sem mudanças na ODD" in texto
     assert "Mudanças ICP" not in load_workbook(io.BytesIO(gerar_relatorio_xlsx(odi, [], {}, None, None))).sheetnames   # só quando vem da ICP

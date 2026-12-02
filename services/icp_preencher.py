@@ -99,42 +99,42 @@ def _ajustar(orcado, lista_icp, rotulo, registro=None, ativos=None, motivos=None
     final, avisos, vistos = [], [], set()
     removidos = ajustados = 0
 
-    def reg(tipo, cod, desc, q_icp, q_final, motivo):
+    def reg(tipo, cod, desc, q_icp, q_final, motivo, mdo="", centro=""):
         if registro is not None:
             registro.append({"lista": rotulo, "tipo": tipo, "codigo": cod, "desc": str(desc or "").strip(), "qtd_icp": q_icp, "qtd_final": q_final,
-                             "local": f"{rotulo}!lista", "ativos": _origem(cod, ativos), "motivo": motivo})
+                             "local": f"{rotulo}!lista", "ativos": _origem(cod, ativos), "motivo": motivo, "mdo": mdo, "centro": centro})
     for l in lista_icp:
         cod = _cod(l[1])
         q = l[2] if isinstance(l[2], (int, float)) and not isinstance(l[2], bool) else 0.0
         if cod not in orcado:
             removidos += 1
             avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}, o orçamento não tem: linha apagada")
-            reg("linha apagada", cod, l[4], q, 0.0, "a ICP gera este item (fator fixo de um bloco) e o orçamento do OrçaCore não tem")
+            reg("linha apagada", cod, l[4], q, 0.0, "removido — não faz parte da obra", l[0], l[3])
             continue
         if cod in vistos:
             removidos += 1
             avisos.append(f"{rotulo}: {cod} — a ICP gerou outra linha do mesmo código ({_n(q)}): apagada (o total ficou na primeira)")
-            reg("linha repetida apagada", cod, l[4], q, 0.0, "a ICP gerou o mesmo código em outra linha: o total ficou na primeira")
+            reg("linha repetida apagada", cod, l[4], q, 0.0, "removido — linha repetida (o total ficou na outra linha do mesmo código)", l[0], l[3])
             continue
         vistos.add(cod)
         alvo = round(orcado[cod]["qtd"] - (reservado or {}).get(cod, 0.0), 6)   # TASK-281: a parte do religador vai à parte, como avulso
         if alvo <= 1e-9:
             removidos += 1
             avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}; o orçamento só tem este item na obra de religador (avulso): linha apagada")
-            reg("linha apagada", cod, l[4], q, 0.0, "a ICP gera este item; no orçamento ele é só da obra de religador, que vai como avulso")
+            reg("linha apagada", cod, l[4], q, 0.0, "removido — entra como adicionado (obra de religador)", l[0], l[3])
             continue
         if abs(alvo - q) > 1e-6:
             ajustados += 1
             if abs(alvo - q) > max(0.01, 0.001 * abs(alvo)):           # arredondamento (a ICP arredonda a 2 casas) não precisa de aviso
                 avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}, o orçamento tem {_n(alvo)}: quantidade corrigida na linha")
-                reg("quantidade corrigida", cod, l[4], q, alvo, f"a ICP gerou {_n(q)}; o orçamento do OrçaCore tem {_n(alvo)}")
+                reg("quantidade corrigida", cod, l[4], q, alvo, f"alterado — a ICP gerou {_n(q)}", l[0], l[3])
         final.append((l[0], l[1], alvo, l[3], l[4]))
     avulsos = [(t["tipo"], cod, round(t["qtd"], 6), CENTRO[t["tipo"]], t["desc"]) for cod, t in orcado.items()
                if cod not in vistos and abs(t["qtd"]) > 1e-9]
     avulsos += [(t["tipo"], cod, round(min((reservado or {}).get(cod, 0.0), t["qtd"]), 6), CENTRO[t["tipo"]], t["desc"]) for cod, t in orcado.items()
                 if cod in vistos and (reservado or {}).get(cod, 0.0) > 1e-9]
     for _t, cod, q, _ce, d in avulsos:
-        reg("avulso", cod, d, 0.0, q, (motivos or {}).get(cod) or "a ICP não tem este item em nenhum bloco da obra nem em aba-catálogo")
+        reg("avulso", cod, d, 0.0, q, "adicionado — " + ((motivos or {}).get(cod) or "item não gerado pela ICP"), _t, _ce)
     final += [(t, _codigo_celula(c), q, ce, d) for t, c, q, ce, d in avulsos]
     return final, avulsos, avisos, {"ajustados": ajustados, "removidos": removidos}
 
@@ -338,7 +338,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
             for c, (_m, q) in s["itens"].items():
                 c2 = pares.get(_cod(c), _cod(c))
                 reservado_odi[c2] = reservado_odi.get(c2, 0.0) + q
-                motivos_odi[c2] = f"{s['motivo'].split(':')[0]} ({s['ativo']})"
+                motivos_odi[c2] = s["motivo"].split(":")[0]
         else:
             avisos.append(f"{s['ativo']} ({s['modo']}): sem bloco na ICP, itens lançados como avulsos na ODI")
 
@@ -371,7 +371,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
                              "local": "", "ativos": s["ativo"], "motivo": s["motivo"]})
             for c, (_m, q) in s["itens"].items():
                 reservado_odd[_cod(c)] = reservado_odd.get(_cod(c), 0.0) + q
-                motivos_odd[_cod(c)] = f"{s['motivo'].split(':')[0]} ({s['ativo']})"
+                motivos_odd[_cod(c)] = s["motivo"].split(":")[0]
         else:
             avisos.append(f"{s['ativo']} ({s['modo']}): sem item na DESAT da ICP, itens lançados como avulsos na ODD")
     lista_odd = icp.gerar_odd() if local else []

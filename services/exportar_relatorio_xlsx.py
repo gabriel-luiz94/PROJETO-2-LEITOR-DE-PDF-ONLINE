@@ -368,28 +368,77 @@ def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s, cab=None):
     ws.oddFooter.center.text, ws.oddFooter.center.size, ws.oddFooter.center.font, ws.oddFooter.center.color = rod, 12, "Calibri", "008000"
 
 
-ORDEM_MUDANCA = {"estrutura dividida": 0, "lançado como avulso": 1, "código trocado pela ICP": 2, "fator G alterado": 3, "encaixado": 4,
-                 "quantidade corrigida": 5, "linha apagada": 6, "linha repetida apagada": 7, "avulso": 8}
+LISTA_REMOVIDA = ("linha apagada", "linha repetida apagada")
+VERMELHO, LARANJA = "F8CBAD", "FCE4D6"
 
 
 def _aba_mudancas_icp(wb, mudancas, s):
-    """TASK-281: o que foi mudado na ICP preenchida para ela dar o orçamento do OrçaCore, e por quê (uma linha por mudança)."""
+    """TASK-281: as mudanças nas listas ODI e ODD da ICP, no layout da própria lista (TIPO, CÓDIGO, QTD, CENTRO, DESCRIÇÃO DO MATERIAL) + OBS.
+    Por lista: primeiro as linhas removidas (vermelho) e alteradas (laranja), depois as ADICIONADAS — um bloco que se copia e cola direto na
+    ODI/ODD da ICP (colunas C:G a partir da primeira linha vazia). Sem nomes de ativos nem parâmetros."""
+    from openpyxl.styles import PatternFill
     ws = wb.create_sheet("Mudanças ICP")
-    ws.cell(1, 1, "Mudanças feitas na ICP preenchida").font = s["Font"](name=FONTE, bold=True, size=13)
-    _nota(ws, 2, "Fator G alterado e encaixado ficam na ICP mesmo se as macros forem rodadas de novo; avulso, quantidade corrigida e linha apagada "
-                 "são ajustes nas listas ODI/ODD e somem se rodar «Enviar ODI»/«Gerar ODD» outra vez.")
-    _cab(ws, 4, ["Lista", "Mudança", "Código", "Descrição", "Qtd ICP", "Qtd final", "Onde (aba!célula)", "Ativos de origem", "Motivo"], s)
-    linha = 5
-    for m in sorted(mudancas or [], key=lambda m: (m.get("lista") or "", ORDEM_MUDANCA.get(m.get("tipo"), 9), str(m.get("codigo") or ""))):
-        _linha(ws, linha, [m.get("lista", ""), m.get("tipo", ""), m.get("codigo", ""), m.get("desc", ""),
-                           "" if m.get("qtd_icp") in (None, "") else _num(m["qtd_icp"]), "" if m.get("qtd_final") in (None, "") else _num(m["qtd_final"]),
-                           m.get("local", ""), m.get("ativos", ""), m.get("motivo", "")], s, centro=(1, 3, 5, 6))
+    cab = ["TIPO", "CÓDIGO", "QTD", "CENTRO", "DESCRIÇÃO DO MATERIAL", "OBS"]
+    linha = 1
+
+    def escrever(valores, cor=None):
+        nonlocal linha
+        for j, v in enumerate(valores, 1):
+            c = ws.cell(linha, j, v)
+            if isinstance(v, str) and v[:1] in ("=", "+", "-", "@"):
+                c.data_type = "s"
+            c.font = s["Font"](name=FONTE)
+            c.border = s["borda"]
+            c.alignment = s["Al"](horizontal="center" if j in (1, 3, 4) else "left", vertical="top")
+            if cor:
+                c.fill = PatternFill("solid", fgColor=cor)
+        ws.cell(linha, 3).number_format = "#,##0.00"
         linha += 1
-    if linha == 5:
-        _nota(ws, 5, "Nenhuma mudança: a ICP gerou exatamente o orçamento do OrçaCore.")
-    _larguras(ws, [7, 22, 14, 36, 10, 10, 26, 34, 70])
-    ws.freeze_panes = "A5"
-    ws.auto_filter.ref = f"A4:I{max(linha - 1, 4)}"
+
+    def codigo(c):
+        c = str(c or "").strip()
+        return int(c) if c.isdigit() else c
+
+    def tipo(m):
+        t = str(m.get("mdo") or "").strip().upper()[:1]
+        return t if t in ("M", "N") else ("N" if str(m.get("codigo") or "").upper().startswith("SD") else "M")
+
+    def centro(m):
+        try:
+            return int(float(m.get("centro")))
+        except (TypeError, ValueError):
+            return 1600 if tipo(m) == "M" else 1000
+
+    for lista in ("ODI", "ODD"):
+        da_lista = [m for m in mudancas or [] if m.get("lista") == lista]
+        removidas = [m for m in da_lista if m.get("tipo") in LISTA_REMOVIDA]
+        alteradas = [m for m in da_lista if m.get("tipo") == "quantidade corrigida"]
+        adicionadas = [m for m in da_lista if m.get("tipo") == "avulso"]
+        ws.cell(linha, 1, f"{lista}").font = s["Font"](name=FONTE, bold=True, size=13)
+        linha += 1
+        if not (removidas or alteradas or adicionadas):
+            _nota(ws, linha, f"Sem mudanças na {lista}.")
+            linha += 2
+            continue
+        if removidas or alteradas:
+            _nota(ws, linha, "Removidas (vermelho) e alteradas (laranja): corrija estas linhas na lista da ICP.")
+            linha += 1
+            _cab(ws, linha, cab, s)
+            linha += 1
+            for m in removidas:
+                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_icp") or 0), centro(m), m.get("desc", ""), m.get("motivo", "")], VERMELHO)
+            for m in alteradas:
+                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_final") or 0), centro(m), m.get("desc", ""), m.get("motivo", "")], LARANJA)
+            linha += 1
+        if adicionadas:
+            _nota(ws, linha, f"Adicionadas: copie TIPO até DESCRIÇÃO e cole na {lista} da ICP, na primeira linha vazia da lista (coluna C).")
+            linha += 1
+            _cab(ws, linha, cab, s, cor="1F4E78")
+            linha += 1
+            for m in adicionadas:
+                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_final") or 0), centro(m), m.get("desc", ""), m.get("motivo", "")])
+        linha += 2
+    _larguras(ws, [8, 14, 12, 10, 48, 52])
 
 
 def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, tabelas=None, convencao_postes=None, base=None, projeto="", nomes=None,
