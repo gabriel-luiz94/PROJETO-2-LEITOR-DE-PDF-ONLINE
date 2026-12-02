@@ -10,7 +10,7 @@ e o vínculo:
     * "+N" (N decimal ou AWG fracionário, ex.: +1/0) depois do neutro (sem kV), ex.: 3xC16(16)+16 = mais um condutor da mesma família com a seção N (3 fases + neutro + 1 = 5 ativos); "+20kV" continua sendo a tensão;
     * neutro entre parênteses: com vírgula (7,94) → CAZ7,94; numérico (16) → mesma família do cabo com a seção do parêntese
       (C16(16) → C16; S50P(35) → S35P); (S04) → o próprio cabo S04. Vira um item à parte (qtd 1, mesmo comprimento).
-    * (S04) / [C16] soltos = cabo de neutro próprio; "16" sozinho = C16; RAMA25/PB35 = 1xRAMA25 / 1xPB35;
+    * (S04) / [C16] soltos = cabo de neutro próprio; "16" sozinho = C16; RAMA25/PB35 = 1xRAMA25 / 1xPB35 (multiplexado é sempre 1 cabo: 3xPB35(35) = 1 PB35, TASK-282);
       cabo que começa com C (C 3x1x95(95)+20kV) = um único código sem espaços, 1 fase.
 
 Mesma lógica de static/anotacao_cabos.js (paridade testada em tests/test_anotacao_cabos.py).
@@ -141,6 +141,9 @@ def interpretar(texto, dic=None) -> dict:
             r["erros"].append(f"rótulo '{rotulo}' não reconhecido (ex.: 3xA35P(7,94)-13,8kV 45 m)")
             return r
         codigo = c.group(2)
+        if _RE_CURTO.match(codigo):                              # TASK-282: multiplexado é UM cabo (fases e neutro dentro dele): 3xPB35(35) = 1 PB35
+            add(codigo, 1, False)
+            return r
         fases = int(c.group(1)) if c.group(1) else ((dc.fases_padrao(dic, codigo) if dic else None) or 1)
         add(codigo, fases, False)
         if c.group(3) is not None:

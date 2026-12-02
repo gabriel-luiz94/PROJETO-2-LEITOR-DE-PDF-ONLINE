@@ -108,15 +108,19 @@ def secoes_da_base(base, projeto="", convencao_postes=None) -> dict:
         return {"ctx": {"convencao_postes": convencao_postes}, "secao": {}}
     from services.anotacao_outros import contexto_da_base
     from services.ativo_parametros import nome_base
-    contagem = {}
+    contagem, com_lv = {}, set()
     for r in base:
         filtro = str(r.get("filtro") or "").split(".")[0].strip()
+        if str(r.get("lv") or "").strip().upper() == "LV" and str(r.get("codigo") or "").strip():          # TASK-282: ativos com código de linha viva
+            cab = str(r.get("ativo") or "").split("(")[0].split("=")[0]
+            com_lv.update(x.strip().upper() for x in cab.split(",") if x.strip())
+            com_lv.update({str(r.get("componente") or "").split(".")[0].strip().upper(), nome_base(str(r.get("ativo") or "").split("=")[0]).upper()} - {""})
         for chave in {str(r.get("componente") or "").split(".")[0].strip().upper(), nome_base(str(r.get("ativo") or "").split("=")[0]).upper()}:
             if chave and filtro:
                 c = contagem.setdefault(chave, {})
                 c[filtro] = c.get(filtro, 0) + 1
     secao = {k: SECAO_DO_FILTRO.get(max(v, key=v.get), "DEMAIS") for k, v in contagem.items()}
-    return {"ctx": contexto_da_base(base, projeto, convencao_postes), "secao": secao}
+    return {"ctx": contexto_da_base(base, projeto, convencao_postes), "secao": secao, "com_lv": com_lv}
 
 
 def _secao_outros(nome, info):
@@ -139,6 +143,25 @@ def _nome_do_relatorio(nome, oficial, nomes):
     return nome
 
 
+def _codigo_do_cabo(rotulo) -> str:
+    """Código do cabo principal de uma linha de Cabos ("3xA35P(7,94)-13,8kV" → A35P; formato antigo "S04 3" → S04)."""
+    from services.anotacao_cabos import eh_notacao, interpretar
+    t = str(rotulo or "").strip().upper()
+    if eh_notacao(t + " 1"):
+        it = [i for i in interpretar(t + " 1")["itens"] if not i["neutro"]]
+        if it:
+            return it[0]["ativo"].upper()
+    return t.split()[0] if t.split() else t
+
+
+def _sem_lv(info, nome, oficial) -> bool:
+    """TASK-282: o ativo não tem nenhum código de linha viva na base → numa linha *I ele sai LM no relatório. Sem a base, nada muda."""
+    com_lv = (info or {}).get("com_lv")
+    if com_lv is None:
+        return False
+    return not ({str(nome or "").upper(), str(oficial or "").upper()} - {""}) & com_lv
+
+
 def totalizar_tabelas(tabelas, info=None, nomes=None, com_parametros=False) -> dict:
     """Relatório ODI pelas tabelas Cabos e Demais Ativos: {seção: [linhas]}, cada linha {ativo, params, qtd, un, modo, obs, oficial}.
     Cabos: MT (com kV na anotação), BT e REAPLICADOS (M/*M). Demais: pela seção da base; parâmetros (entre parênteses) fora do nome — com `com_parametros`
@@ -158,7 +181,7 @@ def totalizar_tabelas(tabelas, info=None, nomes=None, com_parametros=False) -> d
             texto = str(row.get("ativo") or "").strip()
             if op not in OPS_ODI or not texto:
                 continue
-            modo_, reaplicado = OPS_ODI[op]
+            modo_linha, reaplicado = OPS_ODI[op]
             if tipo == "cabos":
                 m = _RE_SEPARA.match(texto)
                 nome, q = (m.group(1).strip(), float(m.group(2).replace(",", "."))) if m else (texto, 0.0)
@@ -174,6 +197,7 @@ def totalizar_tabelas(tabelas, info=None, nomes=None, com_parametros=False) -> d
                     itens.append((secao, _nome_do_relatorio(nome, oficial, nomes), params if com_parametros else "", q, "UN",
                                   "ITEM REAPLICADO" if reaplicado else "", oficial))
             for secao, nome, params, q, un, obs, oficial in itens:
+                modo_ = modo_linha if modo_linha == "LM" or not _sem_lv(info, nome, _codigo_do_cabo(oficial) if tipo == "cabos" else oficial) else "LM"
                 k = (secao, nome.upper(), params.upper(), modo_, obs)
                 x = saida.setdefault(secao, {}).setdefault(k, {"ativo": nome, "params": params, "qtd": 0.0, "un": un, "modo": modo_, "obs": obs,
                                                                  "digitados": set()})
@@ -191,7 +215,7 @@ def _totalizar_entidades(entidades, nomes=None) -> dict:
             continue
         cabo = e.get("origem") == "CABOS"
         secao = "CABOS" if cabo else SECAO_DO_FILTRO.get(str(e.get("filtro") or "").split(".")[0].strip(), "DEMAIS")
-        modo_ = icp_mapa.modo(e.get("operacao"))
+        modo_ = icp_mapa.modo(e.get("operacao"), e)
         q = float(e.get("comprimento") or 0) if cabo and e.get("comprimento") else float(e.get("qtd") or 0)
         nome = nomes.get(e["ativo"].upper()) or e["ativo"]
         x = saida.setdefault(secao, {}).setdefault((nome, modo_), {"ativo": nome, "params": "", "qtd": 0.0, "un": "m" if cabo else "UN", "modo": modo_,
