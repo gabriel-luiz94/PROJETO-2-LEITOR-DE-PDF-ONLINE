@@ -917,7 +917,9 @@
             if (me) { c = me[1].replace(/ /g, '').match(RE_CODIGO) || porDicionario(me[1].trim(), dic); if (c) extra = me[2]; }
             if (!c) c = rotulo.replace(/ /g, '').match(RE_CODIGO) || porDicionario(rotulo, dic);
             if (!c) { r.erros.push(`rótulo '${rotulo}' não reconhecido (ex.: 3xA35P(7,94)-13,8kV 45 m)`); return r; }
-            const codigo = c[2], fases = c[1] ? parseInt(c[1], 10) : ((dic && DC ? DC.fasesPadrao(dic, codigo) : null) || 1);
+            const codigo = c[2];
+            if (RE_CURTO.test(codigo)) { add(codigo, 1, false); return r; }                // TASK-282: multiplexado é UM cabo (fases e neutro dentro dele)
+            const fases = c[1] ? parseInt(c[1], 10) : ((dic && DC ? DC.fasesPadrao(dic, codigo) : null) || 1);
             add(codigo, fases, false);
             if (c[3] !== undefined) {
                 const neutro = neutroDe(codigo, c[3], dic);
