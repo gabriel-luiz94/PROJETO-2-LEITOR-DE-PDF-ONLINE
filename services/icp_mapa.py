@@ -46,6 +46,11 @@ def _nome(t) -> str:
     return re.sub(r"[^A-Z0-9/]", "", str(t or "").upper())
 
 
+def _titulo(t) -> str:
+    """Título de bloco comparável: a ICP tem NBSP em alguns ("CABO NU CAL\xa0 2 AWG AMES") — TASK-283."""
+    return " ".join(str(t or "").replace("\xa0", " ").split()).upper()
+
+
 def _mdo(m) -> str:
     return "M" if str(m or "").strip().upper().startswith("M") and "OBRA" not in str(m).upper() else "N"
 
@@ -199,7 +204,7 @@ def _cabo_odi(e):
     fases = int(round(float(e.get("fases") or 3)))
     alvo = d["odi"].get(str(fases)) or d["odi"].get("*") or d["odi"].get("3")
     aba, titulo, unidade = alvo
-    bloco = next((b for b in carregar()["blocos"] if b["aba"] == aba and b["titulo"].strip() == titulo.strip()), None)
+    bloco = next((b for b in carregar()["blocos"] if b["aba"] == aba and _titulo(b["titulo"]) == _titulo(titulo)), None)
     if not bloco:
         return None
     qtd = float(e.get("qtd") or 0)
@@ -285,7 +290,8 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
                 g["obs"].add(motivo)
                 continue
             nomes = nomes_preferidos(e)
-            pedida = float(e.get("qtd") or 0)                              # a quantidade do pedido (tabelas de Cabos e Demais Ativos) vai na célula A;
+            pedida = 0.0 if e.get("origem") == "CABOS" else float(e.get("qtd") or 0)    # TASK-283: cabo sem bloco próprio: a quantidade sai dos códigos (metro × km)
+            # a quantidade do pedido (tabelas de Cabos e Demais Ativos) vai na célula A;
             divisao = dividir(e, tot, dados)                               # os fatores G acertam o resto
             if divisao:
                 partes = [({"bloco": bl, "linha": bl["l"], "valor": pedida or _qtd_do_bloco(bl, sub, 0.0), "unidade": "", "obs": "", "cabo": False}, sub)
@@ -473,7 +479,7 @@ def mapear_odd(entidades) -> dict:
                 sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"], e),
                                  "qtd": float(e.get("qtd") or 0), "itens": tot})
                 continue
-            pedida = float(e.get("qtd") or 0)
+            pedida = 0.0 if e.get("origem") == "CABOS" else float(e.get("qtd") or 0)    # TASK-283: cabo sem item próprio: a quantidade sai dos códigos
             gemeos = [y for y in candidatos if y["categoria"] == x["categoria"] and set(y["_cods"]) == set(x["_cods"])]
             if pedida and len(gemeos) > 1:                                 # mesmos códigos (CHAVE FUSIVEL 1F × 3F): fica o que, com a quantidade pedida, dá o total orçado
                 x = min(gemeos, key=lambda y: abs((_razao(y, tot) or pedida) - pedida))
