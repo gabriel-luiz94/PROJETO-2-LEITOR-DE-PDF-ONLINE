@@ -307,7 +307,7 @@ def test_ler_com_orcacore_le_a_tela_e_pergunta_ir_ou_criar_obra_274(orcaview):
     """TASK-274: «Ler com o OrçaCore» lê o que está NA TELA (PDF, DXF ou DWG, com as edições) — não o arquivo original — e pergunta: Ir para o OrçaCore
     (fecha o OrçaView e abre o Resumo preenchido) ou Criar .obra. Todas as folhas do PDF podem abrir lado a lado."""
     ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
-    for exigido in ("async function dxfDaTela", "outputDxf27(data,", "const temDesenho", "Ir para o OrçaCore? Ou criar um arquivo .obra.", "text: 'Criar .obra'",
+    for exigido in ("async function dxfDaTela", "outputDxf27(veioDePdf() ? copiaDeLeituraDePdf() : data,", "const temDesenho", "Ir para o OrçaCore? Ou criar um arquivo .obra.", "text: 'Criar .obra'",
                     "Leitura pelo OrçaCore", "window.close()"):
         assert exigido in ponte, exigido
     assert "source27.original" not in ponte                                                     # não lê mais o arquivo original
