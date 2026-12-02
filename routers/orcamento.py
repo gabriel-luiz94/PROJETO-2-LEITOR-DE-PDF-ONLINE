@@ -449,7 +449,7 @@ async def exportar_icp(request: Request):
 @router.post("/conferir-icp")
 async def conferir_icp(request: Request):
     """TASK-273: confere o orçamento com a ICP SEM gerar arquivo. Mesmo formulário de /exportar-icp; devolve JSON
-    {resumo, diferencas, avisos, passos}: cada diferença = {lista, codigo, desc, icp, orcacore, tipo, ativos} (tipo: qtd_diferente, so_na_icp,
+    {resumo, diferencas, avisos, passos, listas}: `listas` = {odi, odd: [{codigo, mdo M|N, qtd, desc}]} (TASK-279, a lista da ICP antes dos ajustes); cada diferença = {lista, codigo, desc, icp, orcacore, tipo, ativos} (tipo: qtd_diferente, so_na_icp,
     so_no_orcacore, linha_repetida). O .xlsb não é serializado (só o cálculo das macros/fórmulas)."""
     import time
     from services.icp_preencher import ErroICP, preencher_icp
@@ -462,7 +462,7 @@ async def conferir_icp(request: Request):
     difs = r["diferencas"]
     contagem = {t: sum(1 for d in difs if d["tipo"] == t) for t in ("qtd_diferente", "so_na_icp", "so_no_orcacore", "linha_repetida")}
     resumo = dict(_resumo_icp(r["resumo"]), diferencas=len(difs), por_tipo=contagem, segundos=round(time.perf_counter() - t0, 2))
-    return {"resumo": resumo, "diferencas": difs, "avisos": r["avisos"][:200], "passos": r.get("passos", [])}
+    return {"resumo": resumo, "diferencas": difs, "avisos": r["avisos"][:200], "passos": r.get("passos", []), "listas": r.get("listas", {"odi": [], "odd": []})}
 
 
 @router.post("/exportar-sap-pdf")

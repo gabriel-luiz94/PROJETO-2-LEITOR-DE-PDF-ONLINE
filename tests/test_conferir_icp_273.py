@@ -73,7 +73,7 @@ def test_tela_conferir_com_a_icp_estatica():
     html = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static", "resultado_orcamento.html"), encoding="utf-8").read()
     for exigido in ('id="btn-conferir-icp"', 'id="modal-conferir-icp"', "/api/orcamento/conferir-icp", "indexedDB.open(ICP_BD", "async function icpGuardada", "async function icpGuardar",
                     "Igual à ICP", "Trocar ICP", "Ativos de origem", "Copiar (TSV)", "Baixar CSV", r"'\ufeff'", ".join(';')", "projetoDaTela() === '081'",
-                    "conferirComIcp(arquivo, { icp })"):
+                    "conferirComIcp(arquivo, { icp, aposExportar: true })"):      # TASK-279: o botão do modal muda de nome depois do Exportar
         assert exigido in html, exigido
     assert "alert(`ICP preenchida, com" not in html                      # o alert com 12 linhas deu lugar à tabela
 
