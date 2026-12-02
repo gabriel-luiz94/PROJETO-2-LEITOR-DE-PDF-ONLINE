@@ -50,8 +50,18 @@ def _mdo(m) -> str:
     return "M" if str(m or "").strip().upper().startswith("M") and "OBRA" not in str(m).upper() else "N"
 
 
-def modo(operacao) -> str:
-    return "LV" if str(operacao or "").strip().startswith("*") else "LM"
+def modo(operacao, e=None) -> str:
+    """LV só com operação viva (*I/*R) E, quando a entidade é dada, algum código de linha viva (SDEV…) entre os itens que a base gerou para ela
+    (TASK-282: na base, LV ⇔ código SDEV). Ativo sem código LV na base (poste, cabo multiplexado…) sai LM mesmo numa linha *I."""
+    if not str(operacao or "").strip().startswith("*"):
+        return "LM"
+    if e is not None and isinstance(e.get("itens"), list) and not tem_codigo_lv(e):
+        return "LM"
+    return "LV"
+
+
+def tem_codigo_lv(e) -> bool:
+    return any(str(i.get("codigo") or "").strip().upper().startswith("SDEV") for i in e.get("itens") or [])
 
 
 def instalando(operacao) -> bool:
@@ -194,7 +204,7 @@ def _cabo_odi(e):
         return None
     qtd = float(e.get("qtd") or 0)
     valor = {"KM3": qtd / 3000, "KM1": qtd / 1000, "M3": qtd / 3}.get(unidade, qtd)
-    lv = modo(e["operacao"]) == "LV"
+    lv = modo(e["operacao"], e) == "LV"
     obs = ""
     if lv and unidade == "M":
         lv, obs = False, "o bloco de multiplexado não tem linha viva: lançado em LM"
@@ -258,7 +268,7 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
         if not instalando(e.get("operacao")):
             continue
         tot = _totais(e, "I")
-        chave = (tipo_da_entidade(e), e["ativo"], parametros(e) if com_parametros else "", modo(e["operacao"]))
+        chave = (tipo_da_entidade(e), e["ativo"], parametros(e) if com_parametros else "", modo(e["operacao"], e))
         g = grupos.setdefault(chave, {"tipo": chave[0], "ativo": chave[1], "parametros": chave[2], "modo": chave[3], "qtd": 0.0, "desc": e.get("desc", ""),
                                       "origem": e.get("origem", ""), "icp": {}, "obs": set()})
         g["qtd"] += float(e.get("comprimento") or 0) if e.get("origem") == "CABOS" and e.get("comprimento") else float(e.get("qtd") or 0)
@@ -271,7 +281,7 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
             motivo = so_avulso(e)
             if motivo:                                                     # TASK-281: religador — tudo avulso, com o motivo
                 if tot:
-                    sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"]), "itens": tot, "motivo": motivo})
+                    sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"], e), "itens": tot, "motivo": motivo})
                 g["obs"].add(motivo)
                 continue
             nomes = nomes_preferidos(e)
@@ -285,7 +295,7 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
                 bloco, _nota = _melhor(dados["blocos"], tot, nomes)
                 if bloco is None:
                     if tot:
-                        sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"]), "itens": tot})
+                        sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"], e), "itens": tot})
                         g["obs"].add("sem bloco correspondente na ICP")
                     else:
                         g["obs"].add("não gerou itens no cálculo (confira os parâmetros)")
@@ -449,7 +459,7 @@ def mapear_odd(entidades) -> dict:
         motivo = so_avulso(e)
         if motivo:                                                         # TASK-281: religador — tudo avulso na ODD também
             if tot:
-                sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"]),
+                sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"], e),
                                  "qtd": float(e.get("qtd") or 0), "itens": tot, "motivo": motivo})
             continue
         achado = _cabo_odd(e) if e.get("origem") == "CABOS" else None
@@ -460,7 +470,7 @@ def mapear_odd(entidades) -> dict:
                 candidatos = [x for x in candidatos if x["tipo"] != "POSTE" or _cabe_na_altura(x["item"], h)]
             x, _nota = _melhor(candidatos, tot, nomes_preferidos(e)[-1:])
             if x is None:
-                sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"]),
+                sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"], e),
                                  "qtd": float(e.get("qtd") or 0), "itens": tot})
                 continue
             pedida = float(e.get("qtd") or 0)
@@ -470,7 +480,7 @@ def mapear_odd(entidades) -> dict:
             razao = _razao(x, tot)
             achado = (x, pedida or (round(razao, 4) if razao else 0.0))    # a quantidade pedida na tabela
         x, qtd = achado
-        chave = (x["item"], modo(e["operacao"]))
+        chave = (x["item"], modo(e["operacao"], e))
         l = linhas.setdefault(chave, {"tipo": x["tipo"], "categoria": x["categoria"], "item": x["item"], "qtd": 0.0, "modo": chave[1], "ativos": [], "totais": {}})
         l["qtd"] += qtd
         l["ativos"].append(e.get("texto") or e["ativo"])

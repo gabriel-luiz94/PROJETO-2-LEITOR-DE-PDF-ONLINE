@@ -17,6 +17,9 @@ from services.ativo_parametros import (
 )
 
 
+_RE_MULTIPLEXADO = re.compile(r"^(?:RAMA|PB)[0-9]+$")                       # TASK-282: cabo multiplexado (as fases estão dentro dele)
+
+
 def extrair_ativo_cabo(item: dict):
     """Interpreta uma linha de CABOS ("ATIVO FASE COMPRIMENTO"). Devolve o dict de ativo ou None.
 
@@ -66,6 +69,8 @@ def extrair_ativo_cabo(item: dict):
         multiplicador = 1.0
     else:
         multiplicador = fases
+    if _RE_MULTIPLEXADO.match(nome_ativo):                                # TASK-282: multiplexado é UM cabo — "PB35 3 100" ou qtdAtivos 3 salvo antes = 100 m
+        multiplicador = 1.0
 
     # Calcula a quantidade final processada (comprimento * multiplicador).
     # A margem de perdas (ex: +5%) agora é gerida pela Tabela de Regras no frontend.
