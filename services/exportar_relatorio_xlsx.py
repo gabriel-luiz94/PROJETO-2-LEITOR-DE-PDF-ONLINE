@@ -368,12 +368,36 @@ def _aba_unificado(wb, perfil, refs, n_odi, n_odd, s, cab=None):
     ws.oddFooter.center.text, ws.oddFooter.center.size, ws.oddFooter.center.font, ws.oddFooter.center.color = rod, 12, "Calibri", "008000"
 
 
+ORDEM_MUDANCA = {"estrutura dividida": 0, "lançado como avulso": 1, "código trocado pela ICP": 2, "fator G alterado": 3, "encaixado": 4,
+                 "quantidade corrigida": 5, "linha apagada": 6, "linha repetida apagada": 7, "avulso": 8}
+
+
+def _aba_mudancas_icp(wb, mudancas, s):
+    """TASK-281: o que foi mudado na ICP preenchida para ela dar o orçamento do OrçaCore, e por quê (uma linha por mudança)."""
+    ws = wb.create_sheet("Mudanças ICP")
+    ws.cell(1, 1, "Mudanças feitas na ICP preenchida").font = s["Font"](name=FONTE, bold=True, size=13)
+    _nota(ws, 2, "Fator G alterado e encaixado ficam na ICP mesmo se as macros forem rodadas de novo; avulso, quantidade corrigida e linha apagada "
+                 "são ajustes nas listas ODI/ODD e somem se rodar «Enviar ODI»/«Gerar ODD» outra vez.")
+    _cab(ws, 4, ["Lista", "Mudança", "Código", "Descrição", "Qtd ICP", "Qtd final", "Onde (aba!célula)", "Ativos de origem", "Motivo"], s)
+    linha = 5
+    for m in sorted(mudancas or [], key=lambda m: (m.get("lista") or "", ORDEM_MUDANCA.get(m.get("tipo"), 9), str(m.get("codigo") or ""))):
+        _linha(ws, linha, [m.get("lista", ""), m.get("tipo", ""), m.get("codigo", ""), m.get("desc", ""),
+                           "" if m.get("qtd_icp") in (None, "") else _num(m["qtd_icp"]), "" if m.get("qtd_final") in (None, "") else _num(m["qtd_final"]),
+                           m.get("local", ""), m.get("ativos", ""), m.get("motivo", "")], s, centro=(1, 3, 5, 6))
+        linha += 1
+    if linha == 5:
+        _nota(ws, 5, "Nenhuma mudança: a ICP gerou exatamente o orçamento do OrçaCore.")
+    _larguras(ws, [7, 22, 14, 36, 10, 10, 26, 34, 70])
+    ws.freeze_panes = "A5"
+    ws.auto_filter.ref = f"A4:I{max(linha - 1, 4)}"
+
+
 def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, tabelas=None, convencao_postes=None, base=None, projeto="", nomes=None,
-                         com_parametros=False) -> bytes:
+                         com_parametros=False, mudancas_icp=None) -> bytes:
     """Bytes do .xlsx detalhado: Título · ODI · ODD · Relatório ODI · Relatório ODD · Relatório unificado.
     `tabelas` = linhas das tabelas Cabos e Demais Ativos ({cabos, outros}: {operacao, ativo}) para o Relatório ODI; sem elas, o total sai dos ativos do cálculo.
     `base` (+ `projeto`, `convencao_postes`) = a base técnica, para a seção de cada ativo; `nomes` = {ATIVO: NOME} do projeto (Painel Admin);
-    `com_parametros` = os parâmetros saem em coluna própria. `calculo` = saída do processar_calculo(com_entidades=True) do pedido (Relatório ODD)."""
+    `com_parametros` = os parâmetros saem em coluna própria. `mudancas_icp` (TASK-281) = aba «Mudanças ICP». `calculo` = saída do processar_calculo(com_entidades=True) do pedido (Relatório ODD)."""
     odi, odd = _validar("ODI", odi), _validar("ODD", odd)
     if cabecalho is not None and not isinstance(cabecalho, dict):
         raise ErroExportacao("cabecalho: precisa ser um objeto.")
@@ -394,6 +418,8 @@ def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, ta
     _aba_rel_odi(wb, total, s, (calculo or {}).get("nao_encontrados") or (), com_parametros and bool(tabelas))
     _aba_rel_odd(wb, icp_mapa.mapear_odd(entidades) if entidades is not None else None, s)
     _aba_unificado(wb, perfil_n, refs, len(odi), len(odd), s, cabecalho or {})
+    if mudancas_icp is not None:                                       # TASK-281: sai junto com a ICP preenchida
+        _aba_mudancas_icp(wb, mudancas_icp, s)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

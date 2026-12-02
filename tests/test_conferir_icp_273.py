@@ -58,7 +58,11 @@ def test_rota_conferir_icp(client):
     assert tempo < 5                                                                          # mini-ICP; a ICP real é medida à parte (ver a TASK)
     exp = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps(dados)})
     exp2 = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps(dados)})
-    assert exp.status_code == 200 and exp.content == exp2.content                             # exportação idêntica para a mesma entrada
+    import io, zipfile
+    def icp_de(resp):                                                  # TASK-281: a ICP vai dentro do .zip; compara o CONTEÚDO de cada parte do .xlsb
+        x = zipfile.ZipFile(io.BytesIO(zipfile.ZipFile(io.BytesIO(resp.content)).read("ORCAMENTO_ICP.xlsb")))   # (a data das partes vem da mini-ICP,
+        return {n: x.read(n) for n in x.namelist()}                    # montada a cada chamada)
+    assert exp.status_code == 200 and icp_de(exp) == icp_de(exp2)                             # ICP idêntica para a mesma entrada
     assert client.post("/api/orcamento/conferir-icp", headers=h, files={"file": ("ICP.xlsx", b"x")}, data={"dados": json.dumps(dados)}).status_code == 400
     assert client.post("/api/orcamento/conferir-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps({"odi": ODI})}).status_code == 400
 

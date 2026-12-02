@@ -382,10 +382,21 @@ def test_rota_exportar_icp(client):
     assert "PLANO DE OBRAS" in t["tipos_nota"] and t["lido"]["area"] == "URBANO" and "municipios" not in t
     dados = {"odi": ODI, "odd": ODD, "cabecalho": {"nota": "1"}, "pedido": {"cabos": [], "outros": [], "obra": {"municipio": "RECIFE", "bairro": "BOA VIAGEM"}}}
     r = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps(dados)})
-    assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.ms-excel.sheet.binary")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/zip")      # TASK-281: ICP + relatório detalhado num .zip
     info = json.loads(base64.b64decode(r.headers["X-ICP-Avisos"]))
     assert info["resumo"]["odi"] == {"gerados": 2, "ajustados": 1, "removidos": 0, "avulsos": 1} and info["passos"][0] == "LIMPAR TUDO"
-    assert XlsbEditor(r.content).ler("DASHBORD", ["C4"]) == {"C4": "BOA VIAGEM"}           # local vem da obra quando o cabeçalho não tem
+    import io, zipfile
+    from openpyxl import load_workbook
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    nomes = sorted(z.namelist())
+    assert nomes == ["ORCAMENTO_ICP.xlsb", "ORCAMENTO_ORCAMENTO.xlsx"]
+    assert XlsbEditor(z.read("ORCAMENTO_ICP.xlsb")).ler("DASHBORD", ["C4"]) == {"C4": "BOA VIAGEM"}   # local vem da obra quando o cabeçalho não tem
+    wb = load_workbook(io.BytesIO(z.read("ORCAMENTO_ORCAMENTO.xlsx")))
+    assert "Mudanças ICP" in wb.sheetnames and "Relatório ODI" in wb.sheetnames
+    ws = wb["Mudanças ICP"]
+    assert [c.value for c in ws[4]] == ["Lista", "Mudança", "Código", "Descrição", "Qtd ICP", "Qtd final", "Onde (aba!célula)", "Ativos de origem", "Motivo"]
+    assert any(ws.cell(l, 2).value == "avulso" for l in range(5, ws.max_row + 1))           # o avulso da ODI aparece, com o motivo
+    assert all(ws.cell(l, 9).value for l in range(5, ws.max_row + 1))
     sem_pedido = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps({"odi": ODI})})
     assert sem_pedido.status_code == 400 and "Montar Orçamento" in sem_pedido.json()["detail"]
     xlsx = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsx", b"x")}, data={"dados": json.dumps(dados)})

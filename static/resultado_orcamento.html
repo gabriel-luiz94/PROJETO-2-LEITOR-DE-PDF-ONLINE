@@ -1135,7 +1135,7 @@
                 <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
                     Mostrar os parâmetros no Relatório ODI (em coluna própria, sem os parênteses)</label>
                 <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="icp" onchange="atualizarExportarExcel()">
-                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera encaixado numa estrutura da obra ou numa aba-catálogo e, só se não couber, lançado como avulso no fim da ODI e da ODD. As macros continuam funcionando.</span></span></label>
+                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera encaixado numa estrutura da obra ou numa aba-catálogo e, só se não couber, lançado como avulso no fim da ODI e da ODD. Sai num .zip junto com o relatório detalhado, que traz a aba «Mudanças ICP» (o que foi mudado e o motivo). As macros continuam funcionando.</span></span></label>
                 <div id="xl-icp-campos" style="display:none; margin-left:26px; flex-direction:column; gap:6px; font-size:0.85rem;">
                     <label>Planilha ICP (.xlsb): <input type="file" id="xl-icp-arquivo" accept=".xlsb" class="form-file-input"></label>
                     <div id="xl-icp-guardada" style="font-size:0.8rem; color:var(--text-secondary);"></div>
@@ -2841,11 +2841,11 @@
             const numObra = document.getElementById('obra-numero').value.trim() || 'EXPORT';
             const selectUf = document.getElementById('obra-uf');
             const prefix = selectUf.options[selectUf.selectedIndex]?.dataset.codigo || '000';
-            const filename = `${prefix}_${numObra}_ICP.xlsb`;
+            const filename = `${prefix}_${numObra}_ICP.zip`;                             // TASK-281: a ICP + o relatório detalhado (aba «Mudanças ICP»)
             try {
                 log('Preenchendo a planilha ICP...', true);
                 const dados = { odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '',
-                                cabecalho: Object.assign(cabecalhoDoExcel(), icp), pedido: pedidoDoResultado };
+                                cabecalho: Object.assign(cabecalhoDoExcel(), icp), pedido: pedidoDoResultado, nome_arquivo: `${prefix}_${numObra}` };
                 const fd = new FormData();
                 fd.append('file', arquivo, arquivo.name);
                 fd.append('dados', JSON.stringify(dados));
@@ -2855,14 +2855,15 @@
                 try { info = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(res.headers.get('X-ICP-Avisos') || ''), c => c.charCodeAt(0)))); } catch (e) { /* sem avisos */ }
                 const blob = await res.blob();
                 if (window.showSaveFilePicker) {
-                    const handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'Planilha ICP (*.xlsb)', accept: { 'application/vnd.ms-excel.sheet.binary.macroEnabled.12': ['.xlsb'] } }] });
+                    const handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'ICP + relatório detalhado (*.zip)', accept: { 'application/zip': ['.zip'] } }] });
                     const w = await handle.createWritable(); await w.write(blob); await w.close();
                 } else {
                     const url = URL.createObjectURL(blob), a = document.createElement('a');
                     a.href = url; a.download = filename; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
                 }
                 const r = info.resumo || {}, odiR = r.odi || {}, oddR = r.odd || {};
-                log(`ICP preenchida: ${r.blocos || 0} bloco(s), ${r.desat2 || 0} linha(s) na DESAT2; ODI ${odiR.gerados || 0} + ${odiR.avulsos || 0} avulso(s); ODD ${oddR.gerados || 0} + ${oddR.avulsos || 0} avulso(s).`);
+                log(`ICP preenchida: ${r.blocos || 0} bloco(s), ${r.desat2 || 0} linha(s) na DESAT2; ODI ${odiR.gerados || 0} + ${odiR.avulsos || 0} avulso(s); ODD ${oddR.gerados || 0} + ${oddR.avulsos || 0} avulso(s); ${r.encaixados || 0} encaixado(s).`);
+                log(`Salvo ${filename}: a ICP (.xlsb) e o relatório detalhado (.xlsx) com a aba «Mudanças ICP» (${info.mudancas || 0} mudança(s), com o motivo de cada uma).`);
                 (info.passos || []).forEach(p => log('ICP › ' + p));
                 (info.avisos || []).forEach(a => log('ICP: ' + a));
                 conferirComIcp(arquivo, { icp });                                        // TASK-273: a mesma tabela da conferência, em vez do alert com 12 linhas
