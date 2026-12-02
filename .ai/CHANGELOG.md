@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-02 — OrçaView: Notas de correção, fase 2 — exporta o PDF original com anotações (TASK-276)
+
+`notas.js` `exportarPdf()` + pdf-lib 1.17.1 (MIT, `tools/orcaview/vendor/`, carregada sob demanda): grava as notas como anotações PDF (Line/Square/PolyLine/Ink/FreeText) nas páginas de origem, com autor e AP próprio. Reescreve o arquivo (assinaturas digitais são invalidadas). `window.__pdfOrigem260` guarda arquivo/página de origem. [TASK-276](tasks/TASK-276-02-12-2026.md).
+
 ## 2026-12-02 — OrçaView: Notas de correção, fase 1 — exporta DXF com as notas (TASK-275)
 
 `tools/orcaview/notas.js`: balão com seta, linha, polilinha, retângulo e mão livre sobre o desenho (um autor); «Exportar com correções» grava o desenho aberto (DXF/DWG/PDF vetorizado) mais as notas na layer `OC_CORRECAO`, cada uma com XDATA `ORCACORE`; o original não muda. [TASK-275](tasks/TASK-275-02-12-2026.md).

@@ -4,7 +4,7 @@
  * na 1ª nota e lembrado neste navegador). As notas ficam num modelo à parte, pintadas por cima do desenho (não alteram o arquivo aberto) e numa cópia local (localStorage,
  * por arquivo). «Exportar com correções» grava um DXF com as notas numa layer própria (OC_CORRECAO): é o desenho aberto — o DXF, o DWG já convertido ou o PDF vetorizado
  * — mais as entidades das notas, cada uma com XDATA ORCACORE (id, tipo, autor, data), que é a marca que permitirá reler as notas no futuro. As entidades originais saem idênticas.
- * O PDF original com anotações é a TASK-276.
+ * Com um PDF aberto pelo «Abrir PDF» também exporta o PDF ORIGINAL com as notas como anotações do PDF (TASK-276, pdf-lib embutida).
  *
  * Só usa globais do OrçaView (`cv`, `draw`, `world`, `screen`, `snap`, `data`, `items`, `source27`, `projectName27`, `outputDxf27`, `download27`, `name27`, `freshHandle`,
  * `modelOwner27`, `section`, `val`, `loadProject27`, `msg`…). Se faltar algo, não faz nada.
@@ -333,7 +333,8 @@
     lista = el('div', { class: 'nc-lista' });
     const botaoDesfazer = botao('Desfazer', () => voltar(desfazer, refazer)), botaoRefazer = botao('Refazer', () => voltar(refazer, desfazer));
     const botaoLimpar = botao('Apagar todas', () => { if (notas.length && confirm('Apagar todas as ' + notas.length + ' nota(s)?')) mudar(() => { notas = []; selecionada = null; }); });
-    const botaoExportar = botao('Exportar com correções', () => exportar(), { title: 'Baixa o desenho aberto (DXF/DWG/PDF vetorizado) com as notas na layer OC_CORRECAO' });
+    const botaoExportar = botao('Exportar DXF com correções', () => exportar(), { title: 'Baixa o desenho aberto (DXF/DWG/PDF vetorizado) com as notas na layer OC_CORRECAO' });
+    const botaoExportarPdf = botao('Exportar PDF com correções', () => exportarPdf(), { title: 'Baixa o PDF ORIGINAL com as notas como anotações do PDF (abre em qualquer leitor)', hidden: '' });
     const botaoMini = botao('▾', () => minimizar(!painel.classList.contains('mini')), { 'aria-label': 'Recolher ou expandir o painel', title: 'Recolher (libera o desenho)' });
     function minimizar(on) { painel.classList.toggle('mini', on); botaoMini.textContent = on ? '▴' : '▾'; }
     painel.append(
@@ -345,7 +346,7 @@
             el('div', { class: 'nc-linha' }, [botaoDesfazer, botaoRefazer, botaoLimpar]),
             el('div', { class: 'nc-dim', text: 'As notas não alteram o arquivo aberto: só a exportação leva as notas.' }),
             lista]),
-        el('div', { class: 'nc-rodape' }, [botaoExportar, aviso]));
+        el('div', { class: 'nc-rodape' }, [botaoExportarPdf, botaoExportar, aviso]));
     painel.addEventListener('keydown', e => e.stopPropagation());
     painel.addEventListener('keyup', e => e.stopPropagation());
 
@@ -364,6 +365,8 @@
         if (notas.length > LIM) lista.append(el('p', { class: 'nc-dim', text: 'Lista limitada a ' + LIM + ' notas; as demais continuam no desenho e na exportação.' }));
         if (!notas.length) lista.append(el('p', { class: 'nc-dim', text: 'Nenhuma nota. Escolha uma ferramenta e clique no desenho.' }));
         botaoDesfazer.disabled = !desfazer.length; botaoRefazer.disabled = !refazer.length; botaoExportar.disabled = !notas.length;
+        const origemPdf = !!(window.__pdfOrigem260 && window.__pdfOrigem260.arquivo && Array.isArray(data.folhasPdf));
+        botaoExportarPdf.hidden = !origemPdf; botaoExportarPdf.disabled = !notas.length;
         atualizarBotaoTopo();
     }
     function apagar(id) { if (notas.some(n => n.id === id)) mudar(() => { notas = notas.filter(n => n.id !== id); if (selecionada === id) selecionada = null; }); }
@@ -427,6 +430,79 @@
         } catch (e) { dizer('Não foi possível exportar: ' + (e.message || e)); }
     }
 
+
+    // ── exportar o PDF ORIGINAL com as notas como anotações do PDF (TASK-276) ──
+    // pdf-lib (MIT, embutida no HTML como texto e lida só na 1ª exportação) acrescenta as anotações às páginas; o conteúdo das páginas não é tocado. Cada anotação leva
+    // aparência própria (AP) para aparecer em qualquer leitor, /T = autor, /NM = «orcacore:<id>» e a data.
+    function carregarPdfLib() {
+        if (window.PDFLib) return window.PDFLib;
+        const t = document.getElementById('pdfLib260');
+        if (!t) throw new Error('a biblioteca de PDF não está neste OrçaView');
+        (0, eval)(t.textContent);                                                          // UMD: cria window.PDFLib
+        return window.PDFLib;
+    }
+    const rgb01 = hex => { const n = rgbInt(hex); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
+    const num = v => (Math.round(v * 1000) / 1000).toString();
+    const dataPdf = iso => { const d = new Date(iso || Date.now()), z = n => String(n).padStart(2, '0'); return 'D:' + d.getUTCFullYear() + z(d.getUTCMonth() + 1) + z(d.getUTCDate()) + z(d.getUTCHours()) + z(d.getUTCMinutes()) + z(d.getUTCSeconds()) + 'Z'; };
+    async function exportarPdf() {
+        const origem = window.__pdfOrigem260;
+        if (!origem || !origem.arquivo || !Array.isArray(data.folhasPdf)) return dizer('Abra o PDF original (Abrir PDF) para exportar o PDF com as correções.');
+        if (!notas.length) return dizer('Nenhuma nota para exportar.');
+        try {
+            const L = carregarPdfLib(), { PDFDocument, PDFString, PDFHexString, StandardFonts } = L;
+            let pdf;
+            try { pdf = await PDFDocument.load(await origem.arquivo.arrayBuffer()); }
+            catch (e) { return dizer('Não foi possível abrir o PDF para anotar (' + (/encrypt/i.test(String(e && e.message)) ? 'está protegido por senha' : (e.message || e)) + '). Exporte o DXF com correções.'); }
+            const fonte = await pdf.embedStandardFont(StandardFonts.Helvetica), ctxo = pdf.context, paginas = pdf.getPages(), folhas = data.folhasPdf;
+            const texto = t => String(t).split('').map(c => { try { fonte.encodeText(c); return c; } catch (e) { return '?'; } }).join('');
+            let feitas = 0, fora = 0;
+            const folhaIdx = x => { const i = folhas.findIndex(q => x >= q.x0 - 1e-6 && x <= q.x0 + q.w + 1e-6); return i < 0 ? 0 : i; };
+            for (const n of notas) {
+                const ref0 = n.tipo === 'balao' ? n.pontos[1] : n.pontos[0], f = folhas[folhaIdx(ref0[0])], page = paginas[(f.pagina || (folhas.indexOf(f) + 1)) - 1];
+                if (!page) { fora++; continue; }
+                const cb = page.getCropBox(), rot = (((page.getRotation().angle % 360) + 360) % 360);
+                const pp = (xm, ym) => { const vx = xm - f.x0, vy = ym; return rot === 90 ? [cb.x + cb.width - vy, cb.y + vx] : rot === 180 ? [cb.x + cb.width - vx, cb.y + cb.height - vy] : rot === 270 ? [cb.x + vy, cb.y + cb.height - vx] : [cb.x + vx, cb.y + vy]; };
+                const P = n.pontos.map(q => pp(q[0], q[1])), c = rgb01(n.cor), w = 0.5 + (n.espessura || 2) * 0.6, corS = c.map(num).join(' ');
+                const caminho = (pts, fechar) => pts.map((q, i) => num(q[0]) + ' ' + num(q[1]) + (i ? ' l' : ' m')).join(' ') + (fechar ? ' h' : '');
+                const caixa = pts => { const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]), m = w + 1; return [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m]; };
+                const nomeTipo = TIPOS[n.tipo];
+                let sub, rect, extra = {}, conteudo, recursos = {};
+                if (n.tipo === 'linha') { sub = 'Line'; rect = caixa(P); extra.L = [P[0][0], P[0][1], P[1][0], P[1][1]]; conteudo = corS + ' RG ' + num(w) + ' w 1 J ' + caminho(P) + ' S'; }
+                else if (n.tipo === 'polilinha') { sub = 'PolyLine'; rect = caixa(P); extra.Vertices = P.flat(); conteudo = corS + ' RG ' + num(w) + ' w 1 J 1 j ' + caminho(P) + ' S'; }
+                else if (n.tipo === 'livre') { sub = 'Ink'; rect = caixa(P); extra.InkList = [P.flat()]; conteudo = corS + ' RG ' + num(w) + ' w 1 J 1 j ' + caminho(P) + ' S'; }
+                else if (n.tipo === 'retangulo') {
+                    sub = 'Square';
+                    const [a, b] = n.pontos, cantos = [a, [b[0], a[1]], b, [a[0], b[1]]].map(q => pp(q[0], q[1]));
+                    rect = caixa(cantos); conteudo = corS + ' RG ' + num(w) + ' w ' + caminho(cantos, true) + ' S';
+                } else {
+                    sub = 'FreeText';
+                    const Lb = layoutBalao(n), ponta = pontaDaSeta(n, Lb), cantos = [[Lb.x0, Lb.y1], [Lb.x1, Lb.y1], [Lb.x1, Lb.y0], [Lb.x0, Lb.y0]].map(q => pp(q[0], q[1]));
+                    const A = pp(ponta[0], ponta[1]), B = P[0], cab = setaFechada(ponta, n.pontos[0], Lb.h).map(q => pp(q[0], q[1]));
+                    rect = caixa(cantos.concat([A, B, cab[0], cab[2]]));
+                    extra.IT = 'FreeTextCallout'; extra.CL = [A[0], A[1], B[0], B[1]]; extra.LE = 'OpenArrow';
+                    extra.DA = PDFString.of('/Helv ' + num(Lb.h) + ' Tf ' + corS + ' rg');
+                    const d0 = pp(0 + f.x0, 0), d1 = pp(1 + f.x0, 0), dx = d1[0] - d0[0], dy = d1[1] - d0[1], mod = Math.hypot(dx, dy) || 1, ca = dx / mod, sa = dy / mod;
+                    const txt = Lb.linhas.map((ln, i) => { const q = pp(Lb.x0 + Lb.pad, Lb.y1 - Lb.pad - Lb.h * (0.9 + i * 1.3)); return 'BT /Helv ' + num(Lb.h) + ' Tf ' + corS + ' rg ' + [ca, sa, -sa, ca, q[0], q[1]].map(num).join(' ') + ' Tm ' + fonte.encodeText(texto(ln)).toString() + ' Tj ET'; }).join(' ');
+                    conteudo = '1 1 1 rg ' + caminho(cantos, true) + ' f ' + corS + ' RG ' + num(w) + ' w ' + caminho(cantos, true) + ' S ' + caminho([A, B], false) + ' S ' + caminho(cab, false) + ' S ' + txt;
+                    recursos = { Font: { Helv: fonte.ref } };
+                }
+                const ap = ctxo.register(ctxo.stream(conteudo, { Type: 'XObject', Subtype: 'Form', BBox: rect, Resources: recursos }));
+                const dict = ctxo.obj(Object.assign({ Type: 'Annot', Subtype: sub, Rect: rect, C: c, F: 4, BS: { W: w }, AP: { N: ap } }, extra));
+                dict.set(L.PDFName.of('T'), PDFHexString.fromText(n.autor || ''));
+                dict.set(L.PDFName.of('Contents'), PDFHexString.fromText(n.tipo === 'balao' ? String(n.texto || '') : nomeTipo));
+                dict.set(L.PDFName.of('NM'), PDFString.of('orcacore:' + n.id));
+                dict.set(L.PDFName.of('M'), PDFString.of(dataPdf(n.data)));
+                dict.set(L.PDFName.of('CreationDate'), PDFString.of(dataPdf(n.data)));
+                page.node.addAnnot(ctxo.register(dict));
+                feitas++;
+            }
+            const bytes = await pdf.save();
+            const nome = String(origem.arquivo.name || 'documento.pdf').replace(/\.pdf$/i, '') + '_correcoes.pdf';
+            download27(new Blob([bytes], { type: 'application/pdf' }), nome);
+            dizer(feitas + ' nota(s) gravada(s) como anotações em ' + nome + (fora ? ' · ' + fora + ' fora das folhas do PDF' : '') + '. O conteúdo das páginas não foi alterado.');
+        } catch (e) { dizer('Não foi possível exportar o PDF: ' + (e.message || e)); }
+    }
+
     // ── abrir/fechar ──
     let botaoTopo = null;
     function atualizarBotaoTopo() { if (botaoTopo) botaoTopo.textContent = 'Notas' + (notas.length ? ' · ' + notas.length : ''); }
@@ -453,6 +529,6 @@
         }
     }
     window.OrcaViewNotas = { notas: () => notas, adicionar: n => mudar(() => notas.push(Object.assign({ id: novoId(), cor, espessura, autor: autor || 'teste', data: new Date().toISOString(), folha: 0 }, n))), abrir: on => abrirPainel(on !== false),
-        escolher, exportar, paraDxf, layoutBalao, simplificar, limpar: () => { notas = []; salvar(); listar(); } };
+        escolher, exportar, exportarPdf, paraDxf, layoutBalao, simplificar, limpar: () => { notas = []; salvar(); listar(); } };
     montar();
 })();

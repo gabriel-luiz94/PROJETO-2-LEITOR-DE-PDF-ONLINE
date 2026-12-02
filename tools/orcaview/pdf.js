@@ -53,6 +53,7 @@
     window.__folhasMulti260 = null;
     j.sections.find(function (s) { return s.name === 'ENTITIES'; }).records = registros;
     if (fundo) j.referenciaPdf = fundo;
+    window.__pdfOrigem260 = { arquivo: arquivo, pagina: 0 };                          // o PDF original (para exportar com notas — TASK-276); pagina 0 = todas as folhas
     loadProject27(j, arquivo.name.replace(/\.pdf$/i, '') + '-todas.json');
     msg('PDF · ' + N + ' folhas lado a lado · ' + textos.length + ' texto(s) e ' + (registros.length - textos.length) + ' traçado(s).' + (textos.length ? '' : ' Nenhuma folha forneceu texto selecionável. Imagens não passam por OCR.') +
       (fundo ? ' Fundo visual incluído.' : '') + (truncado ? ' Limite de vetores alcançado em alguma folha. O fundo preserva a referência.' : ''));
@@ -216,9 +217,11 @@
   if (typeof loadProject27 === 'function') {
     var carregarAntesPdf = loadProject27;
     loadProject27 = function (j, n) {
-      var pendente = window.__folhasPdfPendente;
+      var pendente = window.__folhasPdfPendente, origem = window.__pdfOrigem260;
       window.__folhasPdfPendente = null;
-      if (pendente && j && j.format === 'cad-dxf-tags-v1') j.folhasPdf = pendente;
+      if (pendente && j && j.format === 'cad-dxf-tags-v1') {
+        j.folhasPdf = pendente.map(function (f, i) { return Object.assign({ pagina: origem && origem.pagina ? origem.pagina : i + 1 }, f); });   // folha i+1 do PDF (ou a página escolhida)
+      } else window.__pdfOrigem260 = null;                                              // outro arquivo: já não há PDF original aberto
       return carregarAntesPdf.apply(this, arguments);
     };
   }

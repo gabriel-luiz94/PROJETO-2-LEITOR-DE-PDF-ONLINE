@@ -55,7 +55,7 @@ def test_script_embutido_e_contrato():
     notas = open(os.path.join(RAIZ, "tools", "orcaview", "notas.js"), encoding="utf-8").read()
     html = open(os.path.join(RAIZ, "static", "orcaview", "orcaview.html"), encoding="utf-8").read()
     assert notas in html and html.index('id="orcacore-auditar"') < html.index('id="orcacore-notas"') < html.index('id="orcacore-ponte"')
-    for exigido in ("Balão com seta", "'Mão livre'", "Polilinha", "Retângulo", "function simplificar", "Douglas-Peucker", "OC_CORRECAO", "ORCACORE", "Exportar com correções", "structuredClone(data)",
+    for exigido in ("Balão com seta", "'Mão livre'", "Polilinha", "Retângulo", "function simplificar", "Douglas-Peucker", "OC_CORRECAO", "ORCACORE", "Exportar DXF com correções", "structuredClone(data)",
                     "orcaview-notas-autor", "orcaview-notas-v1:", "proximo = parseInt(freshHandle(), 16)", "Seu nome (aparece nas suas notas"):
         assert exigido in notas, exigido
     if NODE:
