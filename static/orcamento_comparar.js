@@ -60,7 +60,11 @@
      * -> { linhas:[{status, ref}], fantasmas:[item da referência], contagem:{igual,diferente,so_atual,so_referencia} }.
      * Linhas repetidas da mesma chave: compara a SOMA; a referência aparece só na 1ª (ref = null nas demais).
      */
-    function comparar(atual, referencia) {
+    function comparar(atual, referencia, opcoes) {
+        // TASK-279: `opcoes.tolerancia === 'icp'` = a MESMA tolerância da conferência com a ICP (max(0,01; 0,1 % da quantidade do orçamento)); padrão = 2 casas
+        const igual = opcoes && opcoes.tolerancia === 'icp'
+            ? (q, r) => Math.abs((Number(q) || 0) - (Number(r) || 0)) - Math.max(0.01, 0.001 * Math.abs(Number(q) || 0)) <= 1e-9
+            : igualQtd;
         const ref = new Map((referencia || []).map(i => [chave(i.operacao, i.mdo, i.codigo), i]));
         const soma = new Map(), primeira = new Map();
         atual.forEach((l, i) => {
@@ -72,7 +76,7 @@
         const status = new Map();
         soma.forEach((q, k) => {
             const r = ref.get(k);
-            const s = !r ? 'so_atual' : (igualQtd(q, r.qtd) ? 'igual' : 'diferente');
+            const s = !r ? 'so_atual' : (igual(q, r.qtd) ? 'igual' : 'diferente');
             status.set(k, s);
             contagem[s]++;
         });
