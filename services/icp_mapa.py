@@ -96,6 +96,35 @@ def nomes_preferidos(e) -> list:
     return nomes + [base]
 
 
+_ABAS_LIGADAS = None
+
+
+def _abas_ligadas() -> set:
+    """Abas de bloco que OUTRAS abas leem (a TRAFOS liga sozinha o kit da AVULSO_TRAFO): ligar um bloco delas gera itens fora do bloco."""
+    global _ABAS_LIGADAS
+    if _ABAS_LIGADAS is None:
+        from services.icp_macros import carregar_modelo                # import tardio: o modelo de fórmulas só é lido quando precisa
+        blocos = {b["aba"] for b in carregar()["blocos"]}
+        ligadas = set()
+        for aba, formulas in carregar_modelo()["formulas"].items():
+            if aba in ("XXX", "Mat_Base_2"):
+                continue
+            for f in formulas.values():
+                for m in re.finditer(r"\$(?:'([^']+)'|([A-Za-z0-9_\-]+))\.", str(f)):
+                    alvo = m.group(1) or m.group(2)
+                    if alvo != aba and alvo in blocos:
+                        ligadas.add(alvo)
+        _ABAS_LIGADAS = ligadas
+    return _ABAS_LIGADAS
+
+
+def _fixos(cand) -> set:
+    """Códigos que o bloco/item gera sem dar para zerar: fator travado ou quantidade = A (bloco); todos os itens (DESAT)."""
+    if "itens" in cand and cand["itens"] and "f" in cand["itens"][0]:
+        return {_norm(i["cod"]) for i in cand["itens"] if i.get("f")}
+    return {_norm(i["cod"]) for i in cand.get("itens", []) if (i.get("trava") or i.get("d") not in ("G", "GxA")) and (i.get("g") or i.get("d") == "A")}
+
+
 def _melhor(candidatos, tot, nomes=()):
     """Candidato (bloco ou item da DESAT) para os códigos do ativo. Nota = códigos em comum ÷ todos (material pesa 2, serviço 1); precisa ter material em
     comum quando o ativo tem material. Se a aba/item com o NOME do ativo (`nomes`, em ordem de preferência) tiver nota mínima, ela vence: blocos de
@@ -116,6 +145,12 @@ def _melhor(candidatos, tot, nomes=()):
         notas.append((peso(comum) / peso(set(ent) | set(cand["_cods"])), cand))
     validas = [(n, c) for n, c in notas if n >= 0.25]
     if not validas:
+        for nome in nomes:                                                # TASK-280: a aba/item com o NOME exato do ativo vale mesmo com nota baixa
+            pelo_nome = [(n, c) for n, c in notas if nome and _nome(c.get("aba") or c.get("item")) == nome   # (CHAVE_FACA → aba CHAVE-FACA): os
+                         and _fixos(c) <= set(ent) and c.get("aba") not in _abas_ligadas()]   # fatores G e o encaixe acertam o resto — se o bloco não gerar
+            if pelo_nome:                                                 # sozinho (fator travado, aba lida por outra) o que o orçamento não tem
+                n, c = max(pelo_nome, key=lambda x: x[0])
+                return c, n
         return None, max((n for n, _c in notas), default=0.0)
     for nome in nomes:
         pelo_nome = [(n, c) for n, c in validas if nome and _nome(c.get("aba") or c.get("item")) == nome]

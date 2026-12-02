@@ -9,15 +9,20 @@ Roteiro (cada botão é reproduzido por services/icp_macros.py, que lê o que a 
 4. Componentes: quantidade de cada bloco (coluna A) e fatores G que mudam nas abas de estrutura e de cabo (services/icp_mapa.mapear_odi).
 5. GERAR LISTA e ENVIAR ODI: a lista da Mat_Base_2 (calculada pelas fórmulas da ICP) vai para a "10." e para a ODI.
 6. DESAT2 (tipo, categoria, item, qtd, LM/LV — services/icp_mapa.mapear_odd) e Gerar Material: a lista da DESAT3 vai para a ODD.
+   TASK-280: antes dos avulsos, o que a ICP não gerou é ENCAIXADO num bloco que ela já tem (services/icp_encaixe.py): fator G de uma estrutura
+   que o orçamento usa, aba-catálogo (CONECTORES, PARAFUSOS 16X, PINOS…) ou linha nova na DESAT2 — só se, conferido no emulador, nada piorar.
+   O que fica assim SOBREVIVE a rodar de novo «Enviar ODI»/«Gerar Material» na ICP. As trocas da aba DE-PARA KIM (código temporário
+   substituto) são aplicadas ao orçamento da ODI antes de comparar, como a própria ICP faz.
 7. Ajustes "à mão" (TASK-267): a ODI e a ODD ficam IGUAIS ao orçamento — quantidade corrigida na linha que a ICP gerou diferente, linha apagada
    quando o orçamento não tem o código, e AVULSOS no fim para o que a ICP não gerou. Cada correção vai nos avisos.
 
 O arquivo é editado no próprio .xlsb (services/icp_xlsb.py): macros, botões e Power Pivot continuam lá; o Excel recalcula ao abrir.
-Rodar de novo "Enviar ODI"/"Gerar Material" na ICP refaz as listas e apaga os avulsos (é o comportamento da ICP).
+Rodar de novo "Enviar ODI"/"Gerar Material" na ICP refaz as listas e apaga os avulsos do fim (é o comportamento da ICP); os encaixados ficam.
 """
 import re
 import unicodedata
 
+from services.icp_encaixe import encaixar_odd, encaixar_odi
 from services.icp_formula import VAZIO, ErroExcel
 from services.icp_macros import ICPSimulada
 from services.icp_mapa import mapear_odd, mapear_odi
@@ -113,7 +118,41 @@ def _n(x):
     return f"{x:g}".replace(".", ",")
 
 
-def _ativos_por_codigo(entidades, operacao):
+def _de_para(ed):
+    """TASK-280: trocas que a PRÓPRIA ICP faz ao gerar a ODI (aba DE-PARA KIM: «material padronizado» → «material temporário substituto»,
+    p.ex. 2412001 → 2412002 «baixar estoque»). A Mat_Base_2 devolve o código substituto: o orçamento é comparado já com ele. Lido do arquivo,
+    então segue a versão da ICP que o usuário mandou. Devolve ({de: para}, {código: descrição na Mat_Base_2})."""
+    pares, descs = {}, {}
+    try:
+        for (r, c), v in ed.valores("DE-PARA KIM").items():
+            if c == 0 and r >= 1:
+                para = ed.valores("DE-PARA KIM").get((r, 1))
+                de_, para_ = _cod(v), _cod(para) if para is not None else ""
+                if de_ and para_ and de_ != para_ and de_[0].isdigit() and para_[0].isdigit():
+                    pares[de_] = para_
+        if pares:
+            alvo = set(pares.values())
+            for (r, c), v in ed.valores("Mat_Base_2").items():
+                if c == 1 and _cod(v) in alvo:
+                    d = ed.valores("Mat_Base_2").get((r, 4))
+                    if d:
+                        descs.setdefault(_cod(v), str(d).strip())
+    except Exception:                                                  # noqa: BLE001 — sem a aba (outra versão da ICP): sem trocas
+        return {}, {}
+    return pares, descs
+
+
+def _trocar(linhas, pares, descs):
+    out = []
+    for l in linhas or []:
+        cod = _cod(l.get("codigo"))
+        if cod in pares:
+            l = dict(l, codigo=pares[cod], desc=descs.get(pares[cod]) or l.get("desc") or l.get("desc_codigo") or "")
+        out.append(l)
+    return out
+
+
+def _ativos_por_codigo(entidades, operacao, pares=None):
     """TASK-273: {codigo: [{"ativo", "operacao", "qtd", "contribuicao"}]} — os ativos do pedido cujos componentes geram o código na ODI (operacao "I") ou
     na ODD ("R"). `entidades` = processar_calculo(com_entidades=True)["entidades"]; `contribuicao` = quanto do código esse ativo gera."""
     por_codigo = {}
@@ -122,7 +161,8 @@ def _ativos_por_codigo(entidades, operacao):
         for it in e.get("itens") or []:
             if it.get("operacao") != operacao:
                 continue
-            lista = por_codigo.setdefault(_cod(it.get("codigo")), [])
+            cod = _cod(it.get("codigo"))
+            lista = por_codigo.setdefault((pares or {}).get(cod, cod), [])
             lista.append({"ativo": nome, "operacao": str(e.get("operacao") or ""), "qtd": e.get("qtd", 0), "contribuicao": round(float(it.get("qtd") or 0), 6)})
     return por_codigo
 
@@ -188,6 +228,12 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
             raise ErroICP(f"o arquivo não parece a ICP: falta a aba '{aba}'")
     cab = dict(cabecalho or {})
     avisos = []
+    pares, descs = _de_para(ed)                                        # TASK-280: a ICP troca alguns códigos na ODI (DE-PARA KIM)
+    trocados = sorted({_cod(l.get("codigo")) for l in odi or []} & set(pares))
+    if trocados:
+        odi = _trocar(odi, pares, descs)
+        avisos += [f"ODI: a ICP troca {c} por {pares[c]} (DE-PARA KIM — material temporário substituto): o orçamento foi conferido já com {pares[c]}"
+                   for c in trocados]
     do_titulo = ler_titulo(cab.get("titulo"), cab.get("municipio"))    # TASK-267: os campos vêm do título da obra; a janela só completa o que falta
     campos_titulo = {k: v for k, v in do_titulo.items() if k != "municipio"}
     cab.update(campos_titulo)
@@ -251,6 +297,13 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     # 5. GERAR LISTA + ENVIAR ODI
     icp.gerar_lista() if local else None
     lista_odi = icp.enviar_odi() if local else []
+    encaixes = []
+    if local:                                                          # TASK-280: o que a ICP não gerou vai, se couber, num bloco que a ICP já tem
+        usados = {(bb["aba"], int(c["celula"][1:])): float(c["valor"] or 0) for bb in m_odi["blocos"] for c in bb["celulas"]}
+        fatores = {(bb["aba"], int(a["celula"][1:])): (a["valor"] if isinstance(a["valor"], (int, float)) else None) for bb in m_odi["blocos"] for a in bb["ajustes"]}
+        lista_odi, enc, av_enc = encaixar_odi(icp, _somar(odi), lista_odi, usados, fatores)
+        encaixes += enc
+        avisos += av_enc
 
     # 6. DESAT2 + Gerar Material
     m_odd = mapear_odd(entidades or [])
@@ -265,13 +318,19 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     for s in m_odd["sem_item"]:
         avisos.append(f"{s['ativo']} ({s['modo']}): sem item na DESAT da ICP, itens lançados como avulsos na ODD")
     lista_odd = icp.gerar_odd() if local else []
+    if local:
+        lista_odd, enc, av_enc = encaixar_odd(icp, _somar(odd), lista_odd, linhas_desat, LINHA_DESAT2 + len(linhas_desat), FIM_DESAT2)
+        encaixes += enc
+        avisos += av_enc
+    for e in encaixes:
+        avisos.append(f"{e['lista']}: {e['codigo']} ×{_n(e['qtd'])} encaixado na aba {e['aba']} ({e['bloco']}, {', '.join(e['celulas'])}) em vez de avulso")
 
     # 7. ajustes "à mão": a ODI e a ODD ficam iguais ao orçamento (quantidade corrigida na linha, linha a mais apagada, avulso no fim)
-    resumo = {"blocos": blocos, "desat2": len(linhas_desat), "contrato": _texto(icp.valor("DASHBORD", "B10")) if local else ""}
+    resumo = {"blocos": blocos, "desat2": len(linhas_desat), "encaixados": len(encaixes), "contrato": _texto(icp.valor("DASHBORD", "B10")) if local else ""}
     diferencas = []
     for aba, linhas, lista in (("ODI", odi, lista_odi), ("ODD", odd, lista_odd)):
         orcado = _somar(linhas)
-        diferencas += _diferencas(orcado, lista, aba, _ativos_por_codigo(entidades, "I" if aba == "ODI" else "R"))
+        diferencas += _diferencas(orcado, lista, aba, _ativos_por_codigo(entidades, "I" if aba == "ODI" else "R", pares if aba == "ODI" else None))
         final, av, ajustes, cont = _ajustar(orcado, lista, aba)
         avisos += ajustes
         for i, (tipo, cod, q, centro, desc) in enumerate(final):
@@ -286,7 +345,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     if icp.livro.nao_suportadas:
         avisos.append(f"{len(icp.livro.nao_suportadas)} fórmula(s) da ICP não calculadas aqui (ex.: {sorted(icp.livro.nao_suportadas)[:3]}): confira as listas no Excel")
     resumo["do_titulo"] = do_titulo
-    return {"arquivo": ed.salvar() if salvar else None, "resumo": resumo, "avisos": avisos, "passos": icp.passos, "diferencas": diferencas}
+    return {"arquivo": ed.salvar() if salvar else None, "resumo": resumo, "avisos": avisos, "passos": icp.passos, "diferencas": diferencas, "encaixes": encaixes}
 
 
 def _texto(v):
