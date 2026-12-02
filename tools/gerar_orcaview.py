@@ -32,6 +32,13 @@ TROCAS = [
     ("arquivo.origem='CADSuite RN'", "arquivo.origem='OrçaView RN'", 1),
     ("obra.arquivo.origem='CADSuite Leitor + RN'", "obra.arquivo.origem='OrçaView Leitor + RN'", 1),
     ("pacote de Pernambuco incluído no CADSuite", "pacote de Pernambuco incluído no OrçaView", 1),
+    # TASK-274: «Abrir todas as folhas do PDF lado a lado» (a importação em si é a importarTodasPdf260 de tools/orcaview/pdf.js)
+    ("""'<p><label><input type="checkbox" name="imagem"> Incluir a página como fundo visual</label></p>'+""",
+     """'<p data-todas hidden><label><input type="checkbox" name="todas"> Abrir todas as folhas lado a lado</label></p>'+\n   '<p><label><input type="checkbox" name="imagem"> Incluir a página como fundo visual</label></p>'+""", 1),
+    ("f.pagina.max=pdf.numPages;q('[data-total]').textContent=pdf.numPages;",
+     "f.pagina.max=pdf.numPages;q('[data-total]').textContent=pdf.numPages;q('[data-todas]').hidden=pdf.numPages<2;f.todas.onchange=()=>{f.pagina.disabled=f.todas.checked};", 1),
+    ("    info.textContent='Importando a página '+pagina+'…';\n    try{\n     const pag=await pdf.getPage(pagina),vp=pag.getViewport({scale:1});",
+     "    info.textContent='Importando a página '+pagina+'…';\n    if(f.todas&&f.todas.checked&&typeof importarTodasPdf260==='function'){\n     f.todas.disabled=true;\n     try{await importarTodasPdf260(pdf,motor,arquivo,f,info,d,()=>cancelado,r=>{render=r});}\n     catch(e){if(cancelado)return;info.textContent='Não foi possível importar as folhas. '+e.message;bt.disabled=f.pagina.disabled=f.imagem.disabled=f.todas.disabled=false;f.pagina.disabled=f.todas.checked;}\n     return;\n    }\n    try{\n     const pag=await pdf.getPage(pagina),vp=pag.getViewport({scale:1});", 1),
     ("vetores.push({pontos:pts,fecha,cor});pontosTotais+=pts.length;continue;",
      "vetores.push({pontos:pts,fecha,cor,fundo:fundo&&!contorno});pontosTotais+=pts.length;continue;", 1),
     ("projeto:'081',nome,exportado_em", "projeto:(window.__orcaviewProjeto||'081'),nome,exportado_em", 1),

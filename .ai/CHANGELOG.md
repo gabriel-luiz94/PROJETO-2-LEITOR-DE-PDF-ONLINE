@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-02 — OrçaView: Ler com o OrçaCore lê a tela; Ir para o OrçaCore; PDF com todas as folhas (TASK-274)
+
+«Ler com o OrçaCore» manda ao leitor o DXF do que está na tela (PDF, DXF ou DWG, com as edições); o resultado pergunta **Ir para o OrçaCore** (fecha o OrçaView e abre o Resumo preenchido) ou **Criar .obra**. O diálogo «Abrir PDF» tem «Abrir todas as folhas lado a lado». [TASK-274](tasks/TASK-274-02-12-2026.md).
+
 ## 2026-12-01 — Conferir com a ICP em um clique (TASK-273)
 
 `preencher_icp` devolve `diferencas` (qtd diferente, só na ICP, só no OrçaCore, linha repetida) com os ativos de origem; nova `POST /api/orcamento/conferir-icp` (JSON, sem gerar o .xlsb; `_pedido_icp` é a parte comum com `/exportar-icp`). No Resultado do orçamento (081): botão **Conferir com a ICP**, ICP guardada por projeto no IndexedDB do navegador, tabela por tipo, TSV/CSV; a exportação da ICP mostra a mesma tabela. O .xlsb exportado continua idêntico. [TASK-273](tasks/TASK-273-01-12-2026.md).

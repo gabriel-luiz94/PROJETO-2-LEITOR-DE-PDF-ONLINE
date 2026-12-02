@@ -3,11 +3,60 @@
  *  - textosPdf48: altura = altura de maiúscula do glifo (≈72 % do corpo) e fator de largura (grupo 41)
  *    calculado pela largura real do texto no PDF; assim o texto não transborda nem se sobrepõe.
  *  - modeloPdf48: áreas preenchidas do PDF viram HATCH sólido (antes ficavam só o contorno).
+ *  - importarTodasPdf260: «Abrir todas as folhas lado a lado» (TASK-274) — cada folha entra deslocada em X pela largura das anteriores.
  * Não toca em nada fora da importação de PDF. Se algo falhar, o comportamento original continua. */
 (function () {
   'use strict';
   if (typeof textosPdf48 !== 'function' || typeof modeloPdf48 !== 'function') return;
   var textosOriginal = textosPdf48, modeloOriginal = modeloPdf48;
+  /* TASK-274 — todas as folhas do PDF numa só vista, lado a lado (mesma escala; a folha n começa depois das anteriores + um vão).
+   * Chamada pelo diálogo «Abrir PDF» (marcador «Abrir todas as folhas lado a lado»). */
+  window.importarTodasPdf260 = async function (pdf, motor, arquivo, f, info, d, cancelado, definirRender) {
+    var N = pdf.numPages, LIMITE = 60, VAO = 40;
+    if (N > LIMITE) throw new Error('o PDF tem ' + N + ' folhas; o limite lado a lado é ' + LIMITE + '.');
+    var dx = 0, vetores = [], textos = [], folhas = [], imagem = false, truncado = false;
+    for (var n = 1; n <= N; n++) {
+      info.textContent = 'Importando a folha ' + n + ' de ' + N + '…';
+      var pag = await pdf.getPage(n), vp = pag.getViewport({ scale: 1 });
+      var lidos = await Promise.all([pag.getOperatorList({ annotationMode: motor.AnnotationMode.DISABLE }), pag.getTextContent()]);
+      if (cancelado()) return;
+      var vet = traçosPdf48(lidos[0], motor.OPS, vp), tx = textosPdf48(lidos[1], vet.sequencias, vp), deslocamento = dx;
+      vet.vetores.forEach(function (v) { vetores.push(Object.assign({}, v, { pontos: v.pontos.map(function (q) { return [q[0] + deslocamento, q[1]]; }) })); });
+      tx.forEach(function (t) { textos.push(Object.assign({}, t, { pos: [t.pos[0] + deslocamento, t.pos[1]] })); });
+      imagem = imagem || vet.imagem; truncado = truncado || vet.truncado;
+      folhas.push({ pag: pag, vp: vp, dx: dx });
+      dx += vp.width + VAO;
+    }
+    var largura = dx - VAO, altura = Math.max.apply(null, folhas.map(function (x) { return x.vp.height; }));
+    var fundo = null;
+    if (f.imagem.checked || imagem || truncado || (!textos.length && !vetores.length)) {
+      var escala = Math.min(2, 4096 / largura, 2200 / altura);
+      var tela = document.createElement('canvas');
+      tela.width = Math.ceil(largura * escala); tela.height = Math.ceil(altura * escala);
+      var c2 = tela.getContext('2d');
+      c2.fillStyle = '#ffffff'; c2.fillRect(0, 0, tela.width, tela.height);
+      for (var k = 0; k < folhas.length; k++) {
+        info.textContent = 'Desenhando o fundo da folha ' + (k + 1) + ' de ' + N + '…';
+        var fo = folhas[k], raster = fo.pag.getViewport({ scale: escala }), parte = document.createElement('canvas');
+        parte.width = Math.ceil(raster.width); parte.height = Math.ceil(raster.height);
+        var r = fo.pag.render({ canvas: parte, viewport: raster, annotationMode: motor.AnnotationMode.DISABLE, background: '#ffffff' });
+        definirRender(r); await r.promise; definirRender(null);
+        if (cancelado()) return;
+        c2.drawImage(parte, fo.dx * escala, (altura - fo.vp.height) * escala);
+      }
+      fundo = { largura: largura, altura: altura, png: tela.toDataURL('image/png'), pagina: 1, nome: arquivo.name };
+    }
+    if (cancelado()) return;
+    var j = parseDxf27($('pdfModelo48').textContent);
+    var registros = modeloPdf48(textos, vetores, modelOwner27(j));
+    j.sections.find(function (s) { return s.name === 'ENTITIES'; }).records = registros;
+    if (fundo) j.referenciaPdf = fundo;
+    loadProject27(j, arquivo.name.replace(/\.pdf$/i, '') + '-todas.json');
+    msg('PDF · ' + N + ' folhas lado a lado · ' + textos.length + ' texto(s) e ' + (registros.length - textos.length) + ' traçado(s).' + (textos.length ? '' : ' Nenhuma folha forneceu texto selecionável. Imagens não passam por OCR.') +
+      (fundo ? ' Fundo visual incluído.' : '') + (truncado ? ' Limite de vetores alcançado em alguma folha. O fundo preserva a referência.' : ''));
+    d.close();
+  };
+
   var FONTE = 'Arial, sans-serif', CAP_ARIAL = 0.716, LIMITE_HATCH = 6000;
 
   function larguraNatural(texto, altura) {

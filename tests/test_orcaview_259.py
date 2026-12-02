@@ -302,3 +302,20 @@ def test_layers_suspeitos_272_embutido_e_contrato(orcaview, tmp_path):
         arq.write_text(auditar, encoding="utf-8")
         assert subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True).returncode == 0
 
+
+def test_ler_com_orcacore_le_a_tela_e_pergunta_ir_ou_criar_obra_274(orcaview):
+    """TASK-274: «Ler com o OrçaCore» lê o que está NA TELA (PDF, DXF ou DWG, com as edições) — não o arquivo original — e pergunta: Ir para o OrçaCore
+    (fecha o OrçaView e abre o Resumo preenchido) ou Criar .obra. Todas as folhas do PDF podem abrir lado a lado."""
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    for exigido in ("async function dxfDaTela", "outputDxf27(data,", "const temDesenho", "Ir para o OrçaCore? Ou criar um arquivo .obra.", "text: 'Criar .obra'",
+                    "Leitura pelo OrçaCore", "window.close()"):
+        assert exigido in ponte, exigido
+    assert "source27.original" not in ponte                                                     # não lê mais o arquivo original
+    app = _ler(STATIC, "orcaview_app.js")
+    assert "fecharVisualizacaoDe(CHAVE)" in app and "AbrirNaApp.fechar()" in app
+    assert "fecharVisualizacaoDe" in _ler(STATIC, "abrir_na_app.js")
+    pdf = _ler(RAIZ, "tools", "orcaview", "pdf.js")
+    for exigido in ("window.importarTodasPdf260 = async function", "LIMITE = 60", "VAO = 40", "lado a lado"):
+        assert exigido in pdf, exigido
+    assert 'name="todas"> Abrir todas as folhas lado a lado' in orcaview and "importarTodasPdf260(pdf,motor,arquivo,f,info,d,()=>cancelado" in orcaview
+

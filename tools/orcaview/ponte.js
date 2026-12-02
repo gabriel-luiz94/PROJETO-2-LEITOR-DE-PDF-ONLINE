@@ -75,12 +75,20 @@
         });
     }
 
-    /** O DXF aberto (ou o DWG já convertido) → leitor do OrçaCore → regras do projeto → obra no formato .obra. */
+    /** O que está NA TELA (vindo de PDF, DXF ou DWG, com o que foi editado — layers do Layers (AL), textos…) vira um DXF e vai ao leitor do OrçaCore →
+     *  regras do projeto → obra no formato .obra. Não usa o arquivo original: o que o usuário vê é o que é lido. */
+    const temDesenho = () => typeof items !== 'undefined' && Array.isArray(items) && items.length > 0 && typeof outputDxf27 === 'function';
+    async function dxfDaTela() {
+        if (!temDesenho()) throw new Error('Abra um PDF, DXF ou DWG para usar o Leitor do OrçaCore.');
+        const bruto = outputDxf27(data, typeof source27 !== 'undefined' ? source27 : null);
+        const blob = bruto && typeof bruto.then === 'function' ? await bruto : bruto;
+        const base = String((typeof projectName27 === 'string' && projectName27) || (typeof source27 !== 'undefined' && source27 && source27.name) || 'desenho').replace(/\.[^.]+$/, '').replace(/[^\w. -]+/g, '_').slice(0, 80) || 'desenho';
+        return new File([blob], base + '.dxf', { type: 'application/dxf' });
+    }
     async function lerComOrcaCore() {
-        const f = typeof source27 !== 'undefined' && source27 && source27.original;
-        if (!f) throw new Error('Abra um DXF ou DWG para usar o Leitor do OrçaCore.');
+        const f = await dxfDaTela();
         const fd = new FormData();
-        fd.append('file', f, f.name || 'desenho.dxf');
+        fd.append('file', f, f.name);
         const r = await fetch('/upload?projeto=' + encodeURIComponent(codigo()), { method: 'POST', body: fd, headers: { Authorization: 'Bearer ' + token() } });
         if (!r.ok) throw new Error('O Leitor do OrçaCore não respondeu (HTTP ' + r.status + ').');
         const j = await r.json();
@@ -110,7 +118,12 @@
     window.OrcaViewPonte = {
         enviar: enviarAoOrcaCore, integrado: () => ativo && !!pai,
         // «Ir para o OrçaCore» (Montar projeto): o OrçaCore abre o Resumo já preenchido com a montagem
-        ir: (nomeArquivo, texto) => { if (!pai) return false; pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto, ir: true }, location.origin); return true; }
+        ir: (nomeArquivo, texto) => {
+            if (!pai) return false;
+            pai.postMessage({ tipo: 'orcaview-obra', nome: nomeArquivo, texto, ir: true }, location.origin);
+            if (window.parent === window) setTimeout(() => { try { window.close(); } catch (e) { /* aba não aberta por script: fica aberta */ } }, 300);   // OrçaView em aba própria: fecha
+            return true;
+        }
     };           // usado pelo «Montar projeto» (montar.js)
     function baixarTexto(nomeArquivo, texto) {
         const a = el('a', { download: nomeArquivo });
@@ -123,19 +136,18 @@
         const d = el('dialog');
         const r = obra.resumo || {};
         const pendencias = Object.keys(r).filter(k => Number(r[k]) > 0 && /parciais|sem_vinculo|sem_geometria|incompletas|nao_lidas|nao_classificadas/.test(k)).map(k => k.replace(/_/g, ' ') + ': ' + r[k]);
-        const ir = el('button', { type: 'button', text: 'Ir para o OrçaCore', title: 'Abre o Resumo já preenchido com esta leitura (nas tabelas da tela, sem salvar)' });
-        const enviar = el('button', { type: 'button', text: 'Enviar ao OrçaCore' }), baixar = el('button', { type: 'button', text: 'Baixar .obra' }), fechar = el('button', { type: 'button', text: 'Fechar' });
-        enviar.disabled = ir.disabled = !pai;
+        const ir = el('button', { type: 'button', text: 'Ir para o OrçaCore', title: 'Fecha o OrçaView e abre o OrçaCore no Resumo, já preenchido com esta leitura (nas tabelas da tela, sem salvar)' });
+        const baixar = el('button', { type: 'button', text: 'Criar .obra', title: 'Baixa a leitura como arquivo .obra' }), fechar = el('button', { type: 'button', text: 'Fechar' });
+        ir.disabled = !pai;
         ir.onclick = () => { if (window.OrcaViewPonte.ir(obra.nome_arquivo, JSON.stringify(obra.arquivo))) { dizer('Indo para o OrçaCore…'); d.close(); } };
-        enviar.onclick = () => { if (enviarAoOrcaCore(obra.nome_arquivo, JSON.stringify(obra.arquivo))) { dizer('Obra enviada ao OrçaCore.'); d.close(); } };
-        baixar.onclick = () => baixarTexto(obra.nome_arquivo, JSON.stringify(obra.arquivo));
+        baixar.onclick = () => { baixarTexto(obra.nome_arquivo, JSON.stringify(obra.arquivo)); dizer('Arquivo ' + obra.nome_arquivo + ' criado.'); d.close(); };
         fechar.onclick = () => d.close();
-        d.append(el('h3', { text: 'Obra montada pelo Leitor do OrçaCore' }),
+        d.append(el('h3', { text: 'Leitura pelo OrçaCore' }),
             el('p', { text: (obra.cabos || 0) + ' linha(s) de Cabos e ' + (obra.outros || 0) + ' de Outros · projeto ' + (nomeProjeto || codigo()) + '.' }),
             el('p', { text: pendencias.length ? 'Pendências: ' + pendencias.join(' · ') + '.' : 'Sem pendências de vínculo.' }),
             ...(obra.diagnostico || []).slice(0, 4).map(t => el('p', { text: t })),
-            el('p', { text: pai ? 'Enviar abre o Importar do OrçaCore (carregar, adicionar, subtrair ou comparar).' : 'Abra o OrçaView pelo OrçaCore para poder enviar; por aqui, baixe o .obra.' }),
-            ir, enviar, baixar, fechar);
+            el('p', { text: pai ? 'Ir para o OrçaCore? Ou criar um arquivo .obra.' : 'Abra o OrçaView pelo OrçaCore para ir ao Resumo; por aqui, crie o .obra.', style: 'font-weight:600' }),
+            ir, baixar, fechar);
         d.onclose = () => d.remove();
         document.body.append(d);
         d.showModal();
@@ -146,7 +158,7 @@
         if (!cab) return;
         const chip = el('span', { id: 'oc-chip', text: 'OrçaCore · ' + (nomeProjeto || codigo()), title: 'As regras do leitor deste projeto, do OrçaCore, estão em uso.' });
         chip.style.cssText = 'font-size:11px;color:#ffab55;white-space:nowrap';
-        const ler = el('button', { id: 'oc-ler', type: 'button', text: 'Ler com o OrçaCore', title: 'Manda o desenho aberto ao leitor do OrçaCore (o mais atualizado) e monta a obra com as regras do projeto' });
+        const ler = el('button', { id: 'oc-ler', type: 'button', text: 'Ler com o OrçaCore', title: 'Lê o que está na tela (PDF, DXF ou DWG, com as edições) com o leitor do OrçaCore e as regras do projeto' });
         ler.onclick = async () => {
             if (!(await conferirSuspeitos())) return;
             ler.disabled = true; dizer('Lendo com o Leitor do OrçaCore…');
@@ -200,8 +212,8 @@
         }, true);
         window.atualizarBotoes = atualizarBotoes;
         function atualizarBotoes() {
-            const tem = typeof source27 !== 'undefined' && !!(source27 && source27.original);
-            ler.disabled = !tem; ler.title = tem ? ler.title : 'Abra um DXF ou DWG para usar o Leitor do OrçaCore';
+            const tem = temDesenho();
+            ler.disabled = !tem; ler.title = tem ? 'Lê o que está na tela (PDF, DXF ou DWG, com as edições) com o leitor do OrçaCore e as regras do projeto' : 'Abra um PDF, DXF ou DWG para usar o Leitor do OrçaCore';
             if (enviarExp) enviarExp.disabled = !pai;
             if (irExp) irExp.disabled = !pai;
         }
