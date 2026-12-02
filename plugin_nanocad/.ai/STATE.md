@@ -3,6 +3,10 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin 0.19.2
+
+Zoom do painel (clique/duplo clique em ponto ou cabo) enquadra o item: centro pelo Target da vista. ✅ DLLs 5 e 26 compiladas. 🟡 Validar no nanoCAD (com PAN/ZOOM feitos antes e vista girada).
+
 ## Plugin 0.19.1
 
 Cabo: comprimento usado começa no ANOTADO («9 m» no desenho); o medido na linha é a alternativa (botões). ✅ 189 testes do núcleo, DLLs 5 e 26. 🟡 Validar com os desenhos reais (vizinhança de até 8 alturas). [TASK-050](tasks/TASK-050-02-12-2026.md).

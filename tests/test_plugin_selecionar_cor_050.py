@@ -1,4 +1,4 @@
-"""TASK-050 (plugin 0.19.1): botão «Selecionar» (decide poste ou cabo pelo objeto), atalhos P/C/S no painel e validação por cor (liga/desliga).
+"""TASK-050 (plugin 0.19.2): botão «Selecionar» (decide poste ou cabo pelo objeto), atalhos P/C/S no painel e validação por cor (liga/desliga).
 O CAD não roda aqui: confere o contrato no código-fonte e nas DLLs compiladas (a lógica pura está em MapaManualTests, no núcleo)."""
 import os
 import re
@@ -13,11 +13,11 @@ def _src(*p):
 
 
 def test_versao_0_19_0_em_todo_lugar():
-    assert "<Version>0.19.1</Version>" in _src("Versao.props")
-    assert 'VersaoPlugin = "0.19.1"' in _src("Nucleo", "ObraArquivo.cs")
+    assert "<Version>0.19.2</Version>" in _src("Versao.props")
+    assert 'VersaoPlugin = "0.19.2"' in _src("Nucleo", "ObraArquivo.cs")
     for pasta in ("nanoCAD26", "nanoCAD5"):
         with open(os.path.join(PLUGIN, "appload", pasta, "versao.json"), encoding="utf-8") as f:
-            assert '"versao": "0.19.1"' in f.read()
+            assert '"versao": "0.19.2"' in f.read()
 
 
 def test_selecionar_decide_pelo_objeto_e_reaproveita_os_dois_fluxos():
@@ -76,3 +76,11 @@ def test_comprimento_anotado_e_o_padrao_do_cabo_e_o_medido_e_alternativa():
     assert '"Usar o anotado (' in tela and '"Usar o medido (' in tela and "Anotado no texto: " in tela
     nuc = _src("Nucleo", "MapaManual.cs")
     assert "public static double? MetrosAnotados(" in nuc and "Construtor.ComprimentoVizinho(rotulo, ordem, desenho())" in nuc
+
+
+def test_zoom_centra_pelo_target_e_nao_pelo_centro_em_coordenadas_do_desenho():
+    src = _src("Plugin", "Comandos.cs")
+    i = src.index("private static void ZoomVista(")
+    corpo = src[i:src.index("[CommandMethod(\"ORC_ZOOM\")]", i)]
+    assert "vista.Target = new Point3d((minX + maxX) / 2, (minY + maxY) / 2, vista.Target.Z);" in corpo
+    assert "vista.CenterPoint = new Point2d(0, 0);" in corpo

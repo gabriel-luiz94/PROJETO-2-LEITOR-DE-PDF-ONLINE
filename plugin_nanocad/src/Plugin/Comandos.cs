@@ -601,7 +601,10 @@ namespace OrcamentoNanoCAD
             double largura = maxX - minX + 2 * margem, altura = maxY - minY + 2 * margem;
             double razao = vista.Width / Math.Max(vista.Height, 1e-9);
             if (largura / altura > razao) altura = largura / razao; else largura = altura * razao;
-            vista.CenterPoint = new Point2d((minX + maxX) / 2, (minY + maxY) / 2);
+            // 0.19.2: CenterPoint é em coordenadas da VISTA (DCS), medidas a partir do Target — depois de um PAN o Target já não é a origem do desenho e
+            // o centro em coordenadas do desenho mandava a tela «para o meio do nada». O centro passa a ser o Target (WCS) e o CenterPoint zera.
+            vista.Target = new Point3d((minX + maxX) / 2, (minY + maxY) / 2, vista.Target.Z);
+            vista.CenterPoint = new Point2d(0, 0);
             vista.Width = largura;
             vista.Height = altura;
             ed.SetCurrentView(vista);

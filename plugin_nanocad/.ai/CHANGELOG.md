@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-02 — 0.19.2
+
+Clicar num ponto/cabo do painel (ORC_MAPA_ZOOM, ORC_ZOOM…) agora enquadra o item: `ZoomVista` usava o centro do item como `CenterPoint` (coordenadas da vista, a partir do Target), o que levava a tela «para o meio do nada» depois de um PAN; passa a mover o Target e zerar o CenterPoint. [TASK-050](tasks/TASK-050-02-12-2026.md).
+
 ## 2026-12-02 — 0.19.1
 
 Cabo (Selecionar / Selecionar cabo): o comprimento ANOTADO no desenho («9 m», escolhido ou ao lado do rótulo) é o padrão do comprimento usado; o medido na linha vira alternativa (botões «Usar o anotado» / «Usar o medido»). [TASK-050](tasks/TASK-050-02-12-2026.md).
