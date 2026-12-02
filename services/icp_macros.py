@@ -187,6 +187,7 @@ class ICPSimulada:
         if not self._local_escolhido("GERAR LISTA"):
             return []
         cabecalho, dados = self._linhas_filtradas("Mat_Base_2")
+        self.limpar("10.", "C1:G2700")                                         # a macro cola as COLUNAS A:E inteiras: o que havia abaixo some (TASK-280)
         self._colar("10.", 0, 2, cabecalho + dados)
         self.passos.append(f"GERAR LISTA: {len(dados)} linha(s)")
         return dados

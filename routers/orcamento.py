@@ -373,22 +373,19 @@ async def icp_titulo(titulo: str = "", municipio: str = ""):
             "lido": ler_titulo(titulo, municipio or None) if titulo else {}}
 
 
-@router.post("/exportar-icp")
-async def exportar_icp(request: Request, file: UploadFile = File(...)):
-    """TASK-266: devolve a planilha ICP (.xlsb) enviada, preenchida com o orçamento: título, abas de estrutura e de cabo, DESAT2 e as listas ODI e ODD
-    (com os itens avulsos no fim). Formulário: `file` (a ICP .xlsb) e `dados` (JSON: {odi, odd, projeto, cabecalho, pedido}). Os avisos vão no cabeçalho
-    X-ICP-Avisos (JSON em base64)."""
-    import base64
+async def _pedido_icp(request: Request):
+    """Parte comum de /exportar-icp e /conferir-icp (TASK-273): lê o formulário (`file` = a ICP .xlsb, `dados` = JSON {odi, odd, projeto, cabecalho, pedido}),
+    refaz o cálculo do pedido com as entidades e devolve (conteudo, calculo, corpo, cabecalho, base)."""
     import json as _json
-    from services.icp_preencher import ErroICP, preencher_icp
     form = await request.form()
+    file = form.get("file")
     try:
         corpo = _json.loads(form.get("dados") or "{}")
     except ValueError:
         raise HTTPException(status_code=400, detail="dados: JSON inválido.")
     if not isinstance(corpo, dict):
         raise HTTPException(status_code=400, detail="dados: JSON inválido.")
-    if not (file.filename or "").lower().endswith(".xlsb"):
+    if file is None or not hasattr(file, "read") or not (getattr(file, "filename", "") or "").lower().endswith(".xlsb"):
         raise HTTPException(status_code=400, detail="Envie a planilha ICP no formato .xlsb.")
     pedido = corpo.get("pedido")
     if not isinstance(pedido, dict) or not isinstance(pedido.get("cabos", []), list) or not isinstance(pedido.get("outros", []), list):
@@ -404,16 +401,68 @@ async def exportar_icp(request: Request, file: UploadFile = File(...)):
     if obra:
         for k in ("bairro", "municipio"):
             cab.setdefault(k, obra.get(k))
+    return await file.read(), calculo, corpo, cab, base_usuario       # TASK-281: a base vai também para o relatório detalhado que sai junto
+
+
+def _resumo_icp(resumo: dict) -> dict:
+    return {k: ({kk: vv for kk, vv in v.items() if kk != "lista_avulsos"} if isinstance(v, dict) else v) for k, v in resumo.items()}
+
+
+@router.post("/exportar-icp")
+async def exportar_icp(request: Request):
+    """TASK-266: devolve a planilha ICP (.xlsb) enviada, preenchida com o orçamento: título, abas de estrutura e de cabo, DESAT2 e as listas ODI e ODD
+    (com os itens avulsos no fim). Formulário: `file` (a ICP .xlsb) e `dados` (JSON: {odi, odd, projeto, cabecalho, pedido}). Os avisos vão no cabeçalho
+    X-ICP-Avisos (JSON em base64)."""
+    import base64
+    import json as _json
+    from services.icp_preencher import ErroICP, preencher_icp
+    conteudo, calculo, corpo, cab, base_usuario = await _pedido_icp(request)
     try:
-        r = preencher_icp(await file.read(), calculo.get("entidades") or [], corpo.get("odi") or [], corpo.get("odd") or [], cab)
+        r = preencher_icp(conteudo, calculo.get("entidades") or [], corpo.get("odi") or [], corpo.get("odd") or [], cab)
     except ErroICP as e:
         raise HTTPException(status_code=400, detail=str(e))
-    resumo = {k: ({kk: vv for kk, vv in v.items() if kk != "lista_avulsos"} if isinstance(v, dict) else v) for k, v in r["resumo"].items()}
     avisos = r["avisos"][:80] + ([f"… e mais {len(r['avisos']) - 80} aviso(s)"] if len(r["avisos"]) > 80 else [])
-    info = {"avisos": avisos, "resumo": resumo, "passos": r.get("passos", [])}                       # cabeçalho HTTP: só contagens e avisos (limitados)
-    return Response(content=r["arquivo"], media_type="application/vnd.ms-excel.sheet.binary.macroEnabled.12",
-                    headers={"Content-Disposition": 'attachment; filename="ICP.xlsb"', "Access-Control-Expose-Headers": "X-ICP-Avisos",
+    info = {"avisos": avisos, "resumo": _resumo_icp(r["resumo"]), "passos": r.get("passos", []), "mudancas": len(r.get("mudancas") or [])}
+    # TASK-281: a ICP sai JUNTO com o relatório detalhado (com a aba «Mudanças ICP»): um .zip com os dois arquivos
+    pedido = corpo.get("pedido") or {}
+    proj_conv = pedido.get("projeto") or corpo.get("projeto")
+    try:
+        from routers.vinculacao_config import nomes_relatorio_do_projeto, postes_do_projeto as _postes
+        tabelas = pedido.get("tabelas") if isinstance(pedido.get("tabelas"), dict) else None
+        relatorio = gerar_relatorio_xlsx(corpo.get("odi", []), corpo.get("odd", []), corpo.get("cabecalho"), calculo, _perfil_do_corpo(corpo),
+                                         tabelas=tabelas, convencao_postes=_postes(proj_conv), base=base_usuario,
+                                         projeto=proj_conv or "", nomes=nomes_relatorio_do_projeto(proj_conv), mudancas_icp=r.get("mudancas") or [])
+    except ErroExportacao as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    nome = str(corpo.get("nome_arquivo") or "ORCAMENTO").strip() or "ORCAMENTO"
+    nome = "".join(ch for ch in nome if ch.isalnum() or ch in "-_ .")[:80] or "ORCAMENTO"
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"{nome}_ICP.xlsb", r["arquivo"])
+        z.writestr(f"{nome}_ORCAMENTO.xlsx", relatorio)
+    return Response(content=buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{nome}_ICP.zip"', "Access-Control-Expose-Headers": "X-ICP-Avisos",
                              "X-ICP-Avisos": base64.b64encode(_json.dumps(info, ensure_ascii=False).encode("utf-8")).decode("ascii")})
+
+
+@router.post("/conferir-icp")
+async def conferir_icp(request: Request):
+    """TASK-273: confere o orçamento com a ICP SEM gerar arquivo. Mesmo formulário de /exportar-icp; devolve JSON
+    {resumo, diferencas, avisos, passos, listas}: `listas` = {odi, odd: [{codigo, mdo M|N, qtd, desc}]} (TASK-279, a lista da ICP antes dos ajustes); cada diferença = {lista, codigo, desc, icp, orcacore, tipo, ativos} (tipo: qtd_diferente, so_na_icp,
+    so_no_orcacore, linha_repetida). O .xlsb não é serializado (só o cálculo das macros/fórmulas)."""
+    import time
+    from services.icp_preencher import ErroICP, preencher_icp
+    conteudo, calculo, corpo, cab, base_usuario = await _pedido_icp(request)
+    t0 = time.perf_counter()
+    try:
+        r = preencher_icp(conteudo, calculo.get("entidades") or [], corpo.get("odi") or [], corpo.get("odd") or [], cab, salvar=False)
+    except ErroICP as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    difs = r["diferencas"]
+    contagem = {t: sum(1 for d in difs if d["tipo"] == t) for t in ("qtd_diferente", "so_na_icp", "so_no_orcacore", "linha_repetida")}
+    resumo = dict(_resumo_icp(r["resumo"]), diferencas=len(difs), por_tipo=contagem, segundos=round(time.perf_counter() - t0, 2))
+    return {"resumo": resumo, "diferencas": difs, "avisos": r["avisos"][:200], "passos": r.get("passos", []), "listas": r.get("listas", {"odi": [], "odd": []})}
 
 
 @router.post("/exportar-sap-pdf")

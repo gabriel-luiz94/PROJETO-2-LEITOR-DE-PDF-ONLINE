@@ -261,3 +261,74 @@ def test_al_e_montar_colorem_pela_layer_com_o_nome_269(orcaview, tmp_path):
         r = subprocess.run([NODE, str(arq)], capture_output=True, text=True)
         assert json.loads(r.stdout) == [["#ff0000", "i"], ["#ff0000", "i"], ["#960000", "i"], ["#ff00ff", "r"], ["#8c008c", "r"],
                                         ["#0000ff", "a"], ["#000096", "a"], ["#ffffff", ""]]
+
+
+def test_montar_como_plugin_e_auxiliar_layers_271(orcaview, tmp_path):
+    """TASK-271: «Poste + textos» monta como o «montar do zero» do plugin (seleciona o poste e as anotações, Enter lê pelas regras e abre a janela
+    de campos L/texto/operação) e o painel «Layers (AL)» move textos para as layers de instalando/removendo/reaplicando (e LV) do projeto."""
+    montar = _ler(RAIZ, "tools", "orcaview", "montar.js")
+    auditar = re.search(r'<script id="orcacore-auditar">\n(.*?)</script>', orcaview, re.S).group(1)
+    assert auditar == _ler(RAIZ, "tools", "orcaview", "auditar.js")
+    assert orcaview.index('id="orcacore-montar"') < orcaview.index('id="orcacore-auditar"') < orcaview.index('id="orcacore-ponte"')
+    for exigido in ("async function camposDosTextos", "function janelaCampos", "function escolherTexto", "async function confirmarPoste",
+                    "async function editarPonto", "lerObraCad(", "Confirmar ponto (Ctrl+Enter)", "+ Novo campo", "+ Nova linha", "Todos:"):
+        assert exigido in montar, exigido
+    for exigido in ("'Instalando'", "'Removendo'", "'Reaplicando'", "'Fora'", "Mover selecionados", "Alternar LV", "Apontar no desenho",
+                    "POSTE_INSTALANDO_LV", "POSTE_REMOVENDO_LV", "POSTE_REAPLICANDO_LV", "setTag(r, 8, alvo)", "snapshot()", "window.OrcaViewLayers"):
+        assert exigido in auditar, exigido
+    if NODE:
+        for nome, src in (("montar.js", montar), ("auditar.js", auditar)):
+            arq = tmp_path / nome
+            arq.write_text(src, encoding="utf-8")
+            r = subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True)
+            assert r.returncode == 0, r.stderr
+
+
+def test_layers_suspeitos_272_embutido_e_contrato(orcaview, tmp_path):
+    """TASK-272: aba «Suspeitos» no Layers (AL): 4 motivos, aceitar/ignorar, aceitar todas num só Ctrl+Z, aviso (que nunca bloqueia) antes de ler/enviar/exportar."""
+    auditar = _ler(RAIZ, "tools", "orcaview", "auditar.js")
+    assert auditar in orcaview
+    for exigido in ("'Suspeitos'", "Anotação de poste fora de operação", "Operação diferente das outras notas do poste", "Cor do texto contradiz a layer",
+                    "Em layer de operação, mas sem regra", "Aceitar todas as sugestões", "'Ignorar'", "semSnapshot", "function detectar", "async function analisar",
+                    "orcaview-suspeitos-v1", "abrirSuspeitos", "suspeitos,", "Layers (AL)' + (n"):
+        assert exigido in auditar, exigido
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    for exigido in ("async function conferirSuspeitos", "Há ' + n + ' anotações suspeitas de layer. Revisar antes?", "'Enviar assim'", "L.abrirSuspeitos()",
+                    "if (!(await conferirSuspeitos())) return;", "formExportacao47"):
+        assert exigido in ponte, exigido
+    assert ponte.count("await conferirSuspeitos()") >= 4                                              # Ler, Enviar, Ir (Exportar) e o Baixar .obra
+    if NODE:
+        arq = tmp_path / "auditar.js"
+        arq.write_text(auditar, encoding="utf-8")
+        assert subprocess.run([NODE, "--check", str(arq)], capture_output=True, text=True).returncode == 0
+
+
+def test_ler_com_orcacore_le_a_tela_e_pergunta_ir_ou_criar_obra_274(orcaview):
+    """TASK-274: «Ler com o OrçaCore» lê o que está NA TELA (PDF, DXF ou DWG, com as edições) — não o arquivo original — e pergunta: Ir para o OrçaCore
+    (fecha o OrçaView e abre o Resumo preenchido) ou Criar .obra. Todas as folhas do PDF podem abrir lado a lado."""
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    for exigido in ("async function dxfDaTela", "outputDxf27(veioDePdf() ? copiaDeLeituraDePdf() : data,", "const temDesenho", "Ir para o OrçaCore? Ou criar um arquivo .obra.", "text: 'Criar .obra'",
+                    "Leitura pelo OrçaCore", "window.close()"):
+        assert exigido in ponte, exigido
+    assert "source27.original" not in ponte                                                     # não lê mais o arquivo original
+    app = _ler(STATIC, "orcaview_app.js")
+    assert "fecharVisualizacaoDe(CHAVE)" in app and "AbrirNaApp.fechar()" in app
+    assert "fecharVisualizacaoDe" in _ler(STATIC, "abrir_na_app.js")
+    pdf = _ler(RAIZ, "tools", "orcaview", "pdf.js")
+    for exigido in ("window.importarTodasPdf260 = async function", "LIMITE = 60", "VAO = 72", "lado a lado"):
+        assert exigido in pdf, exigido
+    assert 'name="todas"> Abrir todas as folhas lado a lado' in orcaview and "importarTodasPdf260(pdf,motor,arquivo,f,info,d,()=>cancelado" in orcaview
+
+
+def test_dxf_da_tela_de_pdf_leva_rede_folhas_e_cores_originais_277(orcaview):
+    """TASK-277: o DXF de «Ler com o OrçaCore» a partir de um PDF leva layers de rede pela cor, a tabela de folhas (PDF_FOLHAS) e as cores originais dos textos."""
+    ponte = _ler(RAIZ, "tools", "orcaview", "ponte.js")
+    for exigido in ("function copiaDeLeituraDePdf", "const veioDePdf", "'REDE_' + tipo", "'PDF_FOLHAS'", "cor_mt != null ? cfg.cor_mt : COR_REDE.MT", "structuredClone(data)", "dxfDaTela: () => dxfDaTela()"):
+        assert exigido in ponte, exigido
+    pdf = _ler(RAIZ, "tools", "orcaview", "pdf.js")
+    for exigido in ("window.__folhasPdfPendente", "j.folhasPdf = pendente", "VAO = 72", "[420, '0']", "cor ORIGINAL do PDF", "layer !== 'PDF_TEXTOS'"):
+        assert exigido in pdf, exigido
+    assert "clarear(r.c)" not in pdf and "clarear(cor)" not in pdf.split("window.importarTodasPdf260")[0]      # a cor original vai para o DXF; clarear() é só da tela
+    pg = _ler(RAIZ, "services", "pdf_geometria.py")
+    assert "def extrair_dxf_de_pdf" in pg and "LAYER_FOLHAS" in pg and "def enriquecer_paginas" in pg
+

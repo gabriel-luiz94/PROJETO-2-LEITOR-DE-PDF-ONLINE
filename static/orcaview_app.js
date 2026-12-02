@@ -5,7 +5,7 @@
  *                                  PDF: o OrçaView abre já com o PDF e pergunta a página (e se quer o fundo).
  *   • OrcaViewApp.baixar()         «Baixar OrçaView»: entrega o arquivo único (/orcaview/baixar) para uso offline/celular.
  *   • Recebe do OrçaView a obra montada («Enviar ao OrçaCore»): no Resumo, abre o Importar JSON (carregar/adicionar/subtrair/comparar);
- *     onde não há Resumo (Leitor), baixa o .obra. «Ir para o OrçaCore» (Montar projeto): abre o Resumo já preenchido com a montagem
+ *     onde não há Resumo (Leitor), baixa o .obra. «Ir para o OrçaCore» (Montar projeto / Ler com o OrçaCore): fecha o OrçaView e abre o Resumo já preenchido com a montagem
  *     (o «projeto» padrão da tela, sem salvar; daí o usuário salva numa obra ou não).
  * Não altera o leitor nem as tabelas: só abre o OrçaView e entrega/recebe arquivos.
  */
@@ -84,14 +84,13 @@
     function irParaOrcaCore(d) {
         const nome = String(d.nome || 'montagem.obra').replace(/[\\/:*?"<>|]/g, '_');
         if (typeof raiz.carregarObraDoOrcaView === 'function') {                     // já no Resumo (OrçaView como visualização): carrega aqui e deixa o OrçaView minimizado
-            const quadro = doc.querySelector('section.janela-inteira[aria-label="OrçaView"]');
-            const min = quadro && quadro.querySelector('button[title="Minimizar"],button[aria-label="Minimizar"]');
-            if (min) min.click();
+            if (raiz.AbrirNaApp && raiz.AbrirNaApp.fecharVisualizacaoDe) raiz.AbrirNaApp.fecharVisualizacaoDe(CHAVE);          // fecha o OrçaView (a visualização do Resumo)
             raiz.carregarObraDoOrcaView(String(d.texto || ''), nome);
             return;
         }
         try { raiz.localStorage.setItem('orcaview_obra_pendente', JSON.stringify({ nome, texto: String(d.texto || '') })); }
         catch (e) { aviso('Não foi possível levar a obra ao Resumo (sem espaço no navegador). Baixe o .obra e use Importar JSON.'); return; }
+        if (raiz.AbrirNaApp && raiz.AbrirNaApp.fechar) raiz.AbrirNaApp.fechar();                               // fecha a tela do OrçaView (Leitor)
         if (raiz.AbrirNaApp && raiz.AbrirNaApp.navegar) raiz.AbrirNaApp.navegar('/resumo'); else raiz.location.href = '/resumo';   // o Resumo lê o pedido ao abrir
     }
 

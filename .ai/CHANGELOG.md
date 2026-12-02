@@ -8,6 +8,38 @@
 
 ---
 
+## 2026-12-02 — Conferir com a ICP no modo comparação do Resultado (TASK-279)
+
+`/conferir-icp` devolve `listas` (ODI/ODD como a ICP gerou). Botão «Comparar no Resultado» → referência «ICP (V1.62 · arquivo)» no ⇄ Comparar, com a tolerância da conferência (`comparar(..., {tolerancia:'icp'})`) e os ativos de origem no tooltip das linhas. [TASK-279](tasks/TASK-279-02-12-2026.md).
+
+## 2026-12-02 — Plugin nanoCAD 0.19.0: Selecionar, atalhos P/C/S e validação por cor
+
+Botão **Selecionar** (poste ou cabo pelo objeto clicado), atalhos P/C/S com o painel em foco e validação por cor dos textos (brancos → cor da operação; liga/desliga; nanoCAD 26). Detalhes em [TASK-050 do plugin](../plugin_nanocad/.ai/tasks/TASK-050-02-12-2026.md).
+
+## 2026-12-02 — OrçaView: Notas de correção, fase 2 — exporta o PDF original com anotações (TASK-276)
+
+`notas.js` `exportarPdf()` + pdf-lib 1.17.1 (MIT, `tools/orcaview/vendor/`, carregada sob demanda): grava as notas como anotações PDF (Line/Square/PolyLine/Ink/FreeText) nas páginas de origem, com autor e AP próprio. Reescreve o arquivo (assinaturas digitais são invalidadas). `window.__pdfOrigem260` guarda arquivo/página de origem. [TASK-276](tasks/TASK-276-02-12-2026.md).
+
+## 2026-12-02 — OrçaView: Notas de correção, fase 1 — exporta DXF com as notas (TASK-275)
+
+`tools/orcaview/notas.js`: balão com seta, linha, polilinha, retângulo e mão livre sobre o desenho (um autor); «Exportar com correções» grava o desenho aberto (DXF/DWG/PDF vetorizado) mais as notas na layer `OC_CORRECAO`, cada uma com XDATA `ORCACORE`; o original não muda. [TASK-275](tasks/TASK-275-02-12-2026.md).
+
+## 2026-12-02 — Ler com o OrçaCore num PDF lê igual ao PDF original (TASK-277)
+
+O DXF que o OrçaView grava do PDF aberto leva layers de rede pela cor (REDE_MT/REDE_BT), a tabela de folhas em pontos (PDF_FOLHAS) e as cores originais dos textos; o servidor lê esse DXF como o PDF (rede pela cor, postes nas pontas, escala 1:500/1:1000, metros) — `services/pdf_geometria.extrair_dxf_de_pdf`. [TASK-277](tasks/TASK-277-02-12-2026.md).
+
+## 2026-12-02 — OrçaView: Ler com o OrçaCore lê a tela; Ir para o OrçaCore; PDF com todas as folhas (TASK-274)
+
+«Ler com o OrçaCore» manda ao leitor o DXF do que está na tela (PDF, DXF ou DWG, com as edições); o resultado pergunta **Ir para o OrçaCore** (fecha o OrçaView e abre o Resumo preenchido) ou **Criar .obra**. O diálogo «Abrir PDF» tem «Abrir todas as folhas lado a lado». [TASK-274](tasks/TASK-274-02-12-2026.md).
+
+## 2026-12-01 — Conferir com a ICP em um clique (TASK-273)
+
+`preencher_icp` devolve `diferencas` (qtd diferente, só na ICP, só no OrçaCore, linha repetida) com os ativos de origem; nova `POST /api/orcamento/conferir-icp` (JSON, sem gerar o .xlsb; `_pedido_icp` é a parte comum com `/exportar-icp`). No Resultado do orçamento (081): botão **Conferir com a ICP**, ICP guardada por projeto no IndexedDB do navegador, tabela por tipo, TSV/CSV; a exportação da ICP mostra a mesma tabela. O .xlsb exportado continua idêntico. [TASK-273](tasks/TASK-273-01-12-2026.md).
+
+## 2026-12-01 — OrçaView: aba «Suspeitos» no Layers (AL) (TASK-272)
+
+`tools/orcaview/auditar.js`: aponta anotações prováveis de estarem na layer errada (poste fora de operação, operação diferente das outras notas do poste, cor que contradiz a layer, layer de operação sem regra) e sugere a operação; Aceitar / Ignorar / «Aceitar todas» (um único Ctrl+Z); contador no botão; teclas N/Enter, A, X; ⚙ com tolerância e motivos (localStorage). A ponte pergunta «Há N anotações suspeitas de layer. Revisar antes?» antes de Ler com o OrçaCore, Enviar/Ir ao OrçaCore e Baixar .obra (nunca bloqueia). [TASK-272](tasks/TASK-272-01-12-2026.md).
+
 ## 2026-12-01 — Cava em rocha: arredondamento para cima (TASK-265)
 
 `cavas = ⌈F × índice⌉`, no máximo F (antes: arredonda a 0,1 e trunca, como a aba da ICP). `services/cava_rocha.py` e `static/cava_rocha.js` iguais; pode dar 1 a mais que a ICP. [TASK-265](tasks/TASK-265-01-12-2026.md).

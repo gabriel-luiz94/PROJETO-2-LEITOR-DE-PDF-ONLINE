@@ -536,6 +536,12 @@
         else raiz.location.href = destino || '/';
     }
 
-    raiz.AbrirNaApp = { abrir, navegar, fechar, voltarOuFechar, painel, trazerPainel, fecharPainel, removerPainel, nativaFechada,
+    /** Fecha, sem perguntar, a visualização aberta com `abrir(url, titulo, chave)` (ex.: o OrçaView depois de «Ir para o OrçaCore»). */
+    function fecharVisualizacaoDe(chave) {
+        const p = visualizacoes.get(chave);
+        if (p) fecharVisualizacao(p);
+    }
+
+    raiz.AbrirNaApp = { abrir, navegar, fechar, voltarOuFechar, painel, trazerPainel, fecharPainel, removerPainel, nativaFechada, fecharVisualizacaoDe,
         abrirConteudo, removerConteudo, trazerConteudo, nativaAtiva, enviarNativa };
 })(window);

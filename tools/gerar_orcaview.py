@@ -19,6 +19,10 @@ SAIDA = os.path.join(RAIZ, "static", "orcaview", "orcaview.html")           # fo
 PONTE = os.path.join(RAIZ, "tools", "orcaview", "ponte.js")
 PDF = os.path.join(RAIZ, "tools", "orcaview", "pdf.js")
 MONTAR = os.path.join(RAIZ, "tools", "orcaview", "montar.js")
+AUDITAR = os.path.join(RAIZ, "tools", "orcaview", "auditar.js")
+NOTAS = os.path.join(RAIZ, "tools", "orcaview", "notas.js")
+PDFLIB = os.path.join(RAIZ, "tools", "orcaview", "vendor", "pdf-lib.min.js")
+PDFLIB_LICENCA = os.path.join(RAIZ, "tools", "orcaview", "vendor", "pdf-lib.LICENSE.md")
 
 # (antes, depois, quantas vezes aparece) — conferido: se o original mudar, o gerador para em vez de gerar um arquivo diferente do esperado
 TROCAS = [
@@ -31,6 +35,16 @@ TROCAS = [
     ("arquivo.origem='CADSuite RN'", "arquivo.origem='OrçaView RN'", 1),
     ("obra.arquivo.origem='CADSuite Leitor + RN'", "obra.arquivo.origem='OrçaView Leitor + RN'", 1),
     ("pacote de Pernambuco incluído no CADSuite", "pacote de Pernambuco incluído no OrçaView", 1),
+    # TASK-276: guarda o PDF original (e a página importada) para «Exportar PDF com correções»
+    ("loadProject27(j,arquivo.name.replace(/\\.pdf$/i,'')+(pdf.numPages>1?'-p'+pagina:'')+'.json');",
+     "window.__pdfOrigem260={arquivo,pagina};loadProject27(j,arquivo.name.replace(/\\.pdf$/i,'')+(pdf.numPages>1?'-p'+pagina:'')+'.json');", 1),
+    # TASK-274: «Abrir todas as folhas do PDF lado a lado» (a importação em si é a importarTodasPdf260 de tools/orcaview/pdf.js)
+    ("""'<p><label><input type="checkbox" name="imagem"> Incluir a página como fundo visual</label></p>'+""",
+     """'<p data-todas hidden><label><input type="checkbox" name="todas"> Abrir todas as folhas lado a lado</label></p>'+\n   '<p><label><input type="checkbox" name="imagem"> Incluir a página como fundo visual</label></p>'+""", 1),
+    ("f.pagina.max=pdf.numPages;q('[data-total]').textContent=pdf.numPages;",
+     "f.pagina.max=pdf.numPages;q('[data-total]').textContent=pdf.numPages;q('[data-todas]').hidden=pdf.numPages<2;f.todas.onchange=()=>{f.pagina.disabled=f.todas.checked};", 1),
+    ("    info.textContent='Importando a página '+pagina+'…';\n    try{\n     const pag=await pdf.getPage(pagina),vp=pag.getViewport({scale:1});",
+     "    info.textContent='Importando a página '+pagina+'…';\n    if(f.todas&&f.todas.checked&&typeof importarTodasPdf260==='function'){\n     f.todas.disabled=true;\n     try{await importarTodasPdf260(pdf,motor,arquivo,f,info,d,()=>cancelado,r=>{render=r});}\n     catch(e){if(cancelado)return;info.textContent='Não foi possível importar as folhas. '+e.message;bt.disabled=f.pagina.disabled=f.imagem.disabled=f.todas.disabled=false;f.pagina.disabled=f.todas.checked;}\n     return;\n    }\n    try{\n     const pag=await pdf.getPage(pagina),vp=pag.getViewport({scale:1});", 1),
     ("vetores.push({pontos:pts,fecha,cor});pontosTotais+=pts.length;continue;",
      "vetores.push({pontos:pts,fecha,cor,fundo:fundo&&!contorno});pontosTotais+=pts.length;continue;", 1),
     ("projeto:'081',nome,exportado_em", "projeto:(window.__orcaviewProjeto||'081'),nome,exportado_em", 1),
@@ -61,8 +75,26 @@ def gerar(origem: str, saida: str = SAIDA) -> str:
         montar = f.read()
     if "</script>" in montar:
         raise SystemExit("O script de Montar projeto não pode conter </script>.")
+    with open(AUDITAR, encoding="utf-8") as f:
+        auditar = f.read()
+    if "</script>" in auditar:
+        raise SystemExit("O script de Layers (AL) não pode conter </script>.")
+    with open(NOTAS, encoding="utf-8") as f:
+        notas = f.read()
+    if "</script>" in notas:
+        raise SystemExit("O script de Notas não pode conter </script>.")
+    with open(PDFLIB, encoding="utf-8") as f:
+        pdflib = f.read()
+    with open(PDFLIB_LICENCA, encoding="utf-8") as f:
+        pdflib_licenca = f.read()
+    if "</script" in pdflib.lower() or "</script" in pdflib_licenca.lower():
+        raise SystemExit("A pdf-lib não pode conter </script>.")
     html = (html.rstrip("\n") + '\n<script id="orcacore-pdf">\n' + pdf + "</script>\n"
             + '<script id="orcacore-montar">\n' + montar + "</script>\n"
+            + '<script id="orcacore-auditar">\n' + auditar + "</script>\n"
+            + '<script type="text/plain" id="pdfLib260">' + pdflib + "</script>\n"                    # TASK-276: pdf-lib 1.17.1 (MIT), só avaliada na 1ª exportação de PDF
+            + '<script type="text/plain" id="pdfLibLicenca260">\n' + pdflib_licenca + "</script>\n"
+            + '<script id="orcacore-notas">\n' + notas + "</script>\n"
             + '<script id="orcacore-ponte">\n' + ponte + "</script>\n")
     with open(saida, "w", encoding="utf-8", newline="\n") as f:
         f.write(html)

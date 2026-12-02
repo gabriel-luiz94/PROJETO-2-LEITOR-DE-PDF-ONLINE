@@ -326,6 +326,48 @@ namespace OrcamentoNanoCAD.Nucleo
             return linhas;
         }
 
+        private static readonly Regex NumeroNoTexto = new Regex(@"\d+(?:[.,]\d+)?");
+
+        private static double? UltimoNumero(string texto)
+        {
+            MatchCollection ms = NumeroNoTexto.Matches(texto ?? "");
+            double v;
+            return ms.Count > 0 && double.TryParse(ms[ms.Count - 1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v > 0 ? (double?)v : null;
+        }
+
+        /// <summary>0.19.1 — o comprimento ANOTADO do cabo («9 m»), para ser o padrão do «Comprimento usado»: (1) um texto escolhido que é só o comprimento;
+        /// (2) o fim de um rótulo escolhido («3XC06(06) 9 m»); (3) o texto de comprimento mais perto do rótulo, mesmo sem ter sido escolhido
+        /// (`desenho` = todos os textos, chamado só se faltar). null = não há anotação (vale o medido).</summary>
+        public static double? MetrosAnotados(IEnumerable<TextoDesenho> escolhidos, Func<IEnumerable<TextoDesenho>> desenho)
+        {
+            List<TextoDesenho> ordem = OrdemDeLeitura(escolhidos);
+            foreach (TextoDesenho t in ordem)
+                if (Construtor.EhComprimento(t.Texto)) { double? v = UltimoNumero(t.Texto); if (v.HasValue) return v; }
+            foreach (TextoDesenho t in ordem)
+                if (Construtor.TemComprimento(t.Texto)) { double? v = UltimoNumero(t.Texto); if (v.HasValue) return v; }
+            TextoDesenho rotulo = ordem.FirstOrDefault();
+            if (rotulo == null || desenho == null) return null;
+            TextoDesenho vizinho = Construtor.ComprimentoVizinho(rotulo, ordem, desenho());
+            return vizinho == null ? null : UltimoNumero(vizinho.Texto);
+        }
+
+        /// <summary>0.19.0 — validação por cor: operação de cada anotação (handle) do item. Um campo por texto, na ordem de leitura: cada texto
+        /// ganha a operação do SEU campo; quando os números não batem (parágrafo de continuação, metragem absorvida), todos recebem a operação dos
+        /// campos se for uma só, ou «?» (misto) se houver várias. Item sem campos → vazio (o texto fica branco).</summary>
+        public static Dictionary<string, string> OperacoesDosTextos(IEnumerable<TextoDesenho> textos, IList<CampoMapa> campos)
+        {
+            var saida = new Dictionary<string, string>();
+            if (campos == null || campos.Count == 0) return saida;
+            var handles = new List<string>();
+            foreach (TextoDesenho t in OrdemDeLeitura(textos))
+                if (!string.IsNullOrEmpty(t.Handle) && !handles.Contains(t.Handle)) handles.Add(t.Handle);
+            var ops = campos.Select(c => NormalizarOperacao(c.Operacao) ?? "F").ToList();
+            if (handles.Count == ops.Count) { for (int i = 0; i < handles.Count; i++) saida[handles[i]] = ops[i]; return saida; }
+            string unica = ops.Distinct().Count() == 1 ? ops[0] : "?";
+            foreach (string h in handles) saida[h] = unica;
+            return saida;
+        }
+
         /// <summary>0.16.3: contorno de cada texto coletado (a caixa que o CAD informa ou, sem ela, um quadrado em volta do ponto de inserção).</summary>
         public static List<double[]> CaixasDosTextos(IEnumerable<TextoDesenho> textos)
         {

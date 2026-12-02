@@ -68,7 +68,7 @@ namespace OrcamentoNanoCAD.UI
 
         /// <summary>`titulo` = «Ponto P12 · poste (bloco …)» ou «Cabo C3 · trecho 2 da polilinha». Para cabo: `medido` (m, na linha) e `usado`
         /// (o comprimento usado já escolhido; null = o medido sem casas decimais).</summary>
-        public TelaCamposMapa(string titulo, bool cabo, List<CampoMapa> campos, string nome, string comentario, double medido, double? usado, string infoRegras, bool podeExcluir = false)
+        public TelaCamposMapa(string titulo, bool cabo, List<CampoMapa> campos, string nome, string comentario, double medido, double? usado, string infoRegras, bool podeExcluir = false, double? anotado = null)
         {
             _cabo = cabo; _medido = medido;
             Text = titulo; Width = 960; Height = 600; StartPosition = FormStartPosition.CenterParent; KeyPreview = true; MinimizeBox = false;
@@ -81,9 +81,18 @@ namespace OrcamentoNanoCAD.UI
             }
             else
             {
-                _metros.Text = MapaManual.FormatarMetros(usado ?? MapaManual.UsadoPadrao(medido));
+                // 0.19.1: o comprimento ANOTADO no desenho («9 m») é o padrão do que vai para o cabo; o medido na linha fica como alternativa
+                _metros.Text = MapaManual.FormatarMetros(usado ?? anotado ?? MapaManual.UsadoPadrao(medido));
                 topo.Controls.Add(Visual.Rotulo("Medido na linha: " + MapaManual.FormatarMetros(medido) + " m", Visual.Secao));
+                if (anotado.HasValue) topo.Controls.Add(Visual.Rotulo("   Anotado no texto: " + MapaManual.FormatarMetros(anotado.Value) + " m", Visual.Secao));
                 topo.Controls.Add(Visual.Rotulo("     Comprimento usado (m)", Visual.Normal)); topo.Controls.Add(_metros);
+                if (anotado.HasValue)
+                {
+                    double anot = anotado.Value;
+                    topo.Controls.Add(Visual.Botao("Usar o anotado (" + MapaManual.FormatarMetros(anot) + " m)", (s, e) => _metros.Text = MapaManual.FormatarMetros(anot)));
+                }
+                double usoMedido = MapaManual.UsadoPadrao(medido);
+                topo.Controls.Add(Visual.Botao("Usar o medido (" + MapaManual.FormatarMetros(usoMedido) + " m)", (s, e) => _metros.Text = MapaManual.FormatarMetros(usoMedido)));
                 topo.Controls.Add(Visual.Rotulo("vai para as linhas sem metragem própria", Visual.Normal, Visual.Suave));
                 _metros.TextChanged += (s, e) => SincronizarUsado();
             }

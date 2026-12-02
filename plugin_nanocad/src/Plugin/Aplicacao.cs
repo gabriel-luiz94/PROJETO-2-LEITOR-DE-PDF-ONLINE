@@ -208,6 +208,18 @@ namespace OrcamentoNanoCAD
         public bool MarcasVisiveis = true;
         public readonly Marcas Marcas = new Marcas();
         public bool AnaliseCores;
+        /// <summary>0.19.0: validação por cor dos textos (opção do painel; só visual, nada é gravado no DWG).</summary>
+        public bool ValidacaoCor;
+        internal List<TextoDesenho> TextosDoComando;      // 0.19.1: textos do desenho lidos uma vez por comando de seleção (comprimento anotado do cabo)
+        internal readonly ValidacaoPorCor CoresTextos = new ValidacaoPorCor();
+        internal string AssinaturaCor;
+        /// <summary>Anotações já usadas na montagem (handle → partes), para colorir pela operação sem reler o desenho a cada mudança.</summary>
+        public readonly Dictionary<string, List<TextoDesenho>> TextosMapa = new Dictionary<string, List<TextoDesenho>>();
+        public void GuardarTextos(IEnumerable<TextoDesenho> textos)
+        {
+            foreach (IGrouping<string, TextoDesenho> g in (textos ?? Enumerable.Empty<TextoDesenho>()).Where(t => !string.IsNullOrEmpty(t.Handle)).GroupBy(t => t.Handle))
+                TextosMapa[g.Key] = g.ToList();
+        }
         private readonly Marcas _destaque = new Marcas();
         public readonly Marcas MarcasMapa = new Marcas();          // 0.16.3: o que já foi coletado no modo mapa (só com o painel aberto)
         /// <summary>0.16.4: destaca (amarelo) o trecho do cabo escolhido enquanto se selecionam as anotações.</summary>
@@ -284,6 +296,7 @@ namespace OrcamentoNanoCAD
                 if (MarcasVisiveis && Obra.Modo == "construir" && UI.PainelObra.VisivelPara(this) && (Obra.PontosMapa.Count + Obra.CabosMapa.Count) > 0) MarcasMapa.MostrarMapa(Obra);
                 else MarcasMapa.Limpar(); }
             catch (System.Exception e) { Aplicacao.Msg("Marcas na tela indisponíveis: " + e.Message); }
+            Comandos.AplicarValidacaoCor(this);
             UI.PainelObra.AtualizarSeAberto(this);
         }
     }

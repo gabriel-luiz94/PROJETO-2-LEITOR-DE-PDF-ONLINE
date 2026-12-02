@@ -96,6 +96,35 @@ def nomes_preferidos(e) -> list:
     return nomes + [base]
 
 
+_ABAS_LIGADAS = None
+
+
+def _abas_ligadas() -> set:
+    """Abas de bloco que OUTRAS abas leem (a TRAFOS liga sozinha o kit da AVULSO_TRAFO): ligar um bloco delas gera itens fora do bloco."""
+    global _ABAS_LIGADAS
+    if _ABAS_LIGADAS is None:
+        from services.icp_macros import carregar_modelo                # import tardio: o modelo de fórmulas só é lido quando precisa
+        blocos = {b["aba"] for b in carregar()["blocos"]}
+        ligadas = set()
+        for aba, formulas in carregar_modelo()["formulas"].items():
+            if aba in ("XXX", "Mat_Base_2"):
+                continue
+            for f in formulas.values():
+                for m in re.finditer(r"\$(?:'([^']+)'|([A-Za-z0-9_\-]+))\.", str(f)):
+                    alvo = m.group(1) or m.group(2)
+                    if alvo != aba and alvo in blocos:
+                        ligadas.add(alvo)
+        _ABAS_LIGADAS = ligadas
+    return _ABAS_LIGADAS
+
+
+def _fixos(cand) -> set:
+    """Códigos que o bloco/item gera sem dar para zerar: fator travado ou quantidade = A (bloco); todos os itens (DESAT)."""
+    if "itens" in cand and cand["itens"] and "f" in cand["itens"][0]:
+        return {_norm(i["cod"]) for i in cand["itens"] if i.get("f")}
+    return {_norm(i["cod"]) for i in cand.get("itens", []) if (i.get("trava") or i.get("d") not in ("G", "GxA")) and (i.get("g") or i.get("d") == "A")}
+
+
 def _melhor(candidatos, tot, nomes=()):
     """Candidato (bloco ou item da DESAT) para os códigos do ativo. Nota = códigos em comum ÷ todos (material pesa 2, serviço 1); precisa ter material em
     comum quando o ativo tem material. Se a aba/item com o NOME do ativo (`nomes`, em ordem de preferência) tiver nota mínima, ela vence: blocos de
@@ -116,6 +145,12 @@ def _melhor(candidatos, tot, nomes=()):
         notas.append((peso(comum) / peso(set(ent) | set(cand["_cods"])), cand))
     validas = [(n, c) for n, c in notas if n >= 0.25]
     if not validas:
+        for nome in nomes:                                                # TASK-280: a aba/item com o NOME exato do ativo vale mesmo com nota baixa
+            pelo_nome = [(n, c) for n, c in notas if nome and _nome(c.get("aba") or c.get("item")) == nome   # (CHAVE_FACA → aba CHAVE-FACA): os
+                         and _fixos(c) <= set(ent) and c.get("aba") not in _abas_ligadas()]   # fatores G e o encaixe acertam o resto — se o bloco não gerar
+            if pelo_nome:                                                 # sozinho (fator travado, aba lida por outra) o que o orçamento não tem
+                n, c = max(pelo_nome, key=lambda x: x[0])
+                return c, n
         return None, max((n for n, _c in notas), default=0.0)
     for nome in nomes:
         pelo_nome = [(n, c) for n, c in validas if nome and _nome(c.get("aba") or c.get("item")) == nome]
@@ -166,6 +201,54 @@ def _cabo_odi(e):
     return {"bloco": bloco, "linha": bloco["l"] + (1 if lv else 0), "valor": valor, "unidade": {"KM3": "km de linha", "KM1": "km", "M3": "m de linha", "M": "m"}[unidade], "obs": obs, "cabo": True}
 
 
+SO_AVULSO = {"B4MT_RL", "RL", "RL_REAP"}                               # TASK-281: obra de religador vai inteira como avulso (pedido do usuário)
+
+
+def so_avulso(e):
+    """Motivo, se a entidade vai INTEIRA como avulso na ICP (sem bloco, sem DESAT2); senão None.
+    Religador: B4MT_RL, RL (e RL_REAP), para-raio do religador (PARA_RAIO tipo=RL) e aterramento do religador (ATRINT_EQ/ATREXT_EQ tipo=RL…)."""
+    a = str(e.get("ativo") or "").strip().upper()
+    tipo = str((e.get("params") or {}).get("TIPO") or "").strip().upper()
+    if a in SO_AVULSO or (a in ("PARA_RAIO", "PARA_RAIO_REAP") and tipo == "RL") or (a in ("ATRINT_EQ", "ATREXT_EQ") and tipo.startswith("RL")):
+        return "obra de religador: lançado integralmente como avulso"
+    return None
+
+
+def _bloco_por_nome(dados, nomes):
+    for n in nomes:
+        achados = sorted((b for b in dados["blocos"] if _nome(b["aba"]) == n), key=lambda b: b["l"])
+        if achados:
+            return achados[0]
+    return None
+
+
+def dividir(e, tot, dados=None):
+    """TASK-281: estrutura com trafo que a ICP não tem pronta (CE_4_TR: não há aba «CE-4 TR») = bloco da ESTRUTURA (CE-4, ou CE-4 R em
+    poste circular) + bloco TT (TT R em poste circular) para o trafo. Cada código vai para o bloco que o tem (estrutura primeiro); o que nenhum tem
+    fica com a estrutura (encaixe ou avulso depois). O TT só entra se receber algum código. Devolve [(bloco, totais)] ou None."""
+    dados = dados or carregar()
+    base = _nome(e.get("ativo"))
+    m = re.fullmatch(r"(.+?)TR", base)                                 # só «_TR»: as «_TT» a ICP já tem (N1TT-B1TT, N3-TT B3TT)
+    if not m or any(_nome(b["aba"]).startswith(base) for b in dados["blocos"]):   # a ICP tem a estrutura pronta (CE-2 TR, «N1TT-B1TT» p/ N1_TT…)
+        return None
+    circular = str((e.get("params") or {}).get("POSTE") or "").strip().upper().endswith("R")
+    estrutura = _bloco_por_nome(dados, ([m.group(1) + "R"] if circular else []) + [m.group(1)])
+    if estrutura is None:
+        return None
+    trafo = _bloco_por_nome(dados, (["TTR"] if circular else []) + ["TT"])
+    da_estrutura, do_trafo = {}, {}
+    for c, mq in tot.items():
+        n = _norm(c)
+        if n in estrutura["_cods"] or trafo is None or n not in trafo["_cods"]:
+            da_estrutura[c] = mq
+        else:
+            do_trafo[c] = mq
+    partes = [(estrutura, da_estrutura)]
+    if do_trafo:
+        partes.append((trafo, do_trafo))
+    return partes
+
+
 def mapear_odi(entidades, com_parametros=True) -> dict:
     """Linhas do relatório (uma por tipo + ativo + modo; com `com_parametros`, também por parâmetros) e o preenchimento por bloco (célula da quantidade, ajustes da coluna G, itens avulsos)."""
     dados = carregar()
@@ -182,33 +265,47 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
         if e.get("origem") == "CABOS":
             g["unidade"] = "m"
         m = _cabo_odi(e) if e.get("origem") == "CABOS" else None
-        if m is None:
-            nomes = nomes_preferidos(e)
-            bloco, _nota = _melhor(dados["blocos"], tot, nomes)
-            if bloco is None:
+        if m is not None:
+            partes = [(m, tot)]
+        else:
+            motivo = so_avulso(e)
+            if motivo:                                                     # TASK-281: religador — tudo avulso, com o motivo
                 if tot:
-                    sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"]), "itens": tot})
-                    g["obs"].add("sem bloco correspondente na ICP")
-                else:
-                    g["obs"].add("não gerou itens no cálculo (confira os parâmetros)")
+                    sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"]), "itens": tot, "motivo": motivo})
+                g["obs"].add(motivo)
                 continue
-            if tipo_da_entidade(e) not in ("POSTE", "CONDUTOR") and not any(_nome(bloco["aba"]).startswith(n) for n in nomes):
-                g["obs"].add("bloco escolhido pelos códigos (a ICP não tem aba com o nome do ativo): confira")
+            nomes = nomes_preferidos(e)
             pedida = float(e.get("qtd") or 0)                              # a quantidade do pedido (tabelas de Cabos e Demais Ativos) vai na célula A;
-            m = {"bloco": bloco, "linha": bloco["l"], "valor": pedida or _qtd_do_bloco(bloco, tot, 0.0),   # os fatores G acertam o resto
-                 "unidade": "", "obs": "", "cabo": False}
-        b = m["bloco"]
-        ref = (b["aba"], b["l"])
-        acc = blocos.setdefault(ref, {"aba": b["aba"], "titulo": b["titulo"], "bloco": b, "celulas": {}, "totais": {}, "ativos": set(), "cabo": m["cabo"]})
-        acc["celulas"][m["linha"]] = acc["celulas"].get(m["linha"], 0.0) + m["valor"]
-        acc["ativos"].add(e.get("texto") or e["ativo"])
-        for c, (mm, q) in tot.items():
-            m0, q0 = acc["totais"].get(c, (mm, 0.0))
-            acc["totais"][c] = (m0, q0 + q)
-        ic = g["icp"].setdefault((b["aba"], b["titulo"], f"A{m['linha']}"), 0.0)
-        g["icp"][(b["aba"], b["titulo"], f"A{m['linha']}")] = ic + m["valor"]
-        if m["obs"]:
-            g["obs"].add(m["obs"])
+            divisao = dividir(e, tot, dados)                               # os fatores G acertam o resto
+            if divisao:
+                partes = [({"bloco": bl, "linha": bl["l"], "valor": pedida or _qtd_do_bloco(bl, sub, 0.0), "unidade": "", "obs": "", "cabo": False}, sub)
+                          for bl, sub in divisao]
+                g["obs"].add("a ICP não tem a estrutura pronta: dividida em " + " + ".join(bl["aba"] for bl, _s in divisao))
+            else:
+                bloco, _nota = _melhor(dados["blocos"], tot, nomes)
+                if bloco is None:
+                    if tot:
+                        sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"]), "itens": tot})
+                        g["obs"].add("sem bloco correspondente na ICP")
+                    else:
+                        g["obs"].add("não gerou itens no cálculo (confira os parâmetros)")
+                    continue
+                if tipo_da_entidade(e) not in ("POSTE", "CONDUTOR") and not any(_nome(bloco["aba"]).startswith(n) for n in nomes):
+                    g["obs"].add("bloco escolhido pelos códigos (a ICP não tem aba com o nome do ativo): confira")
+                partes = [({"bloco": bloco, "linha": bloco["l"], "valor": pedida or _qtd_do_bloco(bloco, tot, 0.0), "unidade": "", "obs": "", "cabo": False}, tot)]
+        for m, sub in partes:
+            b = m["bloco"]
+            ref = (b["aba"], b["l"])
+            acc = blocos.setdefault(ref, {"aba": b["aba"], "titulo": b["titulo"], "bloco": b, "celulas": {}, "totais": {}, "ativos": set(), "cabo": m["cabo"]})
+            acc["celulas"][m["linha"]] = acc["celulas"].get(m["linha"], 0.0) + m["valor"]
+            acc["ativos"].add(e.get("texto") or e["ativo"])
+            for c, (mm, q) in sub.items():
+                m0, q0 = acc["totais"].get(c, (mm, 0.0))
+                acc["totais"][c] = (m0, q0 + q)
+            ic = g["icp"].setdefault((b["aba"], b["titulo"], f"A{m['linha']}"), 0.0)
+            g["icp"][(b["aba"], b["titulo"], f"A{m['linha']}")] = ic + m["valor"]
+            if m["obs"]:
+                g["obs"].add(m["obs"])
 
     linhas = []
     for g in grupos.values():
@@ -349,6 +446,12 @@ def mapear_odd(entidades) -> dict:
         if instalando(e.get("operacao")) or not str(e.get("operacao") or "").strip():
             continue
         tot = _totais(e, "R")
+        motivo = so_avulso(e)
+        if motivo:                                                         # TASK-281: religador — tudo avulso na ODD também
+            if tot:
+                sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"]),
+                                 "qtd": float(e.get("qtd") or 0), "itens": tot, "motivo": motivo})
+            continue
         achado = _cabo_odd(e) if e.get("origem") == "CABOS" else None
         if achado is None:
             candidatos = dados["desat"]

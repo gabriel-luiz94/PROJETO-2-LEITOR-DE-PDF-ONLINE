@@ -3,6 +3,7 @@
 //   ORC_CABO_MAPA: linha/polilinha (inteira ou [T]recho entre dois pontos) → anotações → janela (campos + comprimento) → cabo guardado.
 //   ORC_MODO_MANUAL: escolhe entre as regras de um projeto e «sem regras».
 // O envio à obra aberta no OrçaCore é o mesmo do painel («Adicionar anotações ao OrçaCore»). O vínculo é feito no OrçaCore. C# 5 (nanoCAD 5).
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
@@ -89,12 +90,20 @@ namespace OrcamentoNanoCAD
                 PromptEntityResult r = ed.GetEntity(o);
                 if (r.Status == PromptStatus.None) return 0;
                 if (r.Status != PromptStatus.OK) return -1;
-                DesenhoBruto b = ExtratorDesenho.LerSelecao(s.Doc, new[] { r.ObjectId });
-                EntidadeBruta e = b.Entidades.FirstOrDefault();
-                if (e == null || (e.Tipo != "INSERT" && e.Tipo != "CIRCLE")) { Aplicacao.Msg("Isso não é bloco nem círculo. Tente de novo (Enter = sem símbolo)."); continue; }
-                bloco = new PosteDesenho { Handle = e.Handle, X = e.X, Y = e.Y, Bloco = e.Tipo == "CIRCLE" ? "(círculo)" : (e.Bloco ?? ""), Layer = e.Layer };
+                if (!PosteDoObjeto(s, r.ObjectId, out bloco)) { Aplicacao.Msg("Isso não é bloco nem círculo. Tente de novo (Enter = sem símbolo)."); continue; }
                 return 1;
             }
+        }
+
+        /// <summary>0.19.0: o objeto é o símbolo de um poste (bloco ou círculo)? Usado por «Selecionar poste» e pelo «Selecionar» (que decide sozinho).</summary>
+        private static bool PosteDoObjeto(Sessao s, ObjectId id, out PosteDesenho bloco)
+        {
+            bloco = null;
+            DesenhoBruto b = ExtratorDesenho.LerSelecao(s.Doc, new[] { id });
+            EntidadeBruta e = b.Entidades.FirstOrDefault();
+            if (e == null || (e.Tipo != "INSERT" && e.Tipo != "CIRCLE")) return false;
+            bloco = new PosteDesenho { Handle = e.Handle, X = e.X, Y = e.Y, Bloco = e.Tipo == "CIRCLE" ? "(círculo)" : (e.Bloco ?? ""), Layer = e.Layer };
+            return true;
         }
 
         /// <summary>0.16.4: a linha do cabo sem perguntar «Inteira/Trecho» — LINE vale inteira; polilinha vale o TRECHO clicado (vértice a vértice).
@@ -109,16 +118,85 @@ namespace OrcamentoNanoCAD
                 o.AllowNone = true;
                 PromptEntityResult r = ed.GetEntity(o);
                 if (r.Status != PromptStatus.OK) return false;
-                linha = Montar(s, new[] { r.ObjectId }).Linhas.FirstOrDefault(l => !l.Leader);
-                if (linha == null || linha.Pontos.Count < 2) { Aplicacao.Msg("Isso não é linha nem polilinha. Tente de novo."); continue; }
-                pontos = MapaManual.TrechoClicado(linha.Pontos, new Ponto(r.PickedPoint.X, r.PickedPoint.Y), out segmento);
+                if (!LinhaDoObjeto(s, r.ObjectId, r.PickedPoint, out linha, out pontos, out segmento)) { Aplicacao.Msg("Isso não é linha nem polilinha. Tente de novo."); continue; }
                 return pontos.Count >= 2;
             }
+        }
+
+        /// <summary>0.19.0: o objeto é a linha de um cabo (linha ou polilinha, com o trecho clicado)? Usado por «Selecionar cabo» e pelo «Selecionar».</summary>
+        private static bool LinhaDoObjeto(Sessao s, ObjectId id, Point3d clicado, out LinhaDesenho linha, out List<Ponto> pontos, out int segmento)
+        {
+            pontos = null; segmento = 0;
+            linha = Montar(s, new[] { id }).Linhas.FirstOrDefault(l => !l.Leader);
+            if (linha == null || linha.Pontos.Count < 2) return false;
+            pontos = MapaManual.TrechoClicado(linha.Pontos, new Ponto(clicado.X, clicado.Y), out segmento);
+            return pontos.Count >= 2;
         }
 
         private static string DescreverTrecho(int segmento, double medido)
         {
             return (segmento > 0 ? "trecho " + segmento + " da polilinha · " : "linha · ") + MapaManual.FormatarMetros(medido) + " m";
+        }
+
+        /// <summary>Todos os textos do desenho, lidos uma vez por comando (o «9 m» ao lado do rótulo de cada cabo não relê o desenho inteiro).</summary>
+        private static List<TextoDesenho> TextosDoDesenhoDoComando(Sessao s)
+        {
+            if (s.TextosDoComando == null) s.TextosDoComando = TextosDoDesenho(s);
+            return s.TextosDoComando;
+        }
+
+        /// <summary>Um ponto: anotações do poste → tela de campos → grava. false = nada foi escolhido (termina o comando).</summary>
+        private static bool ColetarPonto(Sessao s, PosteDesenho bloco, ref string ultimaOp)
+        {
+            List<TextoDesenho> textos = SelecionarTextos(s, "\nSelecione as anotações do ponto (TEXT/MTEXT, várias) e Enter: ");
+            if (bloco == null && textos.Count == 0) return false;
+            List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, false);
+            string numero = MapaManual.ProximoNumero(s.Obra.PontosMapa.Select(p => p.Numero), "P");
+            string titulo = "Ponto " + numero + (bloco != null ? " · poste (" + (string.IsNullOrEmpty(bloco.Bloco) ? "bloco" : bloco.Bloco) + ")" : " · sem símbolo (posição da anotação)");
+            using (var tela = new TelaCamposMapa(titulo, false, campos, numero, "", 0, null, InfoRegras(s)))
+            {
+                if (Application.ShowModalDialog(tela) != DialogResult.OK) return true;
+                var ponto = new PontoMapa { Numero = numero, Nome = tela.Nome, Comentario = tela.Comentario, Campos = tela.Campos,
+                    Textos = textos.Select(t => t.Handle).Distinct().ToList(), Caixas = MapaManual.CaixasDosTextos(textos) };
+                if (bloco != null) { ponto.Handle = bloco.Handle; ponto.Bloco = bloco.Bloco; ponto.X = bloco.X; ponto.Y = bloco.Y; }
+                else { TextoDesenho t0 = MapaManual.OrdemDeLeitura(textos).First(); ponto.X = t0.X; ponto.Y = t0.Y; }
+                s.Obra.PontosMapa.Add(ponto);
+                s.GuardarTextos(textos);
+                if (ponto.Campos.Count > 0) ultimaOp = ponto.Campos[ponto.Campos.Count - 1].Operacao;
+                Aplicacao.Msg("@" + ponto.NomeFinal + (ponto.Comentario.Length > 0 ? " - " + ponto.Comentario : "") + ": " + MapaManual.ResumoCampos(ponto.Campos));
+                Mudou(s, true);
+            }
+            return true;
+        }
+
+        /// <summary>Um cabo: destaca o trecho → anotações do cabo → tela de campos → grava.</summary>
+        private static void ColetarCabo(Sessao s, LinhaDesenho linha, List<Ponto> pontos, int segmento, ref string ultimaOp)
+        {
+            bool trecho = segmento > 0;
+            double medido = MapaManual.Comprimento(pontos);
+            s.DestacarTrecho(pontos);
+            Aplicacao.Msg(MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C") + ": " + DescreverTrecho(segmento, medido));
+            List<TextoDesenho> textos = SelecionarTextos(s, "\nSelecione as anotações do cabo (TEXT/MTEXT, várias) e Enter: ");
+            List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, true);
+            string numero = MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C");
+            string tipoPrevio = MapaManual.TipoDoCabo(s.Regras.Leitura, linha.Layer, linha.Cor, campos);
+            string titulo = "Cabo " + numero + " · " + DescreverTrecho(segmento, medido) + (tipoPrevio.Length > 0 ? " · " + tipoPrevio : "");
+            // 0.19.1: o «9 m» escrito no desenho (escolhido ou ao lado do rótulo) é o comprimento padrão; o medido na linha vira alternativa
+            double? anotado = MapaManual.MetrosAnotados(textos, () => TextosDoDesenhoDoComando(s));
+            using (var tela = new TelaCamposMapa(titulo, true, campos, "", "", medido, null, InfoRegras(s), false, anotado))
+            {
+                DialogResult dr = Application.ShowModalDialog(tela);
+                s.DestacarMapa(null);                                                            // tira o destaque do trecho
+                if (dr != DialogResult.OK) return;
+                var cabo = new CaboMapa { Numero = numero, LinhaHandle = linha.Handle ?? "", Trecho = trecho, Pontos = pontos, Medido = medido,
+                    Metros = tela.Metros, Campos = tela.Campos, Textos = textos.Select(t => t.Handle).Distinct().ToList(), Caixas = MapaManual.CaixasDosTextos(textos) };
+                cabo.Tipo = MapaManual.TipoDoCabo(s.Regras.Leitura, linha.Layer, linha.Cor, cabo.Campos);       // 0.16.3: a cor da linha manda
+                s.Obra.CabosMapa.Add(cabo);
+                s.GuardarTextos(textos);
+                if (cabo.Campos.Count > 0) ultimaOp = cabo.Campos[cabo.Campos.Count - 1].Operacao;
+                Aplicacao.Msg(numero + " (" + MapaManual.FormatarMetros(cabo.Metros ?? medido) + " m" + (cabo.Tipo.Length > 0 ? ", " + cabo.Tipo : "") + "): " + MapaManual.ResumoCampos(cabo.Campos));
+                Mudou(s, true);
+            }
         }
 
         [CommandMethod("ORC_PONTO_MAPA")]
@@ -134,23 +212,7 @@ namespace OrcamentoNanoCAD
                 {
                     PosteDesenho bloco;
                     if (EscolherPoste(s, "\nSelecione o POSTE — bloco ou círculo (Enter = sem símbolo, Esc = terminar): ", out bloco) < 0) break;
-                    List<TextoDesenho> textos = SelecionarTextos(s, "\nSelecione as anotações do ponto (TEXT/MTEXT, várias) e Enter: ");
-                    if (bloco == null && textos.Count == 0) break;
-                    List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, false);
-                    string numero = MapaManual.ProximoNumero(s.Obra.PontosMapa.Select(p => p.Numero), "P");
-                    string titulo = "Ponto " + numero + (bloco != null ? " · poste (" + (string.IsNullOrEmpty(bloco.Bloco) ? "bloco" : bloco.Bloco) + ")" : " · sem símbolo (posição da anotação)");
-                    using (var tela = new TelaCamposMapa(titulo, false, campos, numero, "", 0, null, InfoRegras(s)))
-                    {
-                        if (Application.ShowModalDialog(tela) != DialogResult.OK) continue;
-                        var ponto = new PontoMapa { Numero = numero, Nome = tela.Nome, Comentario = tela.Comentario, Campos = tela.Campos,
-                            Textos = textos.Select(t => t.Handle).Distinct().ToList(), Caixas = MapaManual.CaixasDosTextos(textos) };
-                        if (bloco != null) { ponto.Handle = bloco.Handle; ponto.Bloco = bloco.Bloco; ponto.X = bloco.X; ponto.Y = bloco.Y; }
-                        else { TextoDesenho t0 = MapaManual.OrdemDeLeitura(textos).First(); ponto.X = t0.X; ponto.Y = t0.Y; }
-                        s.Obra.PontosMapa.Add(ponto);
-                        if (ponto.Campos.Count > 0) ultimaOp = ponto.Campos[ponto.Campos.Count - 1].Operacao;
-                        Aplicacao.Msg("@" + ponto.NomeFinal + (ponto.Comentario.Length > 0 ? " - " + ponto.Comentario : "") + ": " + MapaManual.ResumoCampos(ponto.Campos));
-                        Mudou(s, true);
-                    }
+                    if (!ColetarPonto(s, bloco, ref ultimaOp)) break;
                 }
             });
         }
@@ -168,29 +230,114 @@ namespace OrcamentoNanoCAD
                 {
                     LinhaDesenho linha; List<Ponto> pontos; int segmento;
                     if (!EscolherLinhaDoCabo(s, "\nSelecione a LINHA do cabo — linha ou polilinha (o trecho clicado; Esc = terminar): ", out linha, out pontos, out segmento)) break;
-                    bool trecho = segmento > 0;
-                    double medido = MapaManual.Comprimento(pontos);
-                    s.DestacarTrecho(pontos);
-                    Aplicacao.Msg(MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C") + ": " + DescreverTrecho(segmento, medido));
-                    List<TextoDesenho> textos = SelecionarTextos(s, "\nSelecione as anotações do cabo (TEXT/MTEXT, várias) e Enter: ");
-                    List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, true);
-                    string numero = MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C");
-                    string tipoPrevio = MapaManual.TipoDoCabo(s.Regras.Leitura, linha.Layer, linha.Cor, campos);
-                    string titulo = "Cabo " + numero + " · " + DescreverTrecho(segmento, medido) + (tipoPrevio.Length > 0 ? " · " + tipoPrevio : "");
-                    using (var tela = new TelaCamposMapa(titulo, true, campos, "", "", medido, null, InfoRegras(s)))
-                    {
-                        DialogResult dr = Application.ShowModalDialog(tela);
-                        s.DestacarMapa(null);                                                            // tira o destaque do trecho
-                        if (dr != DialogResult.OK) continue;
-                        var cabo = new CaboMapa { Numero = numero, LinhaHandle = linha.Handle ?? "", Trecho = trecho, Pontos = pontos, Medido = medido,
-                            Metros = tela.Metros, Campos = tela.Campos, Textos = textos.Select(t => t.Handle).Distinct().ToList(), Caixas = MapaManual.CaixasDosTextos(textos) };
-                        cabo.Tipo = MapaManual.TipoDoCabo(s.Regras.Leitura, linha.Layer, linha.Cor, cabo.Campos);       // 0.16.3: a cor da linha manda
-                        s.Obra.CabosMapa.Add(cabo);
-                        if (cabo.Campos.Count > 0) ultimaOp = cabo.Campos[cabo.Campos.Count - 1].Operacao;
-                        Aplicacao.Msg(numero + " (" + MapaManual.FormatarMetros(cabo.Metros ?? medido) + " m" + (cabo.Tipo.Length > 0 ? ", " + cabo.Tipo : "") + "): " + MapaManual.ResumoCampos(cabo.Campos));
-                        Mudou(s, true);
-                    }
+                    ColetarCabo(s, linha, pontos, segmento, ref ultimaOp);
                 }
+                s.TextosDoComando = null;
+            });
+        }
+
+        /// <summary>0.19.0: «Selecionar» — um clique só: bloco/círculo = poste (abre a tela do ponto), linha/polilinha = cabo (abre a tela do cabo).
+        /// Enter sem objeto = poste sem símbolo. Continua até Esc, como os outros dois.</summary>
+        [CommandMethod("ORC_SELECIONAR_MAPA")]
+        public void CmdSelecionarMapa()
+        {
+            Rodar("ORC_SELECIONAR_MAPA", s =>
+            {
+                if (s.EnviandoAnotacoes) return;
+                PrepararConstrucao(s);
+                if (!EscolherModoManual(s, false)) return;
+                string ultimaOp = "I";
+                Editor ed = s.Doc.Editor;
+                while (true)
+                {
+                    PromptEntityOptions o = new PromptEntityOptions("\nSelecione o POSTE (bloco ou círculo) ou o CABO (linha ou polilinha) — Enter = poste sem símbolo, Esc = terminar: ");
+                    o.AllowNone = true;
+                    PromptEntityResult r = ed.GetEntity(o);
+                    if (r.Status == PromptStatus.None) { if (!ColetarPonto(s, null, ref ultimaOp)) break; continue; }
+                    if (r.Status != PromptStatus.OK) break;
+                    PosteDesenho bloco;
+                    if (PosteDoObjeto(s, r.ObjectId, out bloco)) { if (!ColetarPonto(s, bloco, ref ultimaOp)) break; continue; }
+                    LinhaDesenho linha; List<Ponto> pontos; int segmento;
+                    if (LinhaDoObjeto(s, r.ObjectId, r.PickedPoint, out linha, out pontos, out segmento)) { ColetarCabo(s, linha, pontos, segmento, ref ultimaOp); continue; }
+                    Aplicacao.Msg("Isso não é poste (bloco ou círculo) nem cabo (linha ou polilinha). Tente de novo.");
+                }
+                s.TextosDoComando = null;
+            });
+        }
+
+        // ── 0.19.0: validação por cor ──
+
+        /// <summary>Liga/atualiza/desliga a validação por cor conforme `s.ValidacaoCor` e o painel: textos brancos; os da montagem na cor da operação.</summary>
+        internal static void AplicarValidacaoCor(Sessao s)
+        {
+            try
+            {
+                if (!s.ValidacaoCor || s.Obra == null || s.Obra.Modo != "construir" || !PainelObra.VisivelPara(s)) { DesligarValidacaoCor(s); return; }
+                var itens = new List<KeyValuePair<List<string>, List<CampoMapa>>>();
+                foreach (PontoMapa p in s.Obra.PontosMapa) itens.Add(new KeyValuePair<List<string>, List<CampoMapa>>(p.Textos, p.Campos));
+                foreach (CaboMapa c in s.Obra.CabosMapa) itens.Add(new KeyValuePair<List<string>, List<CampoMapa>>(c.Textos, c.Campos));
+                var faltam = new HashSet<string>(itens.SelectMany(i => i.Key).Where(h => !string.IsNullOrEmpty(h) && !s.TextosMapa.ContainsKey(h)));
+                if (faltam.Count > 0)                                               // obra reaberta: lê o desenho uma vez para saber o texto de cada handle
+                    s.GuardarTextos(TextosDoDesenho(s).Where(t => faltam.Contains(t.Handle)));
+                var porHandle = new Dictionary<string, string>();
+                foreach (KeyValuePair<List<string>, List<CampoMapa>> item in itens)
+                {
+                    var partes = new List<TextoDesenho>();
+                    foreach (string h in item.Key)
+                    {
+                        List<TextoDesenho> l;
+                        if (s.TextosMapa.TryGetValue(h, out l)) partes.AddRange(l);
+                    }
+                    foreach (KeyValuePair<string, string> kv in MapaManual.OperacoesDosTextos(partes, item.Value)) porHandle[kv.Key] = kv.Value;
+                }
+                var cores = new Dictionary<ObjectId, short>();
+                var assinatura = new List<string>();
+                foreach (KeyValuePair<string, string> kv in porHandle)
+                {
+                    try
+                    {
+                        ObjectId id = s.Doc.Database.GetObjectId(false, new Handle(Convert.ToInt64(kv.Key, 16)), 0);
+                        if (id.IsNull) continue;
+                        cores[id] = ValidacaoPorCor.CorDaOperacao(kv.Value);
+                        assinatura.Add(kv.Key + "=" + kv.Value);
+                    }
+                    catch (System.Exception) { }                                    // handle que não existe mais no desenho: fica sem cor
+                }
+                assinatura.Sort(StringComparer.Ordinal);
+                string chave = string.Join(";", assinatura.ToArray());
+                if (s.CoresTextos.Ligada && chave == s.AssinaturaCor) return;       // nada mudou: sem regen à toa
+                if (!s.CoresTextos.Aplicar(cores))
+                {
+                    s.ValidacaoCor = false;
+                    Aplicacao.Msg("Validação por cor indisponível neste nanoCAD (precisa do nanoCAD 26). Use Conferir → Cores por operação.");
+                    return;
+                }
+                s.AssinaturaCor = chave;
+                s.Doc.Editor.Regen();
+            }
+            catch (System.Exception e) { Aplicacao.Log("Validação por cor: " + e); DesligarValidacaoCor(s); }
+        }
+
+        internal static void DesligarValidacaoCor(Sessao s)
+        {
+            if (!s.CoresTextos.Ligada) return;
+            s.CoresTextos.Dispose();
+            s.AssinaturaCor = null;
+            try { s.Doc.Editor.Regen(); } catch (System.Exception) { }
+        }
+
+        [CommandMethod("ORC_VALIDAR_COR")]
+        public void CmdValidarCor()
+        {
+            Rodar("ORC_VALIDAR_COR", s =>
+            {
+                if (!PrecisaObra(s)) return;
+                if (s.Obra.Modo != "construir") { Aplicacao.Msg("A validação por cor vale para a montagem manual (Selecionar poste / cabo)."); return; }
+                s.ValidacaoCor = !s.ValidacaoCor;
+                AplicarValidacaoCor(s);
+                Aplicacao.Msg(s.ValidacaoCor ? "Validação por cor LIGADA: textos brancos; cada anotação usada ganha a cor da operação (I vermelho, R magenta, M azul, * escuro, F amarelo, misto laranja)."
+                                             : "Validação por cor desligada.");
+                PainelObra.AtualizarSeAberto(s);
             });
         }
 

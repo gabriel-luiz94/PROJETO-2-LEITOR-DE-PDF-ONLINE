@@ -92,12 +92,17 @@ def coletar_geometria_pagina(page, cfg=None) -> dict:
                     guias.append(pts)
         except Exception as e:                                                        # um desenho estranho não derruba a leitura
             logger.debug(f"pdf: desenho ignorado ({e})")
+    return {"redes": redes, "postes": _postes_das_pontas(redes), "guias": guias}
+
+
+def _postes_das_pontas(redes):
+    """As pontas das polilinhas da rede valem como postes (o PDF não tem bloco de poste)."""
     postes = []
     for r in redes:
         for p in (r["pts"][0], r["pts"][-1]):
             if not any(math.dist(p, q) <= TOL_PONTA_PT for q in postes):
                 postes.append(p)
-    return {"redes": redes, "postes": postes, "guias": guias}
+    return postes
 
 
 def escolher_escala(amostras):
@@ -124,6 +129,12 @@ def enriquecer(doc, itens, cfg=None):
     paginas = {}
     for i, page in enumerate(doc):
         paginas[i + 1] = {"geo": coletar_geometria_pagina(page, cfg), "largura": float(page.rect.width)}
+    return enriquecer_paginas(paginas, itens, cfg)
+
+
+def enriquecer_paginas(paginas, itens, cfg=None):
+    """Parte comum (PDF e DXF gravado pelo OrçaView a partir de um PDF — TASK-277): `paginas` = {n: {"geo": {redes, postes, guias} em pontos da página,
+    y para baixo, "largura": pt}}; `itens` com `pagina`, `_x`, `_y` (pontos da página, y para baixo) e `tamanho`."""
     # associação por página, em pontos (mesma regra do DXF)
     associados = []
     for n, pg in paginas.items():
@@ -184,4 +195,101 @@ def extrair_pdf_com_geometria(doc, cfg=None):
     except Exception as e:
         logger.warning(f"Geometria do PDF ignorada: {e}")
         fundo, escala = None, None
+    return itens, fundo, escala
+
+
+# ── DXF gravado pelo OrçaView a partir de um PDF (TASK-277) ──────────────────────────────────────────────────────────
+# O OrçaView vetoriza o PDF (traços + textos) e, ao «Ler com o OrçaCore», manda um DXF do que está na tela. Para o resultado ser o MESMO do PDF original,
+# o DXF leva: layer PDF_FOLHAS (um retângulo por folha, em pontos, folhas lado a lado com 72 pt de vão — é a «escala»/unidade da folha), traços de rede nas layers
+# REDE_MT/REDE_BT pela cor (os demais em PDF_GEOMETRIA) e textos em PDF_TEXTOS. Aqui o DXF volta a ser o que o PDF seria: itens em pontos da página (y para baixo),
+# rede reconhecida pela COR do traço (a mesma regra do projeto), pontas = postes, escala 1:500/1:1000 pelas metragens e tudo em metros.
+LAYER_FOLHAS = "PDF_FOLHAS"
+ASCENT_PDF = 0.9116                          # topo da caixa do texto acima da linha de base, em múltiplos do corpo (medido contra o pymupdf)
+DESCENT_PDF = 0.2                            # fundo da caixa abaixo da linha de base
+LARGURA_CHAR = 0.5                           # largura média de um caractere, em múltiplos do corpo (estimativa da caixa do texto girado)
+ALTURA_MAIUSCULA = 0.7164                    # altura do texto no DXF do OrçaView ÷ corpo da fonte
+
+
+def eh_dxf_de_pdf(doc) -> bool:
+    try:
+        return any(e.dxf.layer == LAYER_FOLHAS for e in doc.modelspace().query("LWPOLYLINE"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _folhas_do_dxf(msp):
+    folhas = []
+    for e in msp.query("LWPOLYLINE"):
+        if e.dxf.layer != LAYER_FOLHAS:
+            continue
+        pts = [(p[0], p[1]) for p in e.get_points("xy")]
+        if len(pts) < 3:
+            continue
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        folhas.append({"x0": min(xs), "x1": max(xs), "y0": min(ys), "y1": max(ys)})
+    folhas.sort(key=lambda f: f["x0"])
+    return folhas
+
+
+def _folha_de(folhas, x):
+    for i, f in enumerate(folhas):
+        if f["x0"] - 1e-6 <= x <= f["x1"] + 1e-6:
+            return i
+    return min(range(len(folhas)), key=lambda i: min(abs(x - folhas[i]["x0"]), abs(x - folhas[i]["x1"])))
+
+
+def extrair_dxf_de_pdf(doc, cfg=None):
+    """(itens, geometria_de_fundo, escala) de um DXF gravado pelo OrçaView a partir de um PDF, ou None se o DXF não é desse tipo."""
+    from services.dxf_service import _get_entity_base_color, _process_entity
+    msp = doc.modelspace()
+    folhas = _folhas_do_dxf(msp)
+    if not folhas:
+        return None
+    paginas = {i + 1: {"geo": {"redes": [], "postes": [], "guias": []}, "largura": f["x1"] - f["x0"]} for i, f in enumerate(folhas)}
+    # traços → polilinhas da página (pontos, y para baixo); rede pela cor, como em coletar_geometria_pagina
+    for e in msp.query("LINE LWPOLYLINE"):
+        camada = e.dxf.layer
+        if camada == LAYER_FOLHAS or camada == "PDF_TEXTOS":
+            continue
+        try:
+            if e.dxftype() == "LINE":
+                pts = [(e.dxf.start.x, e.dxf.start.y), (e.dxf.end.x, e.dxf.end.y)]
+            else:
+                pts = [(p[0], p[1]) for p in e.get_points("xy")]
+                if len(pts) >= 2 and e.closed:
+                    pts.append(pts[0])
+            if len(pts) < 2:
+                continue
+            n = _folha_de(folhas, pts[0][0])
+            f = folhas[n]
+            pg = [(x - f["x0"], (f["y1"] - y)) for x, y in pts]
+            if _comprimento(pg) <= 0:
+                continue
+            tipo = ld.tipo_pela_cor(_get_entity_base_color(e, doc), cfg)
+            geo = paginas[n + 1]["geo"]
+            (geo["redes"] if tipo else geo["guias"]).append({"tipo": tipo, "layer": "", "pts": pg} if tipo else pg)
+        except Exception as ex:                                                       # um traço estranho não derruba a leitura
+            logger.debug(f"dxf-pdf: traço ignorado ({ex})")
+    for pg in paginas.values():
+        pg["geo"]["postes"] = _postes_das_pontas(pg["geo"]["redes"])
+    # textos → itens do PDF (corpo da fonte, canto superior esquerdo da caixa, pontos da página)
+    itens = []
+    for e in msp.query("TEXT MTEXT"):
+        if e.dxf.layer == LAYER_FOLHAS:
+            continue
+        for row in _process_entity(e, doc):
+            n = _folha_de(folhas, row["_x"])
+            f = folhas[n]
+            altura = float(row.get("tamanho") or 0)
+            corpo = altura / ALTURA_MAIUSCULA if altura else 0.0
+            ang = math.radians(float(getattr(e.dxf, "rotation", 0.0) or 0.0)) if e.dxftype() == "TEXT" else 0.0
+            largura_f = float(getattr(e.dxf, "width", 1.0) or 1.0) if e.dxftype() == "TEXT" else 1.0
+            bx, by = row["_x"] - f["x0"], f["y1"] - row["_y"]                             # linha de base, esquerda (y para baixo)
+            w = len(str(row.get("texto") or "")) * LARGURA_CHAR * corpo * largura_f                # largura aproximada da caixa
+            cantos = []
+            for dx, dy in ((0, -ASCENT_PDF * corpo), (w, -ASCENT_PDF * corpo), (0, DESCENT_PDF * corpo), (w, DESCENT_PDF * corpo)):
+                cantos.append((bx + dx * math.cos(ang) + dy * math.sin(ang), by - dx * math.sin(ang) + dy * math.cos(ang)))
+            itens.append({"pagina": n + 1, "texto": row["texto"], "fonte": row.get("fonte") or "", "tamanho": round(corpo, 2), "cor": row.get("cor"),
+                          "flags": row.get("flags") or "", "_x": round(min(c[0] for c in cantos), 2), "_y": round(min(c[1] for c in cantos), 2)})
+    fundo, escala = enriquecer_paginas(paginas, itens, cfg)
     return itens, fundo, escala
