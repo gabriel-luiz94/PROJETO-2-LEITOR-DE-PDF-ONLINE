@@ -282,5 +282,40 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Empty(MapaManual.OperacoesDosTextos(new[] { TH("", "X", 1) }, new List<CampoMapa> { new CampoMapa { Operacao = "I" } }));
             Assert.Empty(MapaManual.OperacoesDosTextos(null, null));
         }
+
+        // ── 0.19.1: o comprimento anotado («9 m») é o padrão do cabo ──
+        private static TextoDesenho TX(string handle, string texto, double x, double y)
+        {
+            return new TextoDesenho { Handle = handle, Texto = texto, X = x, Y = y, Altura = 1, Tipo = "MTEXT" };
+        }
+
+        [Fact]
+        public void Anotado_texto_escolhido_so_com_o_comprimento_vale()
+        {
+            Assert.Equal(9.0, MapaManual.MetrosAnotados(new[] { TX("A", "3xC06(06)", 0, 10), TX("B", "9 m", 0, 8) }, null));
+            Assert.Equal(12.5, MapaManual.MetrosAnotados(new[] { TX("A", "3xC06(06)", 0, 10), TX("B", "12,5 m", 0, 8) }, null));
+        }
+
+        [Fact]
+        public void Anotado_no_fim_do_rotulo_escolhido()
+        {
+            Assert.Equal(38.0, MapaManual.MetrosAnotados(new[] { TX("A", "3XA35P(7,94)-13,8KV 38 m", 0, 10) }, null));
+        }
+
+        [Fact]
+        public void Anotado_vizinho_nao_escolhido_so_vale_perto_do_rotulo()
+        {
+            var escolhidos = new[] { TX("A", "3xC06(06)", 0, 10) };
+            var desenho = new List<TextoDesenho> { TX("A", "3xC06(06)", 0, 10), TX("B", "9 m", 0, 8), TX("C", "70 m", 200, 8) };
+            Assert.Equal(9.0, MapaManual.MetrosAnotados(escolhidos, () => desenho));
+            Assert.Null(MapaManual.MetrosAnotados(escolhidos, () => new List<TextoDesenho> { TX("C", "70 m", 200, 8) }));      // longe: não é deste cabo
+        }
+
+        [Fact]
+        public void Anotado_sem_nada_ou_sem_numero_e_nulo_e_o_medido_vale()
+        {
+            Assert.Null(MapaManual.MetrosAnotados(new[] { TX("A", "3xC06(06)", 0, 10) }, null));
+            Assert.Null(MapaManual.MetrosAnotados(new TextoDesenho[0], () => new List<TextoDesenho>()));
+        }
 }
 }

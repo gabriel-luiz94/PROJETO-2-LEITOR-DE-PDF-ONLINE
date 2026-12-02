@@ -210,6 +210,7 @@ namespace OrcamentoNanoCAD
         public bool AnaliseCores;
         /// <summary>0.19.0: validação por cor dos textos (opção do painel; só visual, nada é gravado no DWG).</summary>
         public bool ValidacaoCor;
+        internal List<TextoDesenho> TextosDoComando;      // 0.19.1: textos do desenho lidos uma vez por comando de seleção (comprimento anotado do cabo)
         internal readonly ValidacaoPorCor CoresTextos = new ValidacaoPorCor();
         internal string AssinaturaCor;
         /// <summary>Anotações já usadas na montagem (handle → partes), para colorir pela operação sem reler o desenho a cada mudança.</summary>

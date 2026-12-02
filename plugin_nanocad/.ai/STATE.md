@@ -3,6 +3,10 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin 0.19.1
+
+Cabo: comprimento usado começa no ANOTADO («9 m» no desenho); o medido na linha é a alternativa (botões). ✅ 189 testes do núcleo, DLLs 5 e 26. 🟡 Validar com os desenhos reais (vizinhança de até 8 alturas). [TASK-050](tasks/TASK-050-02-12-2026.md).
+
 ## Plugin 0.19.0
 
 TASK-050: botão **Selecionar** (poste ou cabo pelo objeto), atalhos P/C/S no painel da montagem e **validação por cor** dos textos (brancos → cor da operação; liga/desliga; nanoCAD 26). ✅ DLLs 5 e 26 compiladas; testes do núcleo. 🟡 Validar no nanoCAD 26: cor do overrule, tempo do regen, atalhos com o foco no painel. [TASK-050](tasks/TASK-050-02-12-2026.md).

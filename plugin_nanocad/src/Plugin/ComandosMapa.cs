@@ -138,6 +138,13 @@ namespace OrcamentoNanoCAD
             return (segmento > 0 ? "trecho " + segmento + " da polilinha · " : "linha · ") + MapaManual.FormatarMetros(medido) + " m";
         }
 
+        /// <summary>Todos os textos do desenho, lidos uma vez por comando (o «9 m» ao lado do rótulo de cada cabo não relê o desenho inteiro).</summary>
+        private static List<TextoDesenho> TextosDoDesenhoDoComando(Sessao s)
+        {
+            if (s.TextosDoComando == null) s.TextosDoComando = TextosDoDesenho(s);
+            return s.TextosDoComando;
+        }
+
         /// <summary>Um ponto: anotações do poste → tela de campos → grava. false = nada foi escolhido (termina o comando).</summary>
         private static bool ColetarPonto(Sessao s, PosteDesenho bloco, ref string ultimaOp)
         {
@@ -174,7 +181,9 @@ namespace OrcamentoNanoCAD
             string numero = MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C");
             string tipoPrevio = MapaManual.TipoDoCabo(s.Regras.Leitura, linha.Layer, linha.Cor, campos);
             string titulo = "Cabo " + numero + " · " + DescreverTrecho(segmento, medido) + (tipoPrevio.Length > 0 ? " · " + tipoPrevio : "");
-            using (var tela = new TelaCamposMapa(titulo, true, campos, "", "", medido, null, InfoRegras(s)))
+            // 0.19.1: o «9 m» escrito no desenho (escolhido ou ao lado do rótulo) é o comprimento padrão; o medido na linha vira alternativa
+            double? anotado = MapaManual.MetrosAnotados(textos, () => TextosDoDesenhoDoComando(s));
+            using (var tela = new TelaCamposMapa(titulo, true, campos, "", "", medido, null, InfoRegras(s), false, anotado))
             {
                 DialogResult dr = Application.ShowModalDialog(tela);
                 s.DestacarMapa(null);                                                            // tira o destaque do trecho
@@ -223,6 +232,7 @@ namespace OrcamentoNanoCAD
                     if (!EscolherLinhaDoCabo(s, "\nSelecione a LINHA do cabo — linha ou polilinha (o trecho clicado; Esc = terminar): ", out linha, out pontos, out segmento)) break;
                     ColetarCabo(s, linha, pontos, segmento, ref ultimaOp);
                 }
+                s.TextosDoComando = null;
             });
         }
 
@@ -251,6 +261,7 @@ namespace OrcamentoNanoCAD
                     if (LinhaDoObjeto(s, r.ObjectId, r.PickedPoint, out linha, out pontos, out segmento)) { ColetarCabo(s, linha, pontos, segmento, ref ultimaOp); continue; }
                     Aplicacao.Msg("Isso não é poste (bloco ou círculo) nem cabo (linha ou polilinha). Tente de novo.");
                 }
+                s.TextosDoComando = null;
             });
         }
 

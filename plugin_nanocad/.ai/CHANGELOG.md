@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-02 — 0.19.1
+
+Cabo (Selecionar / Selecionar cabo): o comprimento ANOTADO no desenho («9 m», escolhido ou ao lado do rótulo) é o padrão do comprimento usado; o medido na linha vira alternativa (botões «Usar o anotado» / «Usar o medido»). [TASK-050](tasks/TASK-050-02-12-2026.md).
+
 ## 2026-12-02 — 0.19.0
 
 Montagem manual: botão **Selecionar** (decide poste ou cabo pelo objeto clicado), atalhos **P / C / S** com o painel em foco e **validação por cor** dos textos (todos brancos; cada anotação usada ganha a cor da operação; opção ligada/desligada, padrão desligada, só visual, nanoCAD 26). `ORC_PONTO_MAPA` e `ORC_CABO_MAPA` mantêm o comportamento. [TASK-050](tasks/TASK-050-02-12-2026.md).
