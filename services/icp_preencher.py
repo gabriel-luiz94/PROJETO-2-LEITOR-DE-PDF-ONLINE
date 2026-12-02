@@ -82,6 +82,24 @@ def _somar(linhas):
     return tot
 
 
+def listas_da_icp(lista):
+    """TASK-279: a lista que a ICP gerou (ENVIAR ODI / Gerar ODD, [(tipo, codigo, qtd, centro, desc)]) como referência do modo comparação:
+    [{"codigo", "mdo": "M"|"N", "qtd", "desc"}], repetições do mesmo código somadas (na ordem em que aparecem)."""
+    saida = {}
+    for l in lista or []:
+        cod = _cod(l[1])
+        if not cod:
+            continue
+        q = l[2] if isinstance(l[2], (int, float)) and not isinstance(l[2], bool) else 0.0
+        desc = str(l[4] if len(l) > 4 and l[4] is not VAZIO else "").strip()
+        tipo = "N" if str(l[0] if l[0] is not VAZIO else "").strip().upper() == "N" else "M"
+        it = saida.setdefault(cod, {"codigo": cod, "mdo": tipo, "qtd": 0.0, "desc": desc})
+        it["qtd"] += q
+        if not it["desc"]:
+            it["desc"] = desc
+    return [dict(v, qtd=round(v["qtd"], 6)) for v in saida.values() if abs(v["qtd"]) > 1e-9]
+
+
 def _ajustar(orcado, lista_icp, rotulo):
     """Lista final = o orçamento, partindo da lista que a ICP gerou e corrigindo como faria quem ajusta à mão:
     - código da ICP que o orçamento tem: a quantidade da linha vira a do orçamento (o que a ICP repetir do mesmo código sai);
@@ -326,6 +344,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
         avisos.append(f"{e['lista']}: {e['codigo']} ×{_n(e['qtd'])} encaixado na aba {e['aba']} ({e['bloco']}, {', '.join(e['celulas'])}) em vez de avulso")
 
     # 7. ajustes "à mão": a ODI e a ODD ficam iguais ao orçamento (quantidade corrigida na linha, linha a mais apagada, avulso no fim)
+    listas = {"odi": listas_da_icp(lista_odi), "odd": listas_da_icp(lista_odd)}     # TASK-279: como a ICP gerou, antes de ajustar à mão
     resumo = {"blocos": blocos, "desat2": len(linhas_desat), "encaixados": len(encaixes), "contrato": _texto(icp.valor("DASHBORD", "B10")) if local else ""}
     diferencas = []
     for aba, linhas, lista in (("ODI", odi, lista_odi), ("ODD", odd, lista_odd)):
@@ -345,7 +364,7 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     if icp.livro.nao_suportadas:
         avisos.append(f"{len(icp.livro.nao_suportadas)} fórmula(s) da ICP não calculadas aqui (ex.: {sorted(icp.livro.nao_suportadas)[:3]}): confira as listas no Excel")
     resumo["do_titulo"] = do_titulo
-    return {"arquivo": ed.salvar() if salvar else None, "resumo": resumo, "avisos": avisos, "passos": icp.passos, "diferencas": diferencas, "encaixes": encaixes}
+    return {"arquivo": ed.salvar() if salvar else None, "resumo": resumo, "avisos": avisos, "passos": icp.passos, "diferencas": diferencas, "encaixes": encaixes, "listas": listas}
 
 
 def _texto(v):
