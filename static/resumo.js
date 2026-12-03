@@ -5841,6 +5841,47 @@ document.addEventListener('DOMContentLoaded', () => {
         return partes.join(' · ');
     }
 
+    /** TASK-287: as linhas das tabelas (Cabos/Demais Ativos) de um achado — para o botão «Ir para a linha» do painel.
+     *  CABOS-i/OUTROS-i = a própria linha; TOTALIZADORA-…-i (ativo já convertido) = as linhas que pedem esse ativo. */
+    function linhasDoAchado(achado) {
+        let m = /^(CABOS|OUTROS)-(\d+)$/.exec(String(achado.linha_id || ''));
+        if (m) {
+            const tipo = m[1].toLowerCase(), i = Number(m[2]);
+            return tableStates[tipo].data[i] ? [{ tipo, i }] : [];
+        }
+        m = /^TOTALIZADORA-(CABOS|OUTROS)-(\d+)$/.exec(String(achado.linha_id || ''));
+        if (!m) return [];
+        const tipo = m[1].toLowerCase(), item = (ultimoPayloadValidacao[tipo] || [])[Number(m[2])];
+        if (!item) return [];
+        // o ativo da Totalizadora vem no formato clássico ("1-ZZZ99", "1-DT9/200 1-N1"): tira a quantidade da frente
+        const nome = s => String(AtivoParametros.nomeBase(String(s || '').trim().split(/\s+/)[0].replace(/^\d+(?:[.,]\d+)?-/, '')) || '').toUpperCase();
+        const alvo = nome(item.ativo);
+        if (!alvo) return [];
+        let ctx = null;
+        try { ctx = _contextoParametros().ctx; } catch (e) { ctx = null; }
+        const achadas = [];
+        tableStates[tipo].data.forEach((row, i) => {
+            if (!row || row.congelada || !String(row.ativo || '').trim()) return;
+            let pedidos = [];
+            try { pedidos = _ativosPedidosDaLinha(tipo, row, ctx); } catch (e) { pedidos = []; }
+            if (pedidos.some(a => nome(a) === alvo) || nome(row.ativo) === alvo) achadas.push({ tipo, i });
+        });
+        return achadas;
+    }
+    /** Mostra a tabela, rola até a linha, destaca e põe o cursor no ativo (como o «localizar» da comparação de obras). */
+    function irParaLinhaDaTabela(tipo, i) {
+        mostrarTabelasDoResumo(tipo);
+        const tr = bodyDe(tipo).querySelector(`tr[data-index="${i}"]`);
+        if (!tr) { showToast('Não encontrei a linha na tabela (ela pode ter mudado). Valide de novo.'); return false; }
+        tr.style.display = '';
+        try { tr.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) { /* sem scroll */ }
+        focarCelula(tipo, i, 1);
+        tr.style.outline = '2px solid #f0883e';
+        tr.style.outlineOffset = '-2px';
+        setTimeout(() => { tr.style.outline = ''; tr.style.outlineOffset = ''; }, 2500);
+        return true;
+    }
+
     function textoDaLinha(achado) {
         if (achado.linha_id === 'GERAL') return 'Planilha inteira';
         let m = /^(CABOS|OUTROS)-(\d+)$/.exec(achado.linha_id);
@@ -5961,6 +6002,24 @@ document.addEventListener('DOMContentLoaded', () => {
                         sug.style.cssText = 'margin-top:2px; font-size:0.8rem; color:#3fb950;';
                         sug.textContent = `Sugestão: ${a.sugestao}`;
                         item.appendChild(sug);
+                    }
+                    const linhasAch = linhasDoAchado(a);                       // TASK-287: leva direto à linha para corrigir
+                    linhasAch.slice(0, 6).forEach(alvo => {
+                        const nomeTab = alvo.tipo === 'cabos' ? 'Cabos' : 'Demais Ativos';
+                        const ir = botaoPainel(linhasAch.length > 1 ? `Ir para a linha ${alvo.i + 1} (${nomeTab})` : `Ir para a linha (${nomeTab})`, 'btn-secondary');
+                        ir.style.cssText = 'margin-top:6px; margin-right:6px; padding:3px 10px; font-size:0.75rem;';
+                        ir.title = `Fecha este painel e mostra a linha ${alvo.i + 1} da tabela ${nomeTab} para corrigir`;
+                        ir.onclick = () => {
+                            fechar(confirmar ? 'corrigir' : 'fechar');        // no Montar Orçamento = «Não, vou corrigir»: o cálculo fica parado
+                            setTimeout(() => irParaLinhaDaTabela(alvo.tipo, alvo.i), 0);
+                        };
+                        item.appendChild(ir);
+                    });
+                    if (linhasAch.length > 6) {
+                        const mais = document.createElement('div');
+                        mais.style.cssText = 'margin-top:4px; font-size:0.75rem; color:#8b949e;';
+                        mais.textContent = `…e mais ${linhasAch.length - 6} linha(s) com este ativo.`;
+                        item.appendChild(mais);
                     }
                     ajustesDoAchado(res, a).forEach(aj => {
                         const b = botaoPainel(`Ajustar: ${aj.nome}`, 'btn-secondary');
