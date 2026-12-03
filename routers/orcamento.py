@@ -462,7 +462,8 @@ async def conferir_icp(request: Request):
     difs = r["diferencas"]
     contagem = {t: sum(1 for d in difs if d["tipo"] == t) for t in ("qtd_diferente", "so_na_icp", "so_no_orcacore", "linha_repetida")}
     resumo = dict(_resumo_icp(r["resumo"]), diferencas=len(difs), por_tipo=contagem, segundos=round(time.perf_counter() - t0, 2))
-    return {"resumo": resumo, "diferencas": difs, "avisos": r["avisos"][:200], "passos": r.get("passos", []), "listas": r.get("listas", {"odi": [], "odd": []})}
+    return {"resumo": resumo, "diferencas": difs, "avisos": r["avisos"][:200], "passos": r.get("passos", []), "listas": r.get("listas", {"odi": [], "odd": []}),
+            "de_para": r.get("de_para", {})}
 
 
 @router.post("/exportar-sap-pdf")

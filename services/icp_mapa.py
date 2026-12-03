@@ -159,6 +159,11 @@ def _materiais_travados_a_mais(cand, ent) -> bool:
     return any(c not in ent and cand["_cods"].get(c) == "M" for c in _fixos(cand))
 
 
+# TASK-291: ativos que vão para a aba com o NOME deles mesmo quando o bloco gera sozinho material que o ativo não tem (luminária em poste circular → RELOC_LUMINARIA,
+# que é de poste DT: arruela travada × cinta da base). A aba fica preenchida e a diferença de material se ajusta à mão na ICP (a lista sai corrigida).
+FORCAR_PELO_NOME = {"LUMI"}
+
+
 def _melhor(candidatos, tot, nomes=()):
     """Candidato (bloco ou item da DESAT) para os códigos do ativo. Nota = códigos em comum ÷ todos (material pesa 2, serviço 1); precisa ter material em
     comum quando o ativo tem material. Se a aba/item com o NOME do ativo (`nomes`, em ordem de preferência) tiver nota mínima, ela vence: blocos de
@@ -181,7 +186,7 @@ def _melhor(candidatos, tot, nomes=()):
     if not validas:
         for nome in nomes:                                                # TASK-280: a aba/item com o NOME exato do ativo vale mesmo com nota baixa
             pelo_nome = [(n, c) for n, c in notas if nome and nome in _nomes_do_cand(c)   # (CHAVE_FACA → aba CHAVE-FACA): os
-                         and _fixos(c) <= set(ent) and c.get("aba") not in _abas_ligadas()]   # fatores G e o encaixe acertam o resto — se o bloco não gerar
+                         and (_fixos(c) <= set(ent) or nome in FORCAR_PELO_NOME) and c.get("aba") not in _abas_ligadas()]   # fatores G e o encaixe acertam o resto — se o bloco não gerar
             if pelo_nome:                                                 # sozinho (fator travado, aba lida por outra) o que o orçamento não tem
                 n, c = max(pelo_nome, key=lambda x: x[0])
                 return c, n
@@ -374,6 +379,8 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
                     else:
                         g["obs"].add("não gerou itens no cálculo (confira os parâmetros)")
                     continue
+                if not _fixos(bloco) <= {_norm(c) for c in tot}:            # TASK-291 (FORCAR_PELO_NOME): o bloco traz material que o ativo não usa
+                    g["obs"].add("o bloco da ICP traz material que este ativo não usa (ex.: poste circular): ajuste à mão na aba")
                 if tipo_da_entidade(e) not in ("POSTE", "CONDUTOR") and not any(_nome(bloco["aba"]).startswith(n) for n in nomes):
                     g["obs"].add("bloco escolhido pelos códigos (a ICP não tem aba com o nome do ativo): confira")
                 partes = [({"bloco": bloco, "linha": bloco["l"], "valor": pedida or _qtd_do_bloco(bloco, tot, 0.0), "unidade": "", "obs": "", "cabo": False}, tot)]
