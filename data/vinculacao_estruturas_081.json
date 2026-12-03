@@ -56,7 +56,7 @@
       "ativa": true
     },
     {
-      "padrao": "B4MT_RL, B4MT-RL, N3.CE3, B3.CE3, N3S_CE, N3SCE, CE_4, CE4, CE3_CE3, CE3CE3, N3.CE3_SUH, CE_4_TR, CE-4_TR",
+      "padrao": "B4MT_RL, B4MT-RL, N3.CE3, B3.CE3, N3S_CE, N3SCE, CE_4, CE4, CE3_CE3, CE3CE3, CE3-CE3, N3.CE3_SUH, CE_4_TR, CE-4_TR",
       "qtd_cabos": 2,
       "lados": "LIVRE",
       "amarracao": true,
@@ -482,7 +482,7 @@
       "se_faltar": "AVISAR"
     },
     {
-      "padrao": "CFU, PARA_RAIO, PARA-RAIO, PR, CHAVE_FACA, SUH, CFU_REAP, PARA_RAIO_REAP, CHAVE_FACA_REAP",
+      "padrao": "CFU, PARA_RAIO, PARA-RAIO, PR, CHAVE_FACA, SUH, CFU_REAP, PARA_RAIO_REAP, CHAVE_FACA_REAP, SUH_REAP, SUH-REAP",
       "qtd_cabos": 2,
       "lados": "LIVRE",
       "amarracao": true,
