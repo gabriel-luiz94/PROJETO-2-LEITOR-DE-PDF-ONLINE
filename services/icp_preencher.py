@@ -365,7 +365,8 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     lista_odi = icp.enviar_odi() if local else []
     encaixes = []
     if local:                                                          # TASK-280: o que a ICP não gerou vai, se couber, num bloco que a ICP já tem
-        usados = {(bb["aba"], int(c["celula"][1:])): float(c["valor"] or 0) for bb in m_odi["blocos"] for c in bb["celulas"]}
+        usados = {(bb["aba"], int(c["celula"][1:])): float(c["valor"] or 0) for bb in m_odi["blocos"] for c in bb["celulas"]
+                  if c["celula"].startswith("A")}                       # TASK-288: G12/G13 da cerca são entradas do bloco, não quantidade
         fatores = {(bb["aba"], int(a["celula"][1:])): (a["valor"] if isinstance(a["valor"], (int, float)) else None) for bb in m_odi["blocos"] for a in bb["ajustes"]}
         lista_odi, enc, av_enc = encaixar_odi(icp, _somar(odi), lista_odi, usados, fatores, reservado=reservado_odi)
         encaixes += enc

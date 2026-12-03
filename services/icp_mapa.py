@@ -209,6 +209,29 @@ def _dados_do_cabo(e):
     return iguais[0] if len(iguais) == 1 else None
 
 
+# TASK-288: cerca → bloco de aterramento de cerca da ICP + as entradas do bloco (G12 = tipo do arame, G13 = quantidade de fios)
+_CERCA_ABAS = {"CERCA_PL": "ATERRA PARAL", "CERCA_TR": "ATERRA TRANS", "CERCA_POR": "ATERRA PORT"}
+_CERCA_TIPO = {"PA": "ATERRA PARAL", "T": "ATERRA TRANS", "P": "ATERRA PORT"}
+
+
+def _cerca_odi(e, dados=None):
+    """Cerca (CERCA_PL / CERCA_TR / CERCA_POR, ou a CERCA antiga pelo tipo PA/T/P) → o bloco da ICP, com A4 = quantidade, G12 = LISO/FARPADO e
+    G13 = número de fios (do `descr`, ex.: 8F). Assim as fórmulas da própria ICP dão o que a base dá (conferido na V1.62)."""
+    nome = str(e.get("ativo") or "").upper()
+    params = {str(k).upper(): v for k, v in (e.get("params") or {}).items()}
+    aba = _CERCA_ABAS.get(nome) or (_CERCA_TIPO.get(str(params.get("TIPO") or "").upper()) if nome == "CERCA" else None)
+    if not aba:
+        return None
+    m = re.match(r"^\s*(\d+)\s*([LF])", str(params.get("DESCR") or "").upper())
+    if not m:
+        return None
+    bloco = next((b for b in (dados or carregar())["blocos"] if b["aba"] == aba), None)
+    if bloco is None:
+        return None
+    return {"bloco": bloco, "linha": bloco["l"], "valor": float(e.get("qtd") or 0), "unidade": "", "obs": "", "cabo": False,
+            "extras": {"G12": "LISO" if m.group(2) == "L" else "FARPADO", "G13": int(m.group(1))}}
+
+
 def _cabo_odi(e):
     d = _dados_do_cabo(e)
     if not d or "odi" not in d:
@@ -291,7 +314,7 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
         g["qtd"] += float(e.get("comprimento") or 0) if e.get("origem") == "CABOS" and e.get("comprimento") else float(e.get("qtd") or 0)
         if e.get("origem") == "CABOS":
             g["unidade"] = "m"
-        m = _cabo_odi(e) if e.get("origem") == "CABOS" else None
+        m = _cabo_odi(e) if e.get("origem") == "CABOS" else _cerca_odi(e, dados)
         if m is not None:
             partes = [(m, tot)]
         else:
@@ -326,6 +349,12 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
             ref = (b["aba"], b["l"])
             acc = blocos.setdefault(ref, {"aba": b["aba"], "titulo": b["titulo"], "bloco": b, "celulas": {}, "totais": {}, "ativos": set(), "cabo": m["cabo"]})
             acc["celulas"][m["linha"]] = acc["celulas"].get(m["linha"], 0.0) + m["valor"]
+            for ref_x, v_x in (m.get("extras") or {}).items():                # TASK-288: entradas do bloco (tipo de arame, nº de fios da cerca)
+                ex = acc.setdefault("extras", {})
+                if ref_x in ex and ex[ref_x] != v_x:
+                    g["obs"].add(f"{b['aba']}: cercas com {ref_x} diferente no mesmo bloco; a ICP usa {ex[ref_x]} (o resto é corrigido na lista)")
+                    continue
+                ex[ref_x] = v_x
             acc["ativos"].add(e.get("texto") or e["ativo"])
             for c, (mm, q) in sub.items():
                 m0, q0 = acc["totais"].get(c, (mm, 0.0))
@@ -350,6 +379,7 @@ def _ajustes(acc) -> dict:
     """O que digitar no bloco para a ICP dar o que o orçamento deu: a(s) quantidade(s) na coluna A e os fatores da coluna G que mudam."""
     b, tot = acc["bloco"], acc["totais"]
     celulas = [{"celula": f"A{l}", "valor": round(v, 4)} for l, v in sorted(acc["celulas"].items())]
+    celulas += [{"celula": ref, "valor": v} for ref, v in sorted((acc.get("extras") or {}).items())]          # TASK-288
     a = sum(acc["celulas"].values())
     ajustes, avisos = [], []
     if not acc["cabo"]:
