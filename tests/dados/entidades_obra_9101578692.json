@@ -1,0 +1,354 @@
+[
+ {
+  "ativo": "B1BT",
+  "texto": "B1BT(POSTE=12600D,CABO2=NENHUM)",
+  "params": {
+   "POSTE": "12600D",
+   "CABO2": "NENHUM"
+  },
+  "qtd": 1.0,
+  "operacao": "*R",
+  "origem": "OUTROS",
+  "filtro": "4.ESTRUTURABT",
+  "itens": [
+   {
+    "codigo": "SDEMU3401RD",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "R",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "7901004",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 2.12
+   },
+   {
+    "codigo": "7927000",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 2.0
+   }
+  ]
+ },
+ {
+  "ativo": "B1MT",
+  "texto": "B1MT(POSTE=12600D)",
+  "params": {
+   "POSTE": "12600D"
+  },
+  "qtd": 1.0,
+  "operacao": "*R",
+  "origem": "OUTROS",
+  "filtro": "3.ESTRUTURAMT",
+  "itens": [
+   {
+    "codigo": "7927009",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 3.0
+   },
+   {
+    "codigo": "7901004",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 0.597
+   },
+   {
+    "codigo": "7931008",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "SDEVU3203RD",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "R",
+    "qtd": 1.0
+   }
+  ]
+ },
+ {
+  "ativo": "B2BT",
+  "texto": "B2BT(POSTE=12600D,CABO2=NENHUM)",
+  "params": {
+   "POSTE": "12600D",
+   "CABO2": "NENHUM"
+  },
+  "qtd": 1.0,
+  "operacao": "*R",
+  "origem": "OUTROS",
+  "filtro": "4.ESTRUTURABT",
+  "itens": [
+   {
+    "codigo": "SDEMU3401RD",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "R",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "7901004",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 3.18
+   },
+   {
+    "codigo": "7927000",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 3.0
+   }
+  ]
+ },
+ {
+  "ativo": "FLBIT",
+  "texto": "FLBIT(12400D,PB35)",
+  "params": {
+   "POSTE": "12400D",
+   "CABOBT": "PB35",
+   "OBRA.REGIAO": "METROPOLITANO"
+  },
+  "qtd": 1.0,
+  "operacao": "*I",
+  "origem": "OUTROS",
+  "filtro": "4.ESTRUTURABT",
+  "itens": [
+   {
+    "codigo": "3417025",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "2300000",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "2221001",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 0.5
+   },
+   {
+    "codigo": "SDEMU3401II",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "3430546",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "3493315",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "3480305",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   }
+  ]
+ },
+ {
+  "ativo": "B3_2",
+  "texto": "B3_2",
+  "params": {},
+  "qtd": 1.0,
+  "operacao": "*R",
+  "origem": "OUTROS",
+  "filtro": "3.ESTRUTURAMT",
+  "itens": [
+   {
+    "codigo": "SDEVU3205RD",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "R",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "7931008",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 2.0
+   },
+   {
+    "codigo": "7901004",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 1.19
+   },
+   {
+    "codigo": "7927010",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 1.5
+   },
+   {
+    "codigo": "7927009",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 6.0
+   }
+  ]
+ },
+ {
+  "ativo": "B4BT",
+  "texto": "B4BT(12400D,3XC06_06_,NENHUM)",
+  "params": {
+   "POSTE": "12400D",
+   "CABO": "3XC06_06_",
+   "CABO2": "NENHUM"
+  },
+  "qtd": 1.0,
+  "operacao": "*I",
+  "origem": "OUTROS",
+  "filtro": "4.ESTRUTURABT",
+  "itens": [
+   {
+    "codigo": "3417035",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 2.0
+   },
+   {
+    "codigo": "3417025",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "2300000",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 5.0
+   },
+   {
+    "codigo": "SDEMU3401II",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "3430543",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 5.0
+   },
+   {
+    "codigo": "3493315",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 5.0
+   },
+   {
+    "codigo": "3480305",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 5.0
+   }
+  ]
+ },
+ {
+  "ativo": "B4BT",
+  "texto": "B4BT(POSTE=8100D,CABO2=NENHUM)",
+  "params": {
+   "POSTE": "8100D",
+   "CABO2": "NENHUM"
+  },
+  "qtd": 1.0,
+  "operacao": "R",
+  "origem": "OUTROS",
+  "filtro": "4.ESTRUTURABT",
+  "itens": [
+   {
+    "codigo": "SDEMU3401RD",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "R",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "7901004",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 5.3
+   },
+   {
+    "codigo": "7927000",
+    "mdo": "MATERIAL",
+    "operacao": "R",
+    "qtd": 5.0
+   }
+  ]
+ },
+ {
+  "ativo": "IBIT",
+  "texto": "IBIT(9400D,PB35,C16,N)",
+  "params": {
+   "POSTE": "9400D",
+   "CABO": "PB35",
+   "CABO2": "C16",
+   "ESTRUTURAA": "N"
+  },
+  "qtd": 1.0,
+  "operacao": "I",
+  "origem": "OUTROS",
+  "filtro": "4.ESTRUTURABT",
+  "itens": [
+   {
+    "codigo": "2221001",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 0.5
+   },
+   {
+    "codigo": "3417025",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "2300000",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "3493315",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "SDEMU3401II",
+    "mdo": "MAO-DE-OBRA",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "2412001",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 4.0
+   },
+   {
+    "codigo": "3430546",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   },
+   {
+    "codigo": "3480305",
+    "mdo": "MATERIAL",
+    "operacao": "I",
+    "qtd": 1.0
+   }
+  ]
+ }
+]
