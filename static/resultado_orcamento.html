@@ -2935,7 +2935,7 @@
                 const res = await fetch('/api/orcamento/conferir-icp', { method: 'POST', body: fd });
                 const j = await res.json().catch(() => ({}));
                 if (!res.ok) throw new Error(typeof j.detail === 'string' ? j.detail : ('HTTP ' + res.status));
-                conferenciaIcp = { difs: j.diferencas || [], filtro: '', arquivo: arq, resumo: j.resumo || {}, listas: j.listas || { odi: [], odd: [] } };
+                conferenciaIcp = { difs: j.diferencas || [], filtro: '', arquivo: arq, resumo: j.resumo || {}, listas: j.listas || { odi: [], odd: [] }, dePara: j.de_para || {} };
                 const bc = document.getElementById('cf-comparar');                                   // TASK-279
                 bc.style.display = ''; bc.textContent = opcoes && opcoes.aposExportar ? 'Ver no Resultado (modo comparação)' : 'Comparar no Resultado';
                 desenharConferenciaIcp();
@@ -2999,13 +2999,19 @@
             const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), a = document.createElement('a');
             a.href = url; a.download = 'conferencia_icp.csv'; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
         }
-        /* TASK-279: a lista que a ICP gerou vira a REFERÊNCIA do modo comparação (ODI = operação I, ODD = R; M = material, N = serviço), com a tolerância da conferência
+        /* TASK-279: a lista que a ICP gerou vira a REFERÊNCIA do modo comparação (TASK-291: já com o código do orçamento onde a ICP troca pelo DE-PARA KIM e sem
+           somar linha repetida) (ODI = operação I, ODD = R; M = material, N = serviço), com a tolerância da conferência
            e os ativos de origem de cada código nos tooltips das linhas. */
         async function compararIcpNoResultado() {
             const c = conferenciaIcp, l = c.listas || { odi: [], odd: [] };
             const linhas = [['I', l.odi], ['R', l.odd]].flatMap(([op, lista]) => (lista || []).map(x => ({ operacao: op, mdo: x.mdo, codigo: x.codigo, qtd: x.qtd, desc: x.desc })));
             const origem = new Map();                                                                  // «I|código» → ativos de origem (da conferência)
-            (c.difs || []).forEach(d => { if ((d.ativos || []).length && d.tipo !== 'linha_repetida') origem.set((d.lista === 'ODD' ? 'R' : 'I') + '|' + String(d.codigo).toUpperCase(), d.ativos); });
+            const volta = new Map(Object.entries(c.dePara || {}).map(([orc, icp]) => [String(icp).toUpperCase(), String(orc).toUpperCase()]));   // TASK-291: DE-PARA KIM desfeito
+            (c.difs || []).forEach(d => {
+                if (!(d.ativos || []).length || d.tipo === 'linha_repetida') return;
+                const cod = String(d.codigo).toUpperCase();
+                origem.set((d.lista === 'ODD' ? 'R' : 'I') + '|' + (d.lista === 'ODD' ? cod : (volta.get(cod) || cod)), d.ativos);
+            });
             fecharConferirIcp();
             await definirReferenciaItens(CMP.itensDeLinhas(linhas), `ICP (V1.62 · ${c.arquivo ? c.arquivo.name : 'ICP.xlsb'})`, 'A ICP não gerou itens nas listas ODI/ODD.', { tolerancia: 'icp', origem });
         }

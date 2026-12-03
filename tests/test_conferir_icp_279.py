@@ -17,10 +17,10 @@ from test_icp_preencher_266 import CAB, ODD, ODI, client, mapa_falso, mini_icp  
 MOD = os.path.join(config.STATIC_DIR, "orcamento_comparar.js")
 
 
-def test_listas_da_icp_soma_repetidos_e_traduz_o_tipo():
+def test_listas_da_icp_repetido_vale_a_primeira_linha_e_traduz_o_tipo():
     lista = [["M", 3428086.0, 3.0, 1600.0, "PAR"], ["M", 3428086.0, 1.5, 1600.0, "PAR"], ["N", "SDEMU3203II", 1.0, 1600.0, "MONTAGEM"], ["M", 99.0, 0.0, 1600.0, "ZERO"]]
     r = listas_da_icp(lista)
-    assert [(x["codigo"], x["mdo"], x["qtd"], x["desc"]) for x in r] == [("3428086", "M", 4.5, "PAR"), ("SDEMU3203II", "N", 1.0, "MONTAGEM")]      # zero some
+    assert [(x["codigo"], x["mdo"], x["qtd"], x["desc"]) for x in r] == [("3428086", "M", 3.0, "PAR"), ("SDEMU3203II", "N", 1.0, "MONTAGEM")]      # zero some; TASK-291: repetido = 1ª linha
     assert listas_da_icp([]) == [] and listas_da_icp(None) == []
 
 
