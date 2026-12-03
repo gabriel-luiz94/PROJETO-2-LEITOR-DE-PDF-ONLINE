@@ -794,6 +794,15 @@ def _lista_de_parametros(e, ocupantes):
     return _ordenar_e_juntar(e, ocupantes), [], False
 
 
+def aviso_sem_regra(e, valor, parametros) -> list:
+    """TASK-286: estrutura sem regra na Vinculação cai no parâmetro único — o CABO recebe o TIPO do cabo (X, C, A…), não o código (A185P).
+    Na base, ALCA(cabo)/CON(cabo,…) esperam o código: o orçamento sai com «ALCA(X)». Avisa para cadastrar a estrutura."""
+    if e.get("regra") is None and valor and e.get("parametro") and not parametros:
+        return [f"{e['codigo']}: sem regra na Vinculação — o parâmetro {e['parametro']} recebeu o tipo do cabo ({valor}), não o código. "
+                f"Cadastre a estrutura na Vinculação com os parâmetros dela (ex.: cabo, cabo2)."]
+    return []
+
+
 def _mesclar_define(e, parametros, valor, saida):
     """TASK-170: junta os parâmetros do `define` aos do vínculo SEM sobrescrever o que o vínculo já deu (nem o digitado: `_com_param` não duplica)."""
     if not saida:
@@ -847,6 +856,7 @@ def _analisar_base(cabos, outros, cfg, prefixo_fn, codigo_fn) -> dict:
                 erros.append(motivo)
         lista, avisos_vinculo, incompleta = _lista_de_parametros(e, ocupantes)
         valor, avisos, parametros = _valor_e_parametros(e, cfg, lista)
+        avisos += aviso_sem_regra(e, valor, parametros)
         d_saida, d_origem, d_faltou = _aplicar_define(e, ie, outros, ests, info_e, lista)
         parametros = _mesclar_define(e, parametros, valor, d_saida)
         if erros:

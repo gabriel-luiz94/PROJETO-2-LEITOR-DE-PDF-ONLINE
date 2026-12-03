@@ -300,6 +300,14 @@
         if (e.cabos_vaos.length) return [listaVaos(e, ocupantes), [], false];
         return [ordenarEJuntar(e, ocupantes), [], false];
     }
+    // TASK-286: estrutura sem regra na Vinculação cai no parâmetro único — o CABO recebe o TIPO do cabo (X, C, A…), não o código.
+    function avisoSemRegra(e, valor, parametros) {
+        if ((e.regra === null || e.regra === undefined) && valor && e.parametro && !parametros)
+            return [e.codigo + ': sem regra na Vinculação — o parâmetro ' + e.parametro + ' recebeu o tipo do cabo (' + valor + '), não o código. '
+                + 'Cadastre a estrutura na Vinculação com os parâmetros dela (ex.: cabo, cabo2).'];
+        return [];
+    }
+
     /** Junta os parâmetros do `define` aos do vínculo SEM sobrescrever o que o vínculo já deu. */
     function mesclarDefine(e, parametros, valor, saida) {
         if (!Object.keys(saida).length) return parametros;
@@ -476,7 +484,7 @@
                 if (!ok) erros.push(motivo);
             });
             const [lista, avisosVinculo, incompleta] = listaDeParametros(e, ocupantes);
-            const r1 = valorEParametros(e, cfg, lista), valor = r1.valor, avisos = r1.avisos, d = aplicarDefine(e, ie, outros, ests, infoE, lista);
+            const r1 = valorEParametros(e, cfg, lista), valor = r1.valor, avisos = r1.avisos.concat(avisoSemRegra(e, valor, r1.parametros)), d = aplicarDefine(e, ie, outros, ests, infoE, lista);
             const parametros = mesclarDefine(e, r1.parametros, valor, d.saida);
             let estado;
             if (erros.length) estado = 'rd'; else if (tem === 0) estado = 'k'; else if ((e.qtd_min !== null && tem < e.qtd_min) || incompleta) estado = 'pu'; else estado = 'gr';
