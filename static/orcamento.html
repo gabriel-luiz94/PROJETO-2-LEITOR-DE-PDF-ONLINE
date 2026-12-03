@@ -466,7 +466,7 @@
                             <th style="width: 75px;">FATOR R<br><input type="text" class="col-filter" data-col="9" placeholder="Filtro..." onkeyup="filterTable()"></th>
                             <th style="width: 85px;">FILTRO<br><input type="text" class="col-filter" data-col="10" placeholder="Filtro..." onkeyup="filterTable()"></th>
                             <th style="width: 70px;" title="LV = só linha viva (*I, *R, *M); LM = só linha morta (sem *); A = ambas">LV<br><input type="text" class="col-filter" data-col="11" placeholder="LV/LM/A" onkeyup="filterTable()"></th>
-                            <th style="width: 85px;" title="Arredondamento de cada uso da linha (quantidade x fator): NORMAL = não arredonda (total com 2 casas); INTEIRO = 0 casas; CIMA = para cima; BAIXO = para baixo">ARRED<br><input type="text" class="col-filter" data-col="12" placeholder="NORMAL/..." onkeyup="filterTable()"></th>
+                            <th style="width: 85px;" title="Arredondamento de cada uso da linha (quantidade x fator): NORMAL = não arredonda (total com 2 casas); INTEIRO = 0 casas; INTEIRO_MIN1 = 0 casas, mínimo 1 por uso; CIMA = para cima; BAIXO = para baixo">ARRED<br><input type="text" class="col-filter" data-col="12" placeholder="NORMAL/..." onkeyup="filterTable()"></th>
                             <th style="width: 50px; text-align: center;">AÇÃO</th>
                         </tr>
                     </thead>
@@ -595,11 +595,11 @@
             return numero !== null && numero !== undefined ? numero : '';
         }
 
-        /** Coluna ARRED (TASK-107): lista NORMAL / INTEIRO / CIMA / BAIXO; vazio/desconhecido aparece como NORMAL. */
+        /** Coluna ARRED (TASK-107): lista NORMAL / INTEIRO / INTEIRO_MIN1 (TASK-290) / CIMA / BAIXO; vazio/desconhecido aparece como NORMAL. */
         function arredHTML(valor) {
-            const lista = ['NORMAL', 'INTEIRO', 'CIMA', 'BAIXO'], t = String(valor || '').trim().toUpperCase();
+            const lista = ['NORMAL', 'INTEIRO', 'INTEIRO_MIN1', 'CIMA', 'BAIXO'], t = String(valor || '').trim().toUpperCase();
             const v = lista.includes(t) ? t : (t === 'PARA CIMA' ? 'CIMA' : (t === 'PARA BAIXO' ? 'BAIXO' : 'NORMAL'));
-            return '<td><select class="cell-input" title="NORMAL = não arredonda (total com 2 casas); INTEIRO = 0 casas; CIMA = para cima; BAIXO = para baixo">' +
+            return '<td><select class="cell-input" title="NORMAL = não arredonda (total com 2 casas); INTEIRO = 0 casas; INTEIRO_MIN1 = 0 casas, mínimo 1 por uso; CIMA = para cima; BAIXO = para baixo">' +
                 lista.map(o => `<option value="${o}"${o === v ? ' selected' : ''}>${o}</option>`).join('') + '</select></td>';
         }
 
