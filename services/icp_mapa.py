@@ -140,6 +140,25 @@ def _fixos(cand) -> set:
     return {_norm(i["cod"]) for i in cand.get("itens", []) if (i.get("trava") or i.get("d") not in ("G", "GxA")) and (i.get("g") or i.get("d") == "A")}
 
 
+_RE_CIRCULAR = re.compile(r"\[\s*R\s*\]|CIRCULAR")
+
+
+def _nomes_do_cand(c) -> set:
+    """Nomes de um bloco/item para casar com o ativo: a ABA e o TÍTULO do bloco (TASK-289: o bloco FLBIT fica na aba «IT-1», o IBIT na «TCI-T»).
+    No título, «[ R ]»/«POSTE CIRCULAR» viram o sufixo R ("FLBIT [ R ] - PT CIRCULAR" → FLBITR) e «POSTE DT» sai ("CEJ2 POSTE DT" → CEJ2)."""
+    nomes = {_nome(c.get("aba") or c.get("item"))}
+    if c.get("titulo"):
+        t = _titulo(c["titulo"])
+        nucleo = re.sub(r"\[\s*R\s*\]|-?\s*PT CIRCULAR|POSTE CIRCULAR|POSTE DT", " ", t)
+        nomes.add(_nome(nucleo) + ("R" if _RE_CIRCULAR.search(t) else ""))
+    return nomes - {""}
+
+
+def _materiais_travados_a_mais(cand, ent) -> bool:
+    """O bloco gera sozinho (fator travado) algum MATERIAL que o ativo não tem — ligar por semelhança de códigos poria na ICP peça que a obra não usa."""
+    return any(c not in ent and cand["_cods"].get(c) == "M" for c in _fixos(cand))
+
+
 def _melhor(candidatos, tot, nomes=()):
     """Candidato (bloco ou item da DESAT) para os códigos do ativo. Nota = códigos em comum ÷ todos (material pesa 2, serviço 1); precisa ter material em
     comum quando o ativo tem material. Se a aba/item com o NOME do ativo (`nomes`, em ordem de preferência) tiver nota mínima, ela vence: blocos de
@@ -161,14 +180,14 @@ def _melhor(candidatos, tot, nomes=()):
     validas = [(n, c) for n, c in notas if n >= 0.25]
     if not validas:
         for nome in nomes:                                                # TASK-280: a aba/item com o NOME exato do ativo vale mesmo com nota baixa
-            pelo_nome = [(n, c) for n, c in notas if nome and _nome(c.get("aba") or c.get("item")) == nome   # (CHAVE_FACA → aba CHAVE-FACA): os
+            pelo_nome = [(n, c) for n, c in notas if nome and nome in _nomes_do_cand(c)   # (CHAVE_FACA → aba CHAVE-FACA): os
                          and _fixos(c) <= set(ent) and c.get("aba") not in _abas_ligadas()]   # fatores G e o encaixe acertam o resto — se o bloco não gerar
             if pelo_nome:                                                 # sozinho (fator travado, aba lida por outra) o que o orçamento não tem
                 n, c = max(pelo_nome, key=lambda x: x[0])
                 return c, n
         return None, max((n for n, _c in notas), default=0.0)
     for nome in nomes:
-        pelo_nome = [(n, c) for n, c in validas if nome and _nome(c.get("aba") or c.get("item")) == nome]
+        pelo_nome = [(n, c) for n, c in validas if nome and nome in _nomes_do_cand(c)]          # TASK-289: aba OU título do bloco
         if pelo_nome:
             n, c = max(pelo_nome, key=lambda x: x[0])
             return c, n
@@ -177,7 +196,10 @@ def _melhor(candidatos, tot, nomes=()):
         if pelo_nome:
             n, c = max(pelo_nome, key=lambda x: x[0])
             return c, n
-    n, c = max(validas, key=lambda x: x[0])
+    sem_sobra = [(n, c) for n, c in validas if not _materiais_travados_a_mais(c, ent)]           # TASK-289: só pela semelhança, não liga bloco que
+    if not sem_sobra:                                                     # gera material travado que o ativo não tem (B4BT → «FLABIM 90°»: alça
+        return None, max(n for n, _c in validas)                          # de ramal monofásico): fica avulso
+    n, c = max(sem_sobra, key=lambda x: x[0])
     return c, n
 
 
@@ -264,6 +286,17 @@ def so_avulso(e):
     return None
 
 
+BT_NUA = {"B1BT", "B2BT", "B3BT", "B4BT"}                                    # TASK-289: estruturas de BT nua — a ICP não tem bloco delas na ODI
+
+
+def so_avulso_odi(e):
+    """Motivo, se a entidade vai INTEIRA como avulso só na ODI (na ODD a DESAT tem o item). BT nua (B1BT…B4BT): pedido do usuário (03/12/2026) —
+    sem bloco na ICP, ligar outro por semelhança mostraria uma estrutura que a obra não tem (ex.: LN1)."""
+    if str(e.get("ativo") or "").strip().upper() in BT_NUA:
+        return "estrutura de BT nua: a ICP não tem bloco dela, lançada integralmente como avulso"
+    return None
+
+
 def _bloco_por_nome(dados, nomes):
     for n in nomes:
         achados = sorted((b for b in dados["blocos"] if _nome(b["aba"]) == n), key=lambda b: b["l"])
@@ -318,8 +351,8 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
         if m is not None:
             partes = [(m, tot)]
         else:
-            motivo = so_avulso(e)
-            if motivo:                                                     # TASK-281: religador — tudo avulso, com o motivo
+            motivo = so_avulso(e) or so_avulso_odi(e)
+            if motivo:                                                     # TASK-281: religador — tudo avulso, com o motivo (TASK-289: e BT nua)
                 if tot:
                     sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"], e), "itens": tot, "motivo": motivo})
                 g["obs"].add(motivo)
@@ -516,14 +549,22 @@ def mapear_odd(entidades) -> dict:
             h = altura_do_poste(e["ativo"]) if tipo_da_entidade(e) == "POSTE" else None
             if h is not None:                                              # postes do mesmo tipo têm os mesmos códigos: a altura escolhe o item
                 candidatos = [x for x in candidatos if x["tipo"] != "POSTE" or _cabe_na_altura(x["item"], h)]
-            x, _nota = _melhor(candidatos, tot, nomes_preferidos(e)[-1:])
+            servicos = {_norm(c) for c, (m, _q) in tot.items() if m == "N"}
+            com_servico = [x for x in candidatos if servicos & set(x["_cods"])]
+            if com_servico:                                                # TASK-289: o serviço de retirada diz a estrutura (B3_2 = 3205 → item N3, não N4)
+                candidatos = com_servico
+            nomes_e = nomes_preferidos(e)[-1:]
+            x, _nota = _melhor(candidatos, tot, nomes_e)
             if x is None:
                 sem_item.append({"tipo": tipo_da_entidade(e), "ativo": e.get("texto") or e["ativo"], "parametros": parametros(e), "modo": modo(e["operacao"], e),
                                  "qtd": float(e.get("qtd") or 0), "itens": tot})
                 continue
             pedida = 0.0 if e.get("origem") == "CABOS" else float(e.get("qtd") or 0)    # TASK-283: cabo sem item próprio: a quantidade sai dos códigos
             gemeos = [y for y in candidatos if y["categoria"] == x["categoria"] and set(y["_cods"]) == set(x["_cods"])]
-            if pedida and len(gemeos) > 1:                                 # mesmos códigos (CHAVE FUSIVEL 1F × 3F): fica o que, com a quantidade pedida, dá o total orçado
+            pelo_nome = [y for y in gemeos if any(n in _nomes_do_cand(y) for n in nomes_e)]
+            if pelo_nome:                                                  # TASK-289: entre gêmeos, o NOME do ativo vence (B1BT → item B1BT, não B3BT)
+                x = pelo_nome[0]
+            elif pedida and len(gemeos) > 1:                               # mesmos códigos (CHAVE FUSIVEL 1F × 3F): fica o que, com a quantidade pedida, dá o total orçado
                 x = min(gemeos, key=lambda y: abs((_razao(y, tot) or pedida) - pedida))
             razao = _razao(x, tot)
             achado = (x, pedida or (round(razao, 4) if razao else 0.0))    # a quantidade pedida na tabela

@@ -413,6 +413,8 @@ def por_que_icp(m) -> str:
     if t == "avulso":
         if "religador" in motivo:
             return "Material do religador: a ICP não tem estrutura de religador, então entra à parte."
+        if "bt nua" in motivo:
+            return "Estrutura de BT nua: a ICP não tem esse bloco, então entra à parte."
         return "A obra usa este material, mas nenhuma estrutura da ICP o gera."
     return ""
 
