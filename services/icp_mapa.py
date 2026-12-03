@@ -197,8 +197,20 @@ def _qtd_do_bloco(bloco, tot, padrao) -> float:
 
 # ───────────────────────────── ODI ─────────────────────────────
 
+def _dados_do_cabo(e):
+    """Cabo do icp_cabos.json pelo ativo ou, se não achar, pelo texto digitado: o cálculo corta a vírgula do nome («S336,4» → S336) — TASK-284."""
+    cabos = carregar()["cabos"]
+    for k in (e.get("ativo"), e.get("texto")):
+        k = str(k or "").strip().upper()
+        if k in cabos:
+            return cabos[k]
+    k = str(e.get("ativo") or "").strip().upper()
+    iguais = [v for c, v in cabos.items() if c.split(",")[0] == k]        # S336 → S336,4 (único com esse começo)
+    return iguais[0] if len(iguais) == 1 else None
+
+
 def _cabo_odi(e):
-    d = carregar()["cabos"].get(e["ativo"])
+    d = _dados_do_cabo(e)
     if not d or "odi" not in d:
         return None
     fases = int(round(float(e.get("fases") or 3)))
@@ -416,7 +428,7 @@ def _cabe_na_altura(item, h) -> bool:
 
 
 def _cabo_odd(e):
-    d = carregar()["cabos"].get(e["ativo"])
+    d = _dados_do_cabo(e)
     if not d or "odd" not in d:
         return None
     fases = int(round(float(e.get("fases") or 3)))
