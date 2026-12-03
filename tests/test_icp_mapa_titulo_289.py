@@ -25,10 +25,17 @@ def test_odi_flbit_e_ibit_no_bloco_do_nome():
         assert [x["aba"] for x in b] == [aba], ativo
 
 
-def test_odi_nao_liga_bloco_com_material_travado_que_o_ativo_nao_tem():
-    """B4BT (BT nua) ia para «FLABIM 90°» (multiplexado monofásico, alça de ramal travada)."""
-    b = icp_mapa.mapear_odi([_ent("B4BT", "I")])["blocos"]
-    assert all(x["aba"] not in ("IM-2 90", "IM-3") for x in b)
+def test_bt_nua_vai_inteira_como_avulso_na_odi():
+    """B4BT (BT nua) ia para «FLABIM 90°» (multiplexado monofásico); depois, pela semelhança, para «LN1»: a ICP não tem bloco de BT nua (pedido do usuário)."""
+    m = icp_mapa.mapear_odi([_ent("B4BT", "I")])
+    assert m["blocos"] == [] and "BT nua" in m["sem_bloco"][0]["motivo"]
+    from services.exportar_relatorio_xlsx import por_que_icp
+    assert por_que_icp({"tipo": "avulso", "motivo": "adicionado — estrutura de BT nua"}).startswith("Estrutura de BT nua")
+
+
+def test_semelhanca_nao_liga_bloco_com_material_travado_que_o_ativo_nao_tem():
+    e = dict(_ent("B4BT", "I"), ativo="XPTO")                              # mesmos códigos, sem a regra da BT nua
+    assert all(x["aba"] not in ("IM-2 90", "IM-3") for x in icp_mapa.mapear_odi([e])["blocos"])
 
 
 def test_odd_nome_e_servico():

@@ -263,6 +263,17 @@ def so_avulso(e):
     return None
 
 
+BT_NUA = {"B1BT", "B2BT", "B3BT", "B4BT"}                                    # TASK-289: estruturas de BT nua — a ICP não tem bloco delas na ODI
+
+
+def so_avulso_odi(e):
+    """Motivo, se a entidade vai INTEIRA como avulso só na ODI (na ODD a DESAT tem o item). BT nua (B1BT…B4BT): pedido do usuário (03/12/2026) —
+    sem bloco na ICP, ligar outro por semelhança mostraria uma estrutura que a obra não tem (ex.: LN1)."""
+    if str(e.get("ativo") or "").strip().upper() in BT_NUA:
+        return "estrutura de BT nua: a ICP não tem bloco dela, lançada integralmente como avulso"
+    return None
+
+
 def _bloco_por_nome(dados, nomes):
     for n in nomes:
         achados = sorted((b for b in dados["blocos"] if _nome(b["aba"]) == n), key=lambda b: b["l"])
@@ -317,8 +328,8 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
         if m is not None:
             partes = [(m, tot)]
         else:
-            motivo = so_avulso(e)
-            if motivo:                                                     # TASK-281: religador — tudo avulso, com o motivo
+            motivo = so_avulso(e) or so_avulso_odi(e)
+            if motivo:                                                     # TASK-281: religador — tudo avulso, com o motivo (TASK-289: e BT nua)
                 if tot:
                     sem_bloco.append({"ativo": e.get("texto") or e["ativo"], "modo": modo(e["operacao"], e), "itens": tot, "motivo": motivo})
                 g["obs"].add(motivo)
