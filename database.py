@@ -486,7 +486,7 @@ def init_db():
     except sqlite3.OperationalError:
         pass
     try:
-        cursor.execute("ALTER TABLE tabela_orcamento ADD COLUMN arred TEXT DEFAULT 'NORMAL'")   # TASK-107: NORMAL / INTEIRO / CIMA / BAIXO
+        cursor.execute("ALTER TABLE tabela_orcamento ADD COLUMN arred TEXT DEFAULT 'NORMAL'")   # TASK-107: NORMAL / INTEIRO / INTEIRO_MIN1 / CIMA / BAIXO
     except sqlite3.OperationalError:
         pass
     for coluna_formula in ("formula_i", "formula_r"):                                                # TASK-109: fator em fórmula ("=NUM(fios)/8"); fator_i/fator_r ficam 0

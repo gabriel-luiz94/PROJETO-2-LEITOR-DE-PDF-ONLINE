@@ -58,7 +58,7 @@ class MasterRowCreate(BaseModel):
     filtro: str = ""
     origem: str = ""
     lv: str = "A"          # TASK-078: LV / LM / A
-    arred: str = "NORMAL"  # TASK-107: NORMAL / INTEIRO / CIMA / BAIXO
+    arred: str = "NORMAL"  # TASK-107: NORMAL / INTEIRO / INTEIRO_MIN1 / CIMA / BAIXO
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────

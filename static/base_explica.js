@@ -29,7 +29,7 @@
     function quantidade(l) {
         const fi = num(l.fator_i), fr = num(l.fator_r), cod = T(l.codigo);
         if (!cod) return '';
-        const arred = { CIMA: ' (arredonda para cima a cada uso)', BAIXO: ' (arredonda para baixo a cada uso)', INTEIRO: ' (arredonda a cada uso)' }[T(l.arred).toUpperCase()] || '';
+        const arred = { CIMA: ' (arredonda para cima a cada uso)', BAIXO: ' (arredonda para baixo a cada uso)', INTEIRO: ' (arredonda a cada uso)', INTEIRO_MIN1: ' (arredonda a cada uso, no mínimo 1)' }[T(l.arred).toUpperCase()] || '';
         const inst = (T(l.formula_i) ? 'pela fórmula ' + T(l.formula_i) : (fi !== null && fi > 0 ? fmt(fi) : '')), ret = (T(l.formula_r) ? 'pela fórmula ' + T(l.formula_r) : (fr !== null && fr > 0 ? fmt(fr) : ''));
         const alvo = (T(l.mdo).toUpperCase().indexOf('MAO') === 0 || T(l.mdo).toUpperCase() === 'N') ? 'mão de obra' : 'material';
         let f;
