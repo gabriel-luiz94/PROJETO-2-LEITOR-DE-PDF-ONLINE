@@ -396,13 +396,35 @@ LISTA_REMOVIDA = ("linha apagada", "linha repetida apagada")
 VERMELHO, LARANJA = "F8CBAD", "FCE4D6"
 
 
+def por_que_icp(m) -> str:
+    """TASK-285: o motivo de cada mudança na lista da ICP em frase simples, para quem confere a ICP (sem falar de sistema, ativo ou parâmetro)."""
+    t, motivo = m.get("tipo"), str(m.get("motivo") or "").lower()
+    gerado, final = float(m.get("qtd_icp") or 0), float(m.get("qtd_final") or 0)
+    if t == "linha repetida apagada":
+        return "Código repetido na lista: a quantidade toda ficou na outra linha deste código."
+    if t in LISTA_REMOVIDA:
+        if "religador" in motivo:
+            return "Material do religador: sai desta linha e entra separado, nas linhas adicionadas."
+        return "A ICP inclui este material no padrão dela, mas esta obra não usa."
+    if t == "quantidade corrigida":
+        if final > gerado:
+            return "A obra usa mais do que o padrão da ICP para este material."
+        return "A obra usa menos do que o padrão da ICP para este material."
+    if t == "avulso":
+        if "religador" in motivo:
+            return "Material do religador: a ICP não tem estrutura de religador, então entra à parte."
+        return "A obra usa este material, mas nenhuma estrutura da ICP o gera."
+    return ""
+
+
 def _aba_mudancas_icp(wb, mudancas, s):
-    """TASK-281: as mudanças nas listas ODI e ODD da ICP, no layout da própria lista (TIPO, CÓDIGO, QTD, CENTRO, DESCRIÇÃO DO MATERIAL) + OBS.
+    """TASK-281: as mudanças nas listas ODI e ODD da ICP, no layout da própria lista (TIPO, CÓDIGO, QTD, CENTRO, DESCRIÇÃO DO MATERIAL) +
+    VALOR GERADO PELA ICP, VALOR ALTERADO e POR QUÊ (TASK-285: explicação simples).
     Por lista: primeiro as linhas removidas (vermelho) e alteradas (laranja), depois as ADICIONADAS — um bloco que se copia e cola direto na
     ODI/ODD da ICP (colunas C:G a partir da primeira linha vazia). Sem nomes de ativos nem parâmetros."""
     from openpyxl.styles import PatternFill
     ws = wb.create_sheet("Mudanças ICP")
-    cab = ["TIPO", "CÓDIGO", "QTD", "CENTRO", "DESCRIÇÃO DO MATERIAL", "OBS"]
+    cab = ["TIPO", "CÓDIGO", "QTD", "CENTRO", "DESCRIÇÃO DO MATERIAL", "VALOR GERADO PELA ICP", "VALOR ALTERADO", "POR QUÊ"]   # TASK-285
     linha = 1
 
     def escrever(valores, cor=None):
@@ -416,7 +438,9 @@ def _aba_mudancas_icp(wb, mudancas, s):
             c.alignment = s["Al"](horizontal="center" if j in (1, 3, 4) else "left", vertical="top")
             if cor:
                 c.fill = PatternFill("solid", fgColor=cor)
-        ws.cell(linha, 3).number_format = "#,##0.00"
+        for j in (3, 6, 7):
+            ws.cell(linha, j).number_format = "#,##0.00"
+            ws.cell(linha, j).alignment = s["Al"](horizontal="center", vertical="top")
         linha += 1
 
     def codigo(c):
@@ -450,19 +474,22 @@ def _aba_mudancas_icp(wb, mudancas, s):
             _cab(ws, linha, cab, s)
             linha += 1
             for m in removidas:
-                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_icp") or 0), centro(m), m.get("desc", ""), m.get("motivo", "")], VERMELHO)
+                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_icp") or 0), centro(m), m.get("desc", ""), _num(m.get("qtd_icp") or 0), 0,
+                          por_que_icp(m)], VERMELHO)
             for m in alteradas:
-                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_final") or 0), centro(m), m.get("desc", ""), m.get("motivo", "")], LARANJA)
+                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_final") or 0), centro(m), m.get("desc", ""), _num(m.get("qtd_icp") or 0),
+                          _num(m.get("qtd_final") or 0), por_que_icp(m)], LARANJA)
             linha += 1
         if adicionadas:
-            _nota(ws, linha, f"Adicionadas: copie TIPO até DESCRIÇÃO e cole na {lista} da ICP, na primeira linha vazia da lista (coluna C).")
+            _nota(ws, linha, f"Adicionadas: copie de TIPO até DESCRIÇÃO e cole na {lista} da ICP, na primeira linha vazia da lista (coluna C).")
             linha += 1
             _cab(ws, linha, cab, s, cor="1F4E78")
             linha += 1
             for m in adicionadas:
-                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_final") or 0), centro(m), m.get("desc", ""), m.get("motivo", "")])
+                escrever([tipo(m), codigo(m["codigo"]), _num(m.get("qtd_final") or 0), centro(m), m.get("desc", ""), 0, _num(m.get("qtd_final") or 0),
+                          por_que_icp(m)])
         linha += 2
-    _larguras(ws, [8, 14, 12, 10, 48, 52])
+    _larguras(ws, [8, 14, 12, 10, 48, 14, 14, 60])
 
 
 def gerar_relatorio_xlsx(odi, odd, cabecalho=None, calculo=None, perfil=None, tabelas=None, convencao_postes=None, base=None, projeto="", nomes=None,
