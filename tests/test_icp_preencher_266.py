@@ -395,8 +395,8 @@ def test_rota_exportar_icp(client):
     assert "Mudanças ICP" in wb.sheetnames and "Relatório ODI" in wb.sheetnames
     ws = wb["Mudanças ICP"]
     linhas = [[c.value for c in r] for r in ws.iter_rows()]
-    assert ["TIPO", "CÓDIGO", "QTD", "CENTRO", "DESCRIÇÃO DO MATERIAL", "OBS"] in linhas
-    assert any(isinstance(l[5], str) and l[5].startswith("adicionado") for l in linhas)          # o avulso da ODI aparece, com a OBS
+    assert ["TIPO", "CÓDIGO", "QTD", "CENTRO", "DESCRIÇÃO DO MATERIAL", "VALOR GERADO PELA ICP", "VALOR ALTERADO", "POR QUÊ"] in linhas
+    assert any(l[7] == "A obra usa este material, mas nenhuma estrutura da ICP o gera." for l in linhas)   # o avulso da ODI aparece, com o POR QUÊ (TASK-285)
     sem_pedido = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps({"odi": ODI})})
     assert sem_pedido.status_code == 400 and "Montar Orçamento" in sem_pedido.json()["detail"]
     xlsx = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsx", b"x")}, data={"dados": json.dumps(dados)})
