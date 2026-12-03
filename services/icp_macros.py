@@ -208,7 +208,12 @@ class ICPSimulada:
         """Gerar Material (Macro2): apaga a lista da ODD e cola a DESAT3 filtrada em ODD!C10 (cabeçalho na linha 10)."""
         if not self._local_escolhido("GERAR ODD"):
             return []
-        ultima = max([r for (r, c) in self.ed.valores("ODD", ate=5000, colunas={2, 3, 4, 5, 6}) if r >= 10] or [10])   # a aba tem ~1 milhão de linhas formatadas
+        cols = {2, 3, 4, 5, 6}
+        ultima = max([r for (r, c) in self.ed.valores("ODD", ate=5000, colunas=cols) if r >= 10] or [10])   # a aba tem ~1 milhão de linhas formatadas
+        # TASK-292: `valores` não vê o que ESTE preenchimento já colou (Gerar Material de teste no encaixe da DESAT2, que pode ter dado uma lista mais
+        # longa): sem isto o fim dessa lista ficava na aba, solto depois das linhas em branco (SDEMU1008RD da obra 9101578692)
+        editadas = self.ed._edicoes.get(self.ed.abas.get("ODD"), {}) if "ODD" in self.ed.abas else {}
+        ultima = max([ultima] + [r for (r, c), v in editadas.items() if c in cols and r >= 10 and v is not None])
         self.limpar("ODD", f"C11:G{ultima + 1}")
         cabecalho, dados = self._linhas_filtradas("DESAT3")
         self._colar("ODD", 9, 2, cabecalho[-1:] + dados)
