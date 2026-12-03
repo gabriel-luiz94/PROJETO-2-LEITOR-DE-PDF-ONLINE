@@ -162,7 +162,8 @@ def interpretar_outros(item: dict, ctx: dict = None) -> tuple:
     r = interpretar_linha(texto, operacao, _classico_outros, ctx)
     problemas = [e["msg"] for e in r["erros"]]
     if r["formato"] == "antigo" and not r["erros"]:
-        problemas += _descartes_formato_antigo(texto)
+        from services.anotacao_outros import proteger_hifens
+        problemas += _descartes_formato_antigo(proteger_hifens(texto, ctx))           # TASK-288: nome conhecido com "-" não é aviso
     return [{"ativo": i["ativo"], "qtd": i["qtd"], "operacao": i["operacao"], "origem": "OUTROS"} for i in r["itens"]], problemas
 
 

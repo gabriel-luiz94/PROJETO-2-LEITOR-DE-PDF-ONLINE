@@ -1702,6 +1702,20 @@
         return erro === null && ehPoste(nome, ctx && ctx.convencao_postes) && !/^\*?\d+(?:[.,]\d+)?[-xX]/.test(token);
     }
 
+    // TASK-288: no formato antigo o "-" separa quantidade de ativo ("2-N3"). Um nome/apelido CONHECIDO com hífen ("1-ATR-CERCA-TR(8F)", "2-CE-4_SHU")
+    // é trocado pelo nome oficial antes da separação (com "-" no oficial, vira [nome literal]). Nome desconhecido fica como está.
+    const RE_QTD_NOME_HIFEN = /(^|\s)([*-]?\d+(?:[.,]\d+)?[-xX])([A-Za-z0-9_./]+(?:-[A-Za-z0-9_./]+)+)/g;
+    function protegerHifens(t, ctx) {
+        const nomes = ctx && ctx.nomes, apelidos = (ctx && ctx.apelidos) || {};
+        if (!nomes && !Object.keys(apelidos).length) return t;
+        return t.replace(RE_QTD_NOME_HIFEN, (m0, ini, qtd, nome) => {
+            const base = nome.toUpperCase();
+            const oficial = nomes && nomes.has(base) ? base : (Object.prototype.hasOwnProperty.call(apelidos, base) ? apelidos[base] : null);
+            if (!oficial) return m0;
+            return ini + qtd + (oficial.includes('-') ? `[${oficial}]` : oficial);
+        });
+    }
+
     function interpretarLinha(texto, operacao, classico, ctx) {
         const t = txt(texto).trim(), op = txt(operacao).trim().toUpperCase();
         const r = { formato: 'antigo', itens: [], erros: [] };
@@ -1733,7 +1747,7 @@
                 brutos.push({ ativo: nome, qtd });
             }
         } else {
-            brutos = classico(t).map(i => ({ ativo: i.ativo, qtd: i.qtd }));
+            brutos = classico(protegerHifens(t, ctx)).map(i => ({ ativo: i.ativo, qtd: i.qtd }));
         }
         if (r.erros.length) return r;
         let itens = [];

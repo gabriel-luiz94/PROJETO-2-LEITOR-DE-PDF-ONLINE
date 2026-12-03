@@ -139,6 +139,26 @@ def _resolve_para_poste(token, ctx) -> bool:
     return erro is None and eh_poste(nome, (ctx or {}).get("convencao_postes")) and not re.match(r"^\*?\d+(?:[.,]\d+)?[-xX]", token)
 
 
+_RE_QTD_NOME_HIFEN = re.compile(r"(^|\s)([*-]?\d+(?:[.,]\d+)?[-xX])([A-Za-z0-9_./]+(?:-[A-Za-z0-9_./]+)+)")
+
+
+def proteger_hifens(txt, ctx=None) -> str:
+    """TASK-288: no formato antigo o "-" separa quantidade de ativo ("2-N3"). Um nome/apelido CONHECIDO com hífen ("1-ATR-CERCA-TR(8F)", "2-CE-4_SHU")
+    é trocado pelo nome oficial antes da separação (com "-" no oficial, vira [nome literal]). Nome desconhecido fica como está (e o aviso continua)."""
+    nomes = (ctx or {}).get("nomes") or ()
+    apelidos = (ctx or {}).get("apelidos") or {}
+    if not nomes and not apelidos:
+        return txt
+
+    def troca(m):
+        base = m.group(3).upper()
+        oficial = base if base in nomes else apelidos.get(base)
+        if not oficial:
+            return m.group(0)
+        return m.group(1) + m.group(2) + (oficial if "-" not in oficial else f"[{oficial}]")
+    return _RE_QTD_NOME_HIFEN.sub(troca, txt)
+
+
 def _separar(txt, classico, ctx=None):
     """Divide a linha em itens SEM resolver nomes: (formato, [{"ativo" como digitado, "qtd"}], erros). É a primeira metade do interpretar_linha."""
     r = {"formato": "antigo", "erros": []}
@@ -176,7 +196,7 @@ def _separar(txt, classico, ctx=None):
                 continue
             brutos.append({"ativo": nome, "qtd": qtd})
     else:
-        brutos = [{"ativo": i["ativo"], "qtd": i["qtd"]} for i in classico(txt)]
+        brutos = [{"ativo": i["ativo"], "qtd": i["qtd"]} for i in classico(proteger_hifens(txt, ctx))]
     return r["formato"], brutos, r["erros"]
 
 
