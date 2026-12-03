@@ -3399,6 +3399,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (sem.erros.length) return [];
         const com = pvLinha ? AnotacaoOutros.interpretarLinha(item.ativo, op, _classicoTotalizadora, Object.assign({}, ctxBase, { parametros_estrutura: pvLinha })) : sem;
         const lista = sem.itens.map((it, i) => AtivoStatus.statusDoAtivo(((com.itens[i] || it).ativo), it.ativo, assin, obra, defLinha ? defLinha[AtivoParametros.nomeBase(it.ativo)] : undefined) || null);
+        _marcarSemRegra(lista, item);
         return alinhado ? lista : lista.filter(Boolean);
     }
     // Impressão digital do que decide o vínculo (cabos, linhas de Outros, base, configuração): enquanto não muda, o resultado de `parametrosPorEstrutura`/`defineDeEstruturas`
@@ -3415,8 +3416,36 @@ document.addEventListener('DOMContentLoaded', () => {
     let _cacheVinculo = null;
     function _vinculoCache() {
         const fp = _impressaoVinculo();
-        if (!_cacheVinculo || _cacheVinculo.fp !== fp) _cacheVinculo = { fp, dv: undefined, pv: undefined };
+        if (!_cacheVinculo || _cacheVinculo.fp !== fp) _cacheVinculo = { fp, dv: undefined, pv: undefined, sr: undefined };
         return _cacheVinculo;
+    }
+    /** TASK-286: estrutura sem regra na Vinculação recebeu o TIPO do cabo no parâmetro (CE_4_TR → cabo=X): o parâmetro que veio do vínculo fica INVÁLIDO
+     *  (a linha fica laranja, como se faltasse, e o balão explica). Linha → estruturas: mapa por objeto da linha, refeito junto com o resto do vínculo. */
+    function _semRegraDaLinha(item) {
+        const cfg = window.__vinculacaoConfig;
+        if (!item || !cfg || typeof VinculacaoRegras === 'undefined' || !VinculacaoRegras.estruturasSemRegra) return null;
+        const c = _vinculoCache();
+        if (c.sr === undefined) {
+            c.sr = new WeakMap();
+            const por = VinculacaoRegras.estruturasSemRegra(tableStates.cabos.data, tableStates.outros.data, cfg, _prefixoCaboVinculo, _codigoEstruturaVinculo, _codigosEstruturaVinculo);
+            Object.keys(por).forEach(k => { const row = tableStates.outros.data[Number(k)]; if (row) c.sr.set(row, new Set(por[k].map(x => String(x).toUpperCase()))); });
+        }
+        return c.sr.get(item) || null;
+    }
+    function _marcarSemRegra(lista, item) {
+        let cods = null;
+        try { cods = _semRegraDaLinha(item); } catch (e) { cods = null; }
+        if (!cods) return;
+        lista.forEach(st => {
+            if (!st || !cods.has(String(AtivoParametros.nomeBase(st.ativo)).toUpperCase())) return;
+            st.params.forEach(p => {
+                if (p.origem !== 'vinculo' || p.falta || p.invalido) return;
+                p.invalido = true;
+                p.motivo = 'recebeu o tipo do cabo (' + p.valor + '), não o código: a estrutura não tem regra na Vinculação';
+                st.invalidos += 1;
+            });
+            st.completo = st.faltam === 0 && st.invalidos === 0;
+        });
     }
     function _defineDoVinculo() {                                                         // TASK-170: de onde veio cada parâmetro do `define`
         const cfg = window.__vinculacaoConfig;

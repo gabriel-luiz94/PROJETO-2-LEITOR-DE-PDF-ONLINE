@@ -972,6 +972,16 @@ def parametros_por_linha(cabos, outros, cfg, prefixo_fn, codigo_fn, codigos_fn=N
     return saida
 
 
+def estruturas_sem_regra(cabos, outros, cfg, prefixo_fn, codigo_fn, codigos_fn=None) -> dict:
+    """TASK-286: {linha: [CODIGO…]} — estruturas sem regra na Vinculação cujo parâmetro único recebeu o TIPO do cabo (ex.: CE_4_TR → cabo=X)."""
+    a = analisar(cabos, outros, cfg, prefixo_fn, codigo_fn, codigos_fn)
+    saida = {}
+    for ie, r in sorted(a["estruturas"].items()):
+        if r.get("regra") is None and r["valor_cabo"] and r["parametro"] and not r["parametros"]:
+            saida.setdefault(linha_de(ie), []).append(r["codigo"])
+    return saida
+
+
 def parametros_por_estrutura(cabos, outros, cfg, prefixo_fn, codigo_fn, codigos_fn=None) -> dict:
     """TASK-096: {linha: {CODIGO_DA_ESTRUTURA: {NOME: valor | [valores]}}} — cada estrutura da linha recebe SÓ os parâmetros dela (N1 e N4 do mesmo poste não se misturam)."""
     a = analisar(cabos, outros, cfg, prefixo_fn, codigo_fn, codigos_fn)

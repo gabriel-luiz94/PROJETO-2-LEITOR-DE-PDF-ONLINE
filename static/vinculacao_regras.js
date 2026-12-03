@@ -571,6 +571,18 @@
         return saida;
     }
 
+    /** TASK-286: {linha: [CODIGO…]} — estruturas sem regra na Vinculação cujo parâmetro único recebeu o TIPO do cabo (ex.: CE_4_TR → cabo=X).
+     *  A tela pinta a linha de laranja, como se faltasse o parâmetro. */
+    function estruturasSemRegra(cabos, outros, cfg, prefixoFn, codigoFn, codigosFn) {
+        const a = analisar(cabos, outros, cfg, prefixoFn, codigoFn, codigosFn), saida = {};
+        Object.keys(a.estruturas).sort((x, y) => x - y).forEach(k => {
+            const r = a.estruturas[k];
+            if ((r.regra === null || r.regra === undefined) && r.valor_cabo && r.parametro && !r.parametros)
+                (saida[linhaDe(Number(k))] = saida[linhaDe(Number(k))] || []).push(r.codigo);
+        });
+        return saida;
+    }
+
     /** TASK-096: {linha: {CODIGO_DA_ESTRUTURA: {NOME: valor | [valores]}}} — cada estrutura da linha recebe SÓ os parâmetros dela (N1 e N4 do mesmo poste não se misturam). */
     function parametrosPorEstrutura(cabos, outros, cfg, prefixoFn, codigoFn, codigosFn) {
         const a = analisar(cabos, outros, cfg, prefixoFn, codigoFn, codigosFn), saida = {};
@@ -1134,7 +1146,7 @@
         return erros;
     }
 
-    const api = { planejarVinculosDoMapa, grafoDaRede, posicaoAproximada, ehFicticia, gruposVisuaisDoVao, posteCompletoNoGrafo, postesAtribuidos, parametrosDoCaboNaEstrutura, defineDeEstruturas, vincularPorPoste, RAIO_POSTE_PADRAO, descricaoCabo, normalizarParametros, parametrosPorEstrutura, participaVinculo, avisaVinculo, estruturasFicticiasDe, idUnidade, linhaDe, slotDe, ficticiosDe, codigosDaLinha, derivarCabo, nivelDoCabo, diagnosticoDoCabo, extraCabo, opFicticio, validarConfig, casa, configVazia, normalizarConfig, opBase, infoCabo, infoCaboFicticio, infoEstrutura, podeVincular, podeComOcupantes, estruturasDisponiveis, validarScript, executarScript, analisar, parametrosPorLinha, achados, ehCaboValido };
+    const api = { planejarVinculosDoMapa, grafoDaRede, posicaoAproximada, ehFicticia, gruposVisuaisDoVao, posteCompletoNoGrafo, postesAtribuidos, parametrosDoCaboNaEstrutura, defineDeEstruturas, vincularPorPoste, RAIO_POSTE_PADRAO, descricaoCabo, normalizarParametros, parametrosPorEstrutura, estruturasSemRegra, participaVinculo, avisaVinculo, estruturasFicticiasDe, idUnidade, linhaDe, slotDe, ficticiosDe, codigosDaLinha, derivarCabo, nivelDoCabo, diagnosticoDoCabo, extraCabo, opFicticio, validarConfig, casa, configVazia, normalizarConfig, opBase, infoCabo, infoCaboFicticio, infoEstrutura, podeVincular, podeComOcupantes, estruturasDisponiveis, validarScript, executarScript, analisar, parametrosPorLinha, achados, ehCaboValido };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.VinculacaoRegras = api;
 })(typeof window !== 'undefined' ? window : globalThis);

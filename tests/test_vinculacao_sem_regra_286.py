@@ -37,3 +37,31 @@ def test_js_igual():
     got = json.loads(rr.stdout)[0]["a"]["estruturas"]
     _c, _o, a = _a("12600D, CE_4_TR")
     assert {float(k): v for k, v in got.items()} == {float(k): v for k, v in a["estruturas"].items()}
+
+
+_JS_SR = """
+const v = require(%(v)s); const e = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const primeiro = t => (String(t || '').trim() ? String(t).replace(/,/g, ' ').trim().split(/\s+/)[0].toUpperCase() : '');
+const codigos = a => String(a || '').split(',').map(x => x.trim().toUpperCase()).slice(1);
+const codEst = (a) => { const c = codigos(a); return c.length ? c[0] : primeiro(a); };
+console.log(JSON.stringify(v.estruturasSemRegra(e.cabos, e.outros, e.cfg, primeiro, codEst, codigos)));
+"""
+
+
+def test_estruturas_sem_regra_por_linha_python_igual_js():
+    cabos = [cabo("A35P", 0, 100, [0]), cabo("A35P", 200, 300, [1])]
+    outros = [poste(100, "12600D, CE_4_TR"), poste(300, "12600D, N3")]
+    py = vr.estruturas_sem_regra(copy.deepcopy(cabos), copy.deepcopy(outros), CFG, primeiro, cod_est, codigos)
+    assert py == {0: ["CE_4_TR"]}
+    if NODE:
+        rr = subprocess.run([NODE, "-e", _JS_SR % {"v": json.dumps(os.path.join(config.STATIC_DIR, "vinculacao_regras.js"))}],
+                            input=json.dumps({"cabos": cabos, "outros": outros, "cfg": CFG}), capture_output=True, text=True, timeout=30)
+        assert rr.returncode == 0, rr.stderr
+        assert {int(k): v for k, v in json.loads(rr.stdout).items()} == py
+
+
+def test_tela_marca_o_parametro_do_vinculo_como_invalido():
+    js = open(os.path.join(config.STATIC_DIR, "resumo.js"), encoding="utf-8").read()
+    i = js.index("function _statusParametrosDaLinha(")
+    assert "_marcarSemRegra(lista, item);" in js[i:i + 1500]
+    assert "p.origem !== 'vinculo'" in js and "a estrutura não tem regra na Vinculação" in js and "sr: undefined" in js
