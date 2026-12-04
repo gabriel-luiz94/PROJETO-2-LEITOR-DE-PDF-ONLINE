@@ -3410,8 +3410,8 @@ document.addEventListener('DOMContentLoaded', () => {
         let base = null; try { base = orcamentoBaseData; } catch (e) { /* base ainda não declarada */ }
         const lista = (l, campos) => l.map(r => r ? campos.map(k => { const v = r[k]; return Array.isArray(v) ? v.join('.') : (v && typeof v === 'object' ? JSON.stringify(v) : (v == null ? '' : v)); }).join('|') : '').join('\n');
         return [_idObj(cfg), cfg ? _idObj(cfg.postes) : 0, _idObj(base), base ? base.length : 0, localStorage.getItem('projeto_selecionado') || '',
-            lista(tableStates.cabos.data, ['ativo', 'operacao', 'vinculoEstruturas', 'vinculoPostes', 'vinculoOrigem', 'congelada', 'fases', 'tensao', 'nivel', 'textoOriginal', 'estruturasFicticias', 'cabosFicticios', 'cabosFicticiosSlots']),
-            lista(tableStates.outros.data, ['ativo', 'operacao', 'congelada', 'cabosFicticiosSlots', 'cabosFicticios', 'origemAvulso'])].join('##');
+            lista(tableStates.cabos.data, ['ativo', 'operacao', 'vinculoEstruturas', 'vinculoPostes', 'vinculoOrigem', '_geo', '_geoTipo', '_mapaTopologia', 'comentario', 'congelada', 'fases', 'tensao', 'nivel', 'textoOriginal', 'estruturasFicticias', 'cabosFicticios', 'cabosFicticiosSlots']),
+            lista(tableStates.outros.data, ['ativo', 'operacao', 'entidade', '_poste', '_mapaId', '_mapaPosteRef', 'grupoDecl', 'grupoDe', 'comentario', 'congelada', 'cabosFicticiosSlots', 'cabosFicticios', 'origemAvulso'])].join('##');
     }
     let _cacheVinculo = null;
     function _vinculoCache() {
@@ -7710,8 +7710,81 @@ function avaliarTot(texto, origem) {
     if (r.erroParametros) return { desc: r.erroParametros, naoEncontrado: false, avisoParametros: true };
     return { desc: r.desc, naoEncontrado: false, avisoParametros: false };
 }
+const PARAMS_DO_POSTE = 'sugerir_parametros_do_poste';
+
+function sugestoesParametrosDoPoste(input, ativo) {
+    if (document.getElementById('cfg-params-do-poste')?.getAttribute('aria-checked') !== 'true') return null;
+    const linha = input.dataset.parIdx ?? input.dataset.linhaOutros;
+    const idx = linha == null || linha === '' ? -1 : Number(linha);
+    const VR = window.VinculacaoRegras;
+    const { cabos: { data: cabos }, outros: { data: outros } } = tableStates;
+    const cache = _vinculoCache();
+    if (!cache.grafo) cache.grafo = VR.grafoDaRede(cabos, outros, _codigoEstruturaVinculo, _codigosEstruturaVinculo,
+        ehPosteNoMapa);
+    const grafo = cache.grafo, no = grafo.nosPorLinha.get(idx) || (input.dataset.linhaPontoParams != null
+        ? grafo.nosPorLinha.get(Number(input.dataset.linhaPontoParams)) : null);
+    const cfg = window.__vinculacaoConfig || VR.configVazia();
+    const nomeAtivo = String(ativo || '').toUpperCase();
+    const nomePonto = n => {
+        const l = n.poste ?? n.linhas[0];
+        const grupo = outros[l]?.grupoDe && outros.find(r => r && r.grupoDecl && r.gid === outros[l].grupoDe);
+        return (grupo && window.GruposLinhas?.nomeDoPonto(grupo)) || 'P' + (l + 1);
+    };
+    const e = VR.infoEstrutura(nomeAtivo, cfg);
+    const mesmoAtivo = ie => VR.linhaDe(ie) === idx &&
+        VR.codigosDaLinha(outros[idx], _codigoEstruturaVinculo, _codigosEstruturaVinculo)[VR.slotDe(ie)]?.toUpperCase() === nomeAtivo;
+    const opcoes = [];
+    if (no) {
+        for (const ic of no.cabos) {
+            const c = cabos[ic];
+            if (!c) continue;
+            const info = VR.infoCabo(_prefixoCaboVinculo(c.ativo) || '', c.operacao, cfg, VR.extraCabo(c, cfg.dicionario_cabos));
+            const ligado = (c.vinculoEstruturas || []).some(mesmoAtivo);
+            const destino = grafo.cabosDoMapa.get(ic)?.ids.map(id => grafo.nos.get(id)).find(n => n && n !== no);
+            const op = { I: 'Instalar', R: 'Remover', M: 'Reaplicar', F: 'Fictício' }[String(c.operacao || '').replace('*', '').toUpperCase()];
+            const detalhe = [info.nivel, op, destino && nomePonto(destino), ligado ? 'Vinculado ao ativo' : 'No poste'].filter(Boolean).join(' · ');
+            opcoes.push({ info, detalhe, ligado });
+        }
+        for (const ie of no.estruturas) {
+            const r = outros[VR.linhaDe(ie)], k = VR.slotDe(ie);
+            const est = VR.codigosDaLinha(r, _codigoEstruturaVinculo, _codigosEstruturaVinculo)[k];
+            for (const cabo of VR.ficticiosDe(r, k)) {
+                const info = VR.infoCaboFicticio(cabo, est, 'F', cfg);
+                const ligado = mesmoAtivo(ie);
+                opcoes.push({ info, detalhe: [info.nivel, 'Fictício', ligado ? 'Vinculado ao ativo' : 'No poste'].filter(Boolean).join(' · '), ligado });
+            }
+        }
+        opcoes.sort((a, b) => Number(b.ligado) - Number(a.ligado));
+    }
+    const postes = no && no.poste != null ? postesDaLinhaVinculo(outros[no.poste].ativo) : [];
+    return p => {
+        const nome = p.nome.toUpperCase(), fonte = e.parametros?.find(x => x.nome === nome)?.fonte;
+        if (!/^POSTE\d*$|^(?:TIPOCABO|CABO(?:MT|BT)?)\d*$/.test(nome) && !fonte && e.parametro !== nome) return null;
+        const mensagem = no ? 'Sem opção compatível neste ponto.' : 'Esta linha ainda não está associada a um ponto.';
+        const aceito = valor => valor && (p.aberto || p.valores.includes(valor) ||
+            p.mascaras?.some(m => !m.startsWith('!') && m.split('|').some(padrao => AtivoParametros.casarPadrao(padrao, valor))));
+        const vistos = new Set(), valores = [];
+        const incluir = (candidatos, detalhe) => {
+            const valor = candidatos.find(aceito);
+            if (valor && !vistos.has(valor)) { vistos.add(valor); valores.push({ valor, detalhe }); }
+        };
+        if (/^POSTE/.test(nome)) postes.forEach(poste => incluir([poste], nomePonto(no)));
+        else for (const { info, detalhe } of opcoes) {
+            const nivel = /^CABO(MT|BT)/.exec(nome)?.[1];
+            if (nivel && info.nivel !== nivel) continue;
+            if (fonte === 'valor_cabo' || /^TIPOCABO/.test(nome) || (!fonte && e.parametro === nome && !/^CABO/.test(nome)))
+                incluir([info.valor_cabo], detalhe);
+            else if (fonte === 'descricao') incluir([info.descricao], detalhe);
+            else if (fonte === 'ativo') incluir([info.codigo], detalhe);
+            else incluir(p.valores.includes(info.codigo) ? [info.codigo, info.descricao] : [info.descricao, info.codigo], detalhe);
+        }
+        return { valores, mensagem, titulo: no ? (/^POSTE/.test(nome) ? 'Poste de ' : 'Cabos de ') + nomePonto(no) : null };
+    };
+}
+
 // TASK-122: ao digitar "(" na coluna Ativo de Outros, mostra os parâmetros aceitos do ativo (ou "ativo sem parâmetros declarados" / "ativo não encontrado")
 if (window.AtivoDica) window.AtivoDica.iniciar({
+    sugestoes: sugestoesParametrosDoPoste,
     base: () => orcamentoBaseData,
     projeto: () => localStorage.getItem('projeto_selecionado') || '',
     carregarBase: () => carregarBaseOrcamento(),
@@ -7749,6 +7822,7 @@ function _gravarParametroNoTexto(texto, i, nomeParam, valor) {
     return window.AtivoItens.gravarParametro(texto, i, nomeParam, valor, nome => c && AD.dica(nome, c), AD.aplicarValor);
 }
 if (window.AtivoBalao && window.AtivoItens) window.AtivoBalao.iniciar({
+    sugestoes: sugestoesParametrosDoPoste,
     itens: input => { const idx = Number(input.dataset.parIdx); return _itensDoBalao(tableStates.outros.data[idx], idx); },
     dica: nome => { try { const c = window.AtivoDica && window.AtivoDica.contextoAtual(); return c ? window.AtivoDica.dica(nome, c) : null; } catch (e) { return null; } },
     origens: (input, ativo) => {
@@ -8573,6 +8647,22 @@ window.handleTotPaste = function(e, index) {
         const pintar = () => chave.setAttribute('aria-checked', ocultarParametrosLigado() ? 'true' : 'false');
         pintar();
         chave.addEventListener('click', () => { window.definirOcultarParametros(!ocultarParametrosLigado()); pintar(); });         // botão (não checkbox): preferência de tela, não marca o projeto como alterado
+    })();
+
+    (function ligarChaveParametrosDoPoste() {
+        const chave = document.getElementById('cfg-params-do-poste');
+        if (!chave) return;
+        function restaurar() {
+            try { chave.setAttribute('aria-checked', String(localStorage.getItem(PARAMS_DO_POSTE) === '1')); } catch (e) { /* sem storage */ }
+        }
+        restaurar();
+        window.addEventListener('storage', e => { if (e.key === PARAMS_DO_POSTE) restaurar(); });
+        chave.addEventListener('click', () => {
+            const ligado = chave.getAttribute('aria-checked') !== 'true';
+            chave.setAttribute('aria-checked', String(ligado));
+            try { localStorage.setItem(PARAMS_DO_POSTE, ligado ? '1' : '0'); } catch (e) { /* vale nesta janela */ }
+            window.AtivoBalao?.fechar(false);
+        });
     })();
 
     (function ligarChaveCoresParametros() {

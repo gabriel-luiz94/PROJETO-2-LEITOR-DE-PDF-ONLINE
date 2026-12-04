@@ -16,6 +16,10 @@ Dentro de cada seção, LM vem antes de LV. Os parâmetros (entre parênteses) s
 
 **Problema conhecido:** `static/vinculacao_regras.js` `normalizarConfig` não preserva `exportacao` (o Python preserva). Salvar a Vinculação pode descartar o perfil de exportação do projeto. [TASK-257](tasks/TASK-257-30-11-2026.md).
 
+## Sugestões de parâmetros pelo poste · TASK-296
+
+A opção global **Usar dados do poste** no Resumo limita as sugestões de parâmetros de rede ao ponto da linha, inclusive cabos fictícios. Funciona no balão e na dica ao digitar. [TASK-296](tasks/TASK-296-04-12-2026.md).
+
 ## Nomes dos arquivos exportados no Resultado · TASK-295
 
 O PDF do SAP usa `NOTA_<número>_ORÇAMENTO.pdf`. A exportação da ICP baixa a planilha preenchida e o relatório detalhado separadamente, com o número da nota em ambos. [TASK-295](tasks/TASK-295-04-12-2026.md).

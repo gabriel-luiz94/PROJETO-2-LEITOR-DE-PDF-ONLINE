@@ -29,14 +29,15 @@
         const escritos = AD.lerPedido(AI.conteudo(it.params), d.params.map(p => p.nome)).valores;
         const orig = {};                                                                                    // o que vale hoje em cada parâmetro (e de onde vem), do status que já veio com o item
         if (it.status && it.status.params) it.status.params.forEach(q => { orig[String(q.nome).toUpperCase()] = { valor: q.falta || q.invalido ? null : q.valor, rotulo: raiz.AtivoStatus ? raiz.AtivoStatus.rotuloOrigem(q.origem, q.detalhe) : '' }; });
+        const sugestoes = cfg.sugestoes?.(S.input, d.ativo);
         return {
             d, it, params: editaveis.map(p => {
                 const N = p.nome.toUpperCase(), escrito = escritos[N], o = orig[N];
-                return { nome: p.nome, padrao: p.padrao, valores: p.valores.slice(), aberto: p.aberto !== false, atual: escrito != null && escrito !== '' ? escrito : (o ? o.valor : null), manual: escrito != null && escrito !== '', rotulo: escrito ? 'manual' : (o ? o.rotulo : '') };
+                return { nome: p.nome, padrao: p.padrao, local: sugestoes?.(p), valores: p.valores.slice(), aberto: p.aberto !== false, atual: escrito != null && escrito !== '' ? escrito : (o ? o.valor : null), manual: escrito != null && escrito !== '', rotulo: escrito ? 'manual' : (o ? o.rotulo : '') };
             })
         };
     }
-    const opcoes = p => { const l = p.valores.map(v => ({ v, padrao: p.padrao != null && String(p.padrao).toUpperCase() === String(v).toUpperCase() })); l.push({ custom: true }); return l; };          // a última linha é sempre «✎ digitar outro valor…»
+    const opcoes = p => { if (p.local) return p.local.valores.map(o => ({ v: o.valor, detalhe: o.detalhe })); const l = p.valores.map(v => ({ v, padrao: p.padrao != null && String(p.padrao).toUpperCase() === String(v).toUpperCase() })); l.push({ custom: true }); return l; };          // a última linha é sempre «✎ digitar outro valor…»
     /** Ao chegar num parâmetro: realça o valor atual (ou o padrão); se o valor atual não está na lista, ele vem escrito na linha «digitar». */
     function posicionar(p) {
         const k = valorInicial(p);
@@ -94,10 +95,12 @@
                     const val = p.atual == null ? '<span class="f">⚠ escolha…</span>' : `<span class="v">✓ ${esc(p.atual)}</span>`;
                     h += `<div class="ab-p${k === S.p ? ' on' : ''}" data-p="${k}"><b>${esc(p.nome)}</b>${val}<span class="ab-r m">${esc(p.rotulo || (p.atual == null ? 'a preencher' : ''))}</span></div>`;
                     if (k === S.p) {
-                        h += '<div class="ab-vals">';
+                        h += p.local ? '<div class="ab-vals ab-vals-poste">' : '<div class="ab-vals">';
+                        if (p.local?.titulo && p.local.valores.length) h += `<div class="ab-h">${esc(p.local.titulo)}</div>`;
+                        if (p.local && !p.local.valores.length) h += `<div class="ab-vazio">${esc(p.local.mensagem)}</div>`;
                         opcoes(p).forEach((o, j) => {
                             if (o.custom) h += `<div class="ab-v${j === S.v ? ' on' : ''}" data-v="${j}">✎ <input class="ab-in" type="text" placeholder="digitar outro valor…" value="${esc(S.livre || '')}" autocomplete="off" spellcheck="false"></div>`;
-                            else h += `<div class="ab-v${j === S.v ? ' on' : ''}" data-v="${j}">${esc(o.v)}${o.padrao ? '<span class="m"> padrão</span>' : ''}</div>`;
+                            else h += `<div class="ab-v${j === S.v ? ' on' : ''}" data-v="${j}">${esc(o.v)}${o.padrao ? '<span class="m"> padrão</span>' : ''}${o.detalhe ? `<span class="ab-r m"> ${esc(o.detalhe)}</span>` : ''}</div>`;
                         });
                         h += '</div>';
                     }
@@ -186,6 +189,7 @@
         const pd = paramsDe(S.i);
         if (!pd.params || !pd.params.length) return;
         const n = opcoes(pd.params[S.p]).length;
+        if (!n) return;
         S.v = (S.v + passo + n) % n;
         S.focoLivre = !!opcoes(pd.params[S.p])[S.v].custom;
         desenhar();
@@ -234,7 +238,7 @@
         if (k.length === 1) {                                                                              // escrever direto: o caractere vai para a linha «✎ digitar outro valor…» do parâmetro
             consumir();
             const pd = paramsDe(S.i);
-            if (pd.params && pd.params.length) { const l = opcoes(pd.params[S.p]); S.v = l.findIndex(o => o.custom); S.livre = k; S.focoLivre = true; desenhar(); }
+            if (pd.params && pd.params.length && !pd.params[S.p].local) { const l = opcoes(pd.params[S.p]); S.v = l.findIndex(o => o.custom); S.livre = k; S.focoLivre = true; desenhar(); }
         }
     }
 

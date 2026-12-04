@@ -538,6 +538,9 @@
         .ab-balao .v { color: #3fb950; } .ab-balao .f { color: #d29922; } .ab-balao .m { color: #8b949e; } .ab-balao u { text-decoration: underline dotted; }
         .ab-balao .ab-vals { margin: 2px 0 4px 104px; border: 1px solid #30363d; border-radius: 8px; background: #010409; padding: 3px; width: 280px; }
         .ab-balao .ab-v { padding: 4px 9px; border-radius: 5px; cursor: pointer; } .ab-balao .ab-v.on { background: #1f6feb; color: #fff; } .ab-balao .ab-v.on .m { color: #dbe9ff; }
+        .ab-balao .ab-vals-poste { width: auto; }
+        .ab-balao .ab-vals-poste .ab-v { overflow-wrap: anywhere; }
+        .ab-balao .ab-vals-poste .ab-r { display: block; margin: 0; text-align: left; }
         .ab-balao .ab-in { background: transparent; border: none; outline: none; color: inherit; font: inherit; width: 90%; }
         .ab-balao .ab-vazio { padding: 8px 10px; color: #8b949e; }
         .ab-balao .ab-ft { border-top: 1px solid #21262d; margin-top: 6px; padding: 6px 6px 0; color: #8b949e; font-size: 11.5px; }
@@ -859,6 +862,7 @@
                         <details class="painel-avancado" id="cfg-avancado" open><summary>Avançado</summary>
                             <div class="painel-linha cfg-chave" title="Verde = todos os parâmetros do ativo preenchidos · Laranja = falta algum. Só na tela, não altera dados nem relatórios."><button type="button" class="cfg-switch" id="cfg-colorir-params" role="switch" aria-checked="false" aria-label="Colorir ativos por parâmetros"><i></i></button><span>Colorir ativos por parâmetros</span></div>
                             <div class="painel-linha cfg-chave" title="Ao sair da linha, o ativo mostra só o nome (PR(D,X) vira PR). Passe o mouse para ver os parâmetros; o que foi preenchido à mão aparece como manual. Só na tela, não altera dados nem relatórios."><button type="button" class="cfg-switch" id="cfg-ocultar-params" role="switch" aria-checked="false" aria-label="Ocultar parâmetros ao sair da linha"><i></i></button><span>Ocultar parâmetros ao sair da linha</span></div>
+                            <div class="painel-linha cfg-chave" title="Limita as sugestões de poste e cabo aos ativos do ponto no mapa."><button type="button" class="cfg-switch" id="cfg-params-do-poste" role="switch" aria-checked="false" aria-label="Usar dados do poste"><i></i></button><span>Usar dados do poste</span></div>
                             <div class="cfg-nota">Verde = todos os parâmetros preenchidos · Laranja = falta algum. Só na tela.</div>
                         </details>
                     </section>

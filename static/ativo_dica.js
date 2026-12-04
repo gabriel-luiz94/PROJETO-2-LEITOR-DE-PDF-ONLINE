@@ -315,7 +315,7 @@
         const p = parametrosEditaveis(d).find(x => x.nome.toUpperCase() === N);
         if (!p) return [];
         const digitado = String((valoresEscritos(input.value, input.selectionStart, d) || {})[N] || '').trim().toUpperCase();
-        const todos = p.valores.slice();
+        const todos = p.local ? p.local.valores.map(o => o.valor) : p.valores.slice();
         if (!digitado || todos.some(v => String(v).toUpperCase() === digitado)) return todos;
         const ini = todos.filter(v => String(v).toUpperCase().startsWith(digitado)), inc = todos.filter(v => !String(v).toUpperCase().startsWith(digitado) && String(v).toUpperCase().includes(digitado));
         return ini.concat(inc);
@@ -414,13 +414,20 @@
                         const it = doc.createElement('div'); it.className = 'dp-item' + (st && st.valorI === k ? ' sel' : '');
                         const vs = doc.createElement('span'); vs.className = 'dp-v'; vs.textContent = v; it.appendChild(vs);
                         const det = [];
-                        if (p.padrao != null && String(p.padrao).toUpperCase() === String(v).toUpperCase()) det.push('padrão');
+                        const doPoste = p.local?.valores.find(o => o.valor === v);
+                        if (doPoste?.detalhe) det.push(doPoste.detalhe);
+                        if (!p.local && p.padrao != null && String(p.padrao).toUpperCase() === String(v).toUpperCase()) det.push('padrão');
                         if (String(escritos[N] || '').toUpperCase() === String(v).toUpperCase()) det.push('escrito');
                         if (det.length) { const ds = doc.createElement('span'); ds.className = 'dp-d'; ds.textContent = det.join(' · '); it.appendChild(ds); }
                         it.addEventListener('click', () => { if (st) st.valorI = k; aceitar(input); });
                         caixa.appendChild(it);
                     });
-                    // SEMPRE há uma linha para digitar: o usuário chega nela (↓) e escreve o valor que quiser (mesmo fora da lista)
+                    if (p.local) {
+                        if (vis.length === 0) {
+                            const vazio = doc.createElement('div'); vazio.className = 'dp-mask'; vazio.textContent = p.local.mensagem; caixa.appendChild(vazio);
+                        }
+                        return;
+                    }
                     const dig = doc.createElement('div'); dig.className = 'dp-item dp-digitar' + (st && st.valorI === vis.length ? ' sel' : '');
                     const txtDigitado = String(escritos[N] || '').trim();
                     const dv = doc.createElement('span'); dv.className = 'dp-v'; dv.textContent = txtDigitado && !vis.some(v => String(v).toUpperCase() === txtDigitado.toUpperCase()) ? `✎ usar "${txtDigitado}"` : '✎ digitar outro valor…'; dig.appendChild(dv);
@@ -432,7 +439,7 @@
                     const sel = caixa.querySelector('.dp-item.sel'); if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
                 }
             });
-            const rod = doc.createElement('div'); rod.className = 'dp-rod'; rod.textContent = '↑↓ valores (ou a linha de digitar) · Enter/Tab aceita e avança · Shift+Tab volta · Esc fecha'; caixa.appendChild(rod);
+            const rod = doc.createElement('div'); rod.className = 'dp-rod'; rod.textContent = '↑↓ valores · Enter/Tab aceita e avança · Shift+Tab volta · Esc fecha'; caixa.appendChild(rod);
         }
         dicaVez = d;
         const r = input.getBoundingClientRect();
@@ -455,7 +462,10 @@
         }
         if (!st || st.input !== input) st = { input, nome: null, manual: false, valorI: null, auto: false };
         alvo = input;
-        desenhar(input, dica(c.nome, contexto()));
+        const d = dica(c.nome, contexto());
+        const sugestoes = cfg.sugestoes?.(input, d.ativo);
+        if (sugestoes && d.tipo === 'parametros') d.params = d.params.map(p => ({ ...p, local: sugestoes(p) }));
+        desenhar(input, d);
     }
 
     function iniciar(opcoes) {
@@ -482,12 +492,13 @@
             if (!dentro(e) || e.ctrlKey || e.metaKey || e.altKey) return;
             const input = e.target;
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                const N = nomeAtual(input, dicaVez), n = valoresVisiveis(input, dicaVez, N).length + 1;          // + a linha "digitar"
-                if (!N) return;
+                const N = nomeAtual(input, dicaVez), local = parametrosEditaveis(dicaVez).find(p => p.nome.toUpperCase() === N)?.local;
+                const n = valoresVisiveis(input, dicaVez, N).length + (local ? 0 : 1);
+                if (!N || !n) return;
                 e.preventDefault(); e.stopImmediatePropagation(); tocouTeclas = true;
                 st.auto = false;
                 st.valorI = st.valorI === null ? (e.key === 'ArrowDown' ? 0 : n - 1) : (st.valorI + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
-                if (st.valorI === n - 1) { st.nome = N; st.manual = true; irParaParametro(input, dicaVez, N); }       // chegou na linha "digitar": o cursor vai para o fim do valor, é só escrever
+                if (!local && st.valorI === n - 1) { st.nome = N; st.manual = true; irParaParametro(input, dicaVez, N); }       // chegou na linha "digitar": o cursor vai para o fim do valor, é só escrever
                 desenhar(input, dicaVez);
             } else if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault(); e.stopImmediatePropagation(); tocouTeclas = true;
