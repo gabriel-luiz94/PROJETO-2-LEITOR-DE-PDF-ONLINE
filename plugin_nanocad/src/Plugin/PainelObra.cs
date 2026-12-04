@@ -298,7 +298,8 @@ namespace OrcamentoNanoCAD.UI
             _novoCaboLeitura.Visible = _novoOutrosLeitura.Visible = !s.Obra.RevisaoEmPontos;
             _botoesConstruir.Visible = manual || s.Obra.RevisaoEmPontos;
             _modoManual.Visible = manual;
-            _editorManual.Visible = _rodapeManual.Visible = manual;
+            _editorManual.Visible = manual;
+            _rodapeManual.Visible = manual || s.Obra.RevisaoEmPontos;
             _detalhe.Visible = !manual;
             if (manual || s.Obra.RevisaoEmPontos)
             {
@@ -564,11 +565,12 @@ namespace OrcamentoNanoCAD.UI
             int total = novas.Count + pontosNovos.Count + cabosNovos.Count;
             if (total == 0) { _entregaManual.Text = "Nenhuma anotação nova para enviar."; return; }
             var obra = new Obra { Projeto = atual.Projeto, Nome = atual.Nome, Modo = atual.Modo, AlturaTexto = atual.AlturaTexto,
+                LeituraCadSuite = atual.LeituraCadSuite, LeituraCombinada = atual.LeituraCombinada,
                 RegrasDaRede = s.Regras, AjustesVinculo = atual.AjustesVinculo,
                 Postes = atual.Postes.Where(novas.Contains).ToList(), Vaos = atual.Vaos.Where(novas.Contains).ToList(),
                 Avulsos = atual.Avulsos.Where(novas.Contains).ToList(), PontosMapa = pontosNovos, CabosMapa = cabosNovos };
             var env = new JObj().Set("formato", ObraArquivo.Formato).Set("versao", ObraArquivo.Versao)
-                .Set("tipo", "obra").Set("projeto", obra.Projeto).Set("dados", ObraArquivo.Dados(obra));
+                .Set("tipo", "obra").Set("projeto", obra.Projeto).Set("dados", ObraArquivo.Dados(obra, paraMapa: true));
             string conteudo = Json.Escrever(env, false);
             if (s.LoteAnotacoes == null || s.ConteudoAnotacoes != conteudo)
             {

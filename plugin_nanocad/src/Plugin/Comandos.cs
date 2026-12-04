@@ -1003,18 +1003,8 @@ namespace OrcamentoNanoCAD
         /// Devolve o caminho do projeto (null = não gravou o arquivo).</summary>
         private static string SalvarProjeto(Sessao s)
         {
-            s.Obra.SalvoEm = Agora();
-            if (string.IsNullOrEmpty(s.Obra.Desenho) || s.DesenhoSalvo) s.Obra.Desenho = s.Doc.Name;
             string arq = s.ArquivoObra;
             JObj existente = ProjetoArquivo.LerArquivo(arq);
-            if (existente != null && s.Obra.NumeroObra == null) ProjetoArquivo.LerTrabalho(existente, s.Obra);   // nome/número que o programa guardou
-            if (arq != null && s.Obra.NumeroObra == null)
-            {
-                // primeira vez: nome e número de obra do projeto (o número vai para o REC)
-                using (TelaProjeto t = new TelaProjeto(s.Obra, arq))
-                    if (Application.ShowModalDialog(t) == DialogResult.OK) { s.Obra.Nome = t.Nome; s.Obra.NumeroObra = t.Numero; }
-                    else s.Obra.NumeroObra = s.Obra.NumeroObra ?? "";
-            }
             string conflito = ProjetoArquivo.Conflito(existente);
             if (conflito != null && MessageBox.Show(conflito + "\n\nGravar as linhas do desenho no projeto? (SAP, resultado, nome e número do projeto continuam.)",
                                                     "OrçaCore — salvar projeto", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -1022,9 +1012,26 @@ namespace OrcamentoNanoCAD
                 Aplicacao.Msg("Projeto não gravado (as linhas do OrçaCore foram mantidas).");
                 return null;
             }
+            if (existente != null && s.Obra.NumeroObra == null) ProjetoArquivo.LerTrabalho(existente, s.Obra);
+            if (arq != null && s.Obra.NumeroObra == null)
+            {
+                using (TelaProjeto t = new TelaProjeto(s.Obra, arq))
+                {
+                    if (Application.ShowModalDialog(t) != DialogResult.OK)
+                    {
+                        Aplicacao.Msg("Salvamento cancelado.");
+                        return null;
+                    }
+                    s.Obra.Nome = t.Nome;
+                    s.Obra.NumeroObra = t.Numero;
+                }
+            }
+            s.Obra.SalvoEm = Agora();
+            if (string.IsNullOrEmpty(s.Obra.Desenho) || s.DesenhoSalvo) s.Obra.Desenho = s.Doc.Name;
             JObj env = ProjetoArquivo.Montar(s.Obra, existente, DateTime.UtcNow);
             string json = Json.Escrever(env, true);
             PersistenciaDwg.GravarNoDwg(s.Doc, json);
+            if (arq != null) ProjetoArquivo.GravarAtomico(arq, json + "\n");
             s.Modificada = false;
             s.Atualizar();
             if (arq == null)
@@ -1032,7 +1039,6 @@ namespace OrcamentoNanoCAD
                 Aplicacao.Msg("Obra salva no DWG. O desenho ainda não tem arquivo: salve o DWG e salve de novo para gerar o projeto .obra.");
                 return null;
             }
-            ProjetoArquivo.GravarAtomico(arq, json + "\n");
             Aplicacao.Msg("Projeto salvo em " + arq + " (abra no OrçaCore em 📁 Projeto → Abrir, ou use 🌐). Salve o DWG para guardar a cópia interna.");
             return arq;
         }

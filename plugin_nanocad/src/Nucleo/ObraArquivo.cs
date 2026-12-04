@@ -19,7 +19,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public const string Formato = "leitor-obra";
         public const int Versao = 1;
         public const int VersaoCad = 1;
-        public const string VersaoPlugin = "0.19.8";
+        public const string VersaoPlugin = "0.19.10";
         private const int MaxPontosGeo = 60;
 
         public static string NomeDoArquivo(string desenho)
@@ -97,7 +97,7 @@ namespace OrcamentoNanoCAD.Nucleo
             return linha;
         }
 
-        public static JObj Dados(Obra obra)
+        public static JObj Dados(Obra obra, bool paraMapa = false)
         {
             List<Elemento> elementosCabos, elementosOutros;
             ElementosDasLinhas(obra, out elementosCabos, out elementosOutros);
@@ -147,8 +147,54 @@ namespace OrcamentoNanoCAD.Nucleo
             cabos.AddRange(obra.CabosMapa.SelectMany(MapaManual.LinhasDoCabo));
             if (obra.RegrasDaRede != null && (obra.AjustesVinculo.Count > 0 || obra.PontosMapa.Count > 0 || obra.CabosMapa.Count > 0))
                 new RedeRevisao(obra, obra.RegrasDaRede).Escrever(cabos);
+            if (paraMapa && obra.LeituraCombinada && obra.RevisaoEmPontos) AgruparPontosLidos(d, elementosOutros);
             d.Set("totalizadora", new List<object>());
             return d;
+        }
+
+        private static void AgruparPontosLidos(JObj dados, List<Elemento> elementosOutros)
+        {
+            List<object> outros = dados.Lista("outros");
+            var grupos = Enumerable.Range(0, elementosOutros.Count).Where(i => elementosOutros[i] is Poste)
+                .ToLookup(i => elementosOutros[i].IrmaoDe ?? elementosOutros[i].Numero);
+            var agrupados = new List<object>();
+            var novosIndices = new int[outros.Count];
+            for (int i = 0; i < outros.Count; i++)
+            {
+                Poste p = i < elementosOutros.Count ? elementosOutros[i] as Poste : null;
+                if (p == null)
+                {
+                    novosIndices[i] = agrupados.Count;
+                    agrupados.Add(outros[i]);
+                    continue;
+                }
+
+                string nome = p.IrmaoDe ?? p.Numero;
+                var membros = grupos[nome];
+                if (membros.First() != i) continue;
+                string gid = "plug-leitura-" + i.ToString(CultureInfo.InvariantCulture);
+                agrupados.Add(new JObj().Set("entidade", "0").Set("ativo", "@" + nome)
+                    .Set("operacao", p.Operacao == "F" ? "I" : p.Operacao).Set("grupoDecl", true).Set("congelada", true).Set("gid", gid));
+                foreach (int membro in membros)
+                {
+                    novosIndices[membro] = agrupados.Count;
+                    agrupados.Add(((JObj)outros[membro]).Set("grupoDe", gid));
+                }
+            }
+            dados.Set("outros", agrupados);
+
+            foreach (JObj cabo in dados.Lista("cabos").OfType<JObj>())
+                foreach (string campo in new[] { "vinculoPostes", "vinculoEstruturas" })
+                {
+                    List<object> vinculos = cabo.Lista(campo);
+                    if (vinculos == null) continue;
+                    for (int i = 0; i < vinculos.Count; i++)
+                    {
+                        double id = Json.ComoNumero(vinculos[i]).Value;
+                        int linha = (int)id;
+                        vinculos[i] = Math.Round(novosIndices[linha] + (id - linha), 2);
+                    }
+                }
         }
 
         public static JObj Envelope(Obra obra, DateTime agoraUtc)
@@ -160,7 +206,7 @@ namespace OrcamentoNanoCAD.Nucleo
             env.Set("tipo", "obra");
             env.Set("nome", string.IsNullOrEmpty(obra.Nome) ? "obra" : (obra.Nome.Length > 120 ? obra.Nome.Substring(0, 120) : obra.Nome));
             env.Set("projeto", obra.Projeto ?? "");
-            env.Set("dados", Dados(obra));
+            env.Set("dados", Dados(obra, paraMapa: true));
             env.Set("cad", Cad(obra));
             return env;
         }
