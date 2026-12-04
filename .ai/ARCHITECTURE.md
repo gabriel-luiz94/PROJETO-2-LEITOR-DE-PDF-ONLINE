@@ -338,6 +338,8 @@ ativado definindo explicitamente `APP_MODE=server` no ambiente.
 | `login.html` + `login.js` | Login; grava `auth_token` no `localStorage` |
 | `auth_fetch.js` | Wrapper de `fetch` que injeta o `Authorization: Bearer` |
 
+A exportação da ICP no Resultado solicita `/api/orcamento/exportar-icp?formato=arquivos`. O servidor devolve duas partes binárias de um único cálculo e a interface salva a ICP antes do relatório. O cabeçalho da nota identifica os arquivos da ICP e do PDF SAP. [TASK-295](tasks/TASK-295-04-12-2026.md).
+
 ### Estado em `localStorage` (contrato entre páginas)
 
 | Chave | Escrita em | Leitura em |

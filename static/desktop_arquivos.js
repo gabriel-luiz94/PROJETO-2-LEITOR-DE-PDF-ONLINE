@@ -50,6 +50,7 @@
         else if (r && !r.cancelado) avisar('Não foi possível salvar o arquivo' + (r.erro ? ': ' + r.erro : '.'));
         return r || {};
     }
+    api.salvarBlob = salvarBlob;
     async function salvarUrl(href, nome) {
         const blob = await (await raiz.fetch(href)).blob();
         return salvarBlob(blob, nome);
