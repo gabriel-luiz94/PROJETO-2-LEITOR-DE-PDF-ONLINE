@@ -50,6 +50,8 @@ O plugin 0.14.0 tem leitura por região e editor de anotações. A entrega acres
 
 O plugin 0.19.3 acrescenta **Selecionar nota completa** à montagem manual. O comando reaproveita a pré-seleção e reconhece as marcas gráficas da nota. [TASK-051 do plugin](../plugin_nanocad/.ai/tasks/TASK-051-04-12-2026.md).
 
+O plugin 0.19.4 oferece leitura CADSUITE com fallback pelo perfil, prioriza o desenho quando há divergência e destaca os pontos e cabos lidos. [TASK-052 do plugin](../plugin_nanocad/.ai/tasks/TASK-052-04-12-2026.md).
+
 ## Segurança e prazo do Assistente de IA · TASK-217
 
 As chaves OpenAI são limitadas ao destino correspondente, e o JWT do desktop usa segredo persistente por perfil. Servidores exigem segredo próprio. O teste do reserva verifica a ida e a volta da ferramenta, com o DeepSeek usando `deepseek-flash`. O prazo encerra o chat com erro e interrompe o trabalho nos pontos de checagem dos cálculos. A validação com uma chave real do DeepSeek segue pendente. [TASK-217](tasks/TASK-217-21-11-2026.md).

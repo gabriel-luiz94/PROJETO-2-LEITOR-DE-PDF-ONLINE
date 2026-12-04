@@ -47,6 +47,10 @@ Abra **`ORCACORE`** (ou **`OC`**) e escolha **Intercâmbio de desenhos**. As mes
 - Em **Conferir → Cores por operação**, vermelho indica instalação, magenta indica remoção e azul indica reaplicação. O asterisco e o rótulo LV identificam linha viva. O modo usa marcas temporárias.
 - Em **Configurações → Leitura do desenho**, configure a tolerância de metragem em metros para o projeto. O valor inicial zero desativa esse aviso. O detalhe do vão sempre pode mostrar as três medidas disponíveis.
 
+### Ler projetos CADSUITE
+
+Abra o desenho, digite **OC** e escolha **CADSUITE + regras do projeto (fallback)** em **Motor da leitura**. Escolha o perfil, como Pernambuco (081), e clique em **Ler projeto**. O painel mostra os postes e cabos lidos, com marcas temporárias no desenho. Quando houver divergência, prevalece a informação visível. O comando `ORC_LER_CADSUITE` executa a leitura com o perfil em uso.
+
 ### Montagem manual: Selecionar, atalhos e validação por cor
 
 - **Selecionar nota completa** (`ORC_NOTA_COMPLETA`): se a nota já estiver selecionada, clique direto no poste ou no trecho do cabo. Caso contrário, arraste a seleção sobre o texto, o balão, o X e a guia e pressione Enter. Confira as operações propostas e, para cabos, os comprimentos anotado e medido.

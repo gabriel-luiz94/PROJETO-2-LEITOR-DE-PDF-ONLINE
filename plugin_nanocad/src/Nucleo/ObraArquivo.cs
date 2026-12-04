@@ -19,7 +19,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public const string Formato = "leitor-obra";
         public const int Versao = 1;
         public const int VersaoCad = 1;
-        public const string VersaoPlugin = "0.19.3";
+        public const string VersaoPlugin = "0.19.4";
         private const int MaxPontosGeo = 60;
 
         public static string NomeDoArquivo(string desenho)
@@ -113,7 +113,7 @@ namespace OrcamentoNanoCAD.Nucleo
                 Vao v = e as Vao;
                 if (v == null) continue;
                 if (v.Pontos.Count >= 2) { l.Set("_geo", Geo(v.Pontos)); if (!string.IsNullOrEmpty(v.Tipo)) l.Set("_geoTipo", v.Tipo); }
-                if (obra.Modo == "construir")
+                if (obra.Modo == "construir" || obra.LeituraCadSuite)
                 {
                     var pontas = new[] { v.PosteA, v.PosteB }.Where(p => !string.IsNullOrEmpty(p) && linhas.ContainsKey(p))
                         .Select(p => (object)linhas[p]).Distinct().ToList();
@@ -130,7 +130,12 @@ namespace OrcamentoNanoCAD.Nucleo
             }
             JObj d = new JObj();
             d.Set("cabos", cabos);
-            d.Set("outros", elementosOutros.Select(e => (object)LinhaAnotacao(e)).ToList());
+            d.Set("outros", elementosOutros.Select(e =>
+            {
+                JObj linha = LinhaAnotacao(e);
+                if (obra.LeituraCadSuite && e is Poste && e.Congelada && e.Operacao == "F") linha.Set("_congeladaPorF", true);
+                return (object)linha;
+            }).ToList());
             // TASK-038: pontos e cabos montados no formato do mapa (vão depois das linhas lidas)
             ((List<object>)d["outros"]).AddRange(obra.PontosMapa.SelectMany(MapaManual.LinhasDoPonto));
             cabos.AddRange(obra.CabosMapa.SelectMany(MapaManual.LinhasDoCabo));
@@ -215,6 +220,7 @@ namespace OrcamentoNanoCAD.Nucleo
             if (obra.FonteDxf != null) c.Set("fonte_dxf", obra.FonteDxf);
             if (obra.HashLeitor != null) c.Set("regras_leitor", obra.HashLeitor);
             c.Set("modo", obra.Modo);
+            if (obra.LeituraCadSuite) c.Set("leituraCadSuite", true);
             c.Set("altura_texto", obra.AlturaTexto);
             if (obra.SalvoEm != null) c.Set("salvo_em", obra.SalvoEm);
             List<object> postes = new List<object>();
@@ -345,6 +351,7 @@ namespace OrcamentoNanoCAD.Nucleo
             obra.FonteDxf = cad.Str("fonte_dxf");
             obra.HashLeitor = cad.Str("regras_leitor");
             obra.Modo = cad.Str("modo") ?? "ler";
+            obra.LeituraCadSuite = cad.Bool("leituraCadSuite", false);
             obra.PontosMapa = MapaManual.PontosDeJson(cad["pontosMapa"]);
             obra.CabosMapa = MapaManual.CabosDeJson(cad["cabosMapa"]);
             if (cad["semRegras"] is bool) obra.SemRegras = (bool)cad["semRegras"];

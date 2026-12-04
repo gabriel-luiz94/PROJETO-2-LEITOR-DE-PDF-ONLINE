@@ -47,7 +47,8 @@ namespace OrcamentoNanoCAD.Nucleo
             {
                 List<Vao> vaos = chegadas[grupo.Key].Distinct().ToList();
                 if (vaos.Count == 0) continue;
-                var unidades = grupo.Where(PosteParticipa)
+                var unidades = grupo.Where(p => PosteParticipa(p) ||
+                        (obra.LeituraCadSuite && p.Operacao == "F" && p.Congelada && !p.Excluido && !p.Comentario))
                     .SelectMany(p => p.Lido.Estruturas.Select((est, k) => new { Poste = p, K = k, Info = regras.Vinculo.InfoEstrutura(est.Nome) }))
                     .Where(u => u.Info.Regra.HasValue && u.Info.Qtd.HasValue && u.Info.Ocupa)
                     .OrderBy(u => u.Info.Regra);

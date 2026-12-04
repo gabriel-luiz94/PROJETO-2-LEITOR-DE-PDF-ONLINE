@@ -164,12 +164,16 @@ namespace OrcamentoNanoCAD
             foreach (Poste p in obra.Postes)
             {
                 if (!Relatorios.Visivel(obra, p)) continue;
+                if (obra.LeituraCadSuite && p.IrmaoDe == null)
+                    Circulo(p.X, p.Y, h * 1.45, CorDoEstado(p, Ciano));
                 int k = Pilha(pilha, p);
                 Rotulo(p.Numero, new Point3d(p.X + h * 0.8, p.Y + h * 0.4 - k * h * 1.6, 0), h, CorDoEstado(p, Azul));
             }
             foreach (Vao v in obra.Vaos)
             {
                 if (v.Pontos.Count < 2 || !Relatorios.Visivel(obra, v)) continue;
+                if (obra.LeituraCadSuite && v.IrmaoDe == null)
+                    Caminho(v.Pontos, CorDoEstado(v, Laranja));
                 Ponto meio = Geometria.Meio(v.Pontos);
                 Point3d pm = P(meio);
                 // vínculo vão ⇄ poste: tracejado ciano do meio do vão até cada poste ligado
