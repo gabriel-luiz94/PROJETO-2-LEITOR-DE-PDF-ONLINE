@@ -4,6 +4,7 @@ import re
 import socket
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import config
 from services import inicio_janela as ij
@@ -32,9 +33,25 @@ def test_telas_de_inicio_e_erro():
     assert "Não foi possível iniciar" in ij.TELA_ERRO
 
 
+def test_porta_ocupada_nao_basta_e_status_da_tela_e_verificado():
+    class TelaComErro(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(500)
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), TelaComErro) as servidor:
+        host, porta = servidor.server_address
+        assert not ij.esperar_servidor(host, porta, limite=0.1, intervalo=0.01, iniciou=lambda: False)
+        assert not ij.esperar_servidor(host, porta, em_execucao=lambda: False)
+        thread = threading.Thread(target=servidor.handle_request, daemon=True)
+        thread.start()
+        assert ij.status_tela_local(host, porta) == 500
+        thread.join(timeout=2)
+
+
 def test_app_abre_a_janela_com_a_tela_inicial_e_carrega_o_login_depois():
     src = open(os.path.join(os.path.dirname(config.STATIC_DIR), "app.py"), encoding="utf-8").read()
-    assert "html=TELA_INICIAL" in src and "win.load_url(inicio_url)" in src and "esperar_servidor(\"127.0.0.1\", port)" in src
+    assert "html=TELA_INICIAL" in src and "win.load_url(inicio_url)" in src and "if _tela_inicial_disponivel():" in src
     assert "url=inicio_url" not in src          # a janela não abre mais direto no login (o servidor ainda podia estar subindo)
 
 
