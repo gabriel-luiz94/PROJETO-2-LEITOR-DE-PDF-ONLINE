@@ -1,4 +1,6 @@
 fastapi
+# FastAPI 0.165.1 chama get_logger com argumentos posicionais; a API 1.46 mudou a assinatura.
+opentelemetry-api==1.45.3
 uvicorn
 pymupdf
 python-multipart
