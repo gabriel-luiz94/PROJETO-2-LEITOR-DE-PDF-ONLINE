@@ -73,6 +73,13 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Equal(2, outros.Count);
             foreach (JObj linha in outros)
                 Assert.Equal(new object[] { 0d, 0d }, linha.Lista("_poste"));
+            var entrega = ProjetoArquivo.Montar(obra, null, DateTime.UnixEpoch).Obj("dados").Lista("outros").OfType<JObj>().ToArray();
+            if (motor == "combinada")
+            {
+                Assert.Equal("@P6", entrega[0].Str("ativo"));
+                Assert.All(entrega.Skip(1), linha => Assert.Equal(entrega[0].Str("gid"), linha.Str("grupoDe")));
+            }
+            else Assert.Equal(outros.Count, entrega.Length);
             Assert.Equal(motor == "combinada", ObraArquivo.Ler(ObraArquivo.Gerar(obra, DateTime.UnixEpoch), regras).LeituraCombinada);
 
             LeituraPernambuco.EditarPonto(obra, p6, grupo, new List<CampoMapa> {
@@ -83,6 +90,33 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Equal(new[] { "I", "R", "F" }, obra.GrupoDoPoste(p6).Where(p => !p.Excluido).Select(p => p.Operacao));
             Assert.All(obra.GrupoDoPoste(p6), p => Assert.Equal(p6.Ponto, p.Ponto));
             Assert.True(Assert.Single(obra.GrupoDoPoste(p6), p => p.Operacao == "F").Congelada);
+        }
+
+        [Fact]
+        public void Entrega_combinada_mantem_geometria_e_remapeia_pontas_e_estruturas_dos_postes_agrupados()
+        {
+            var obra = new Obra { Projeto = "081", Modo = "ler", LeituraCadSuite = true, LeituraCombinada = true };
+            obra.Postes.Add(new Poste { Numero = "P6", Handle = "A", Entidade = "POSTE", AtivoLido = "121000R, N1",
+                Operacao = "I", OrdemLeitor = 0 });
+            obra.Postes.Add(new Poste { Numero = "P7", Handle = "B", X = 40, Entidade = "POSTE", AtivoLido = "12600D, N3",
+                Operacao = "I", OrdemLeitor = 1 });
+            obra.Postes.Add(new Poste { Numero = "P6.1", IrmaoDe = "P6", Handle = "A", Entidade = "ESTRUTURA",
+                AtivoLido = "N2, N4", Operacao = "M", OrdemLeitor = 2 });
+            obra.Vaos.Add(new Vao { Numero = "V1", Tipo = "MT", Entidade = "CABO", AtivoLido = "3xS04-13,8kV 40 m",
+                Operacao = "I", PosteA = "P6", PosteB = "P7", Pontos = { new Ponto(0, 0), new Ponto(40, 0) },
+                VinculoA = new Vinculo { Poste = "P6.1", K = 1, Manual = true }, VinculoB = new Vinculo { Poste = "P7", K = 0 } });
+
+            Assert.Equal(3, ObraArquivo.Dados(obra).Lista("outros").Count);
+            var envio = ProjetoArquivo.Montar(obra, null, DateTime.UnixEpoch).Obj("dados");
+            var outros = envio.Lista("outros").OfType<JObj>().ToList();
+            Assert.Equal(new[] { "@P6", "121000R, N1", "N2, N4", "@P7", "12600D, N3" }, outros.Select(l => l.Str("ativo")));
+            Assert.Equal(outros[0].Str("gid"), outros[2].Str("grupoDe"));
+            Assert.Equal(new object[] { 40d, 0d }, outros[4].Lista("_poste"));
+            JObj cabo = Assert.IsType<JObj>(Assert.Single(envio.Lista("cabos")));
+            Assert.Equal(2, cabo.Lista("_geo").Count);
+            Assert.Equal(new object[] { 1d, 4d }, cabo.Lista("vinculoPostes"));
+            Assert.Equal(new object[] { 2.01d, 4d }, cabo.Lista("vinculoEstruturas"));
+            Assert.Equal("manual", cabo.Str("vinculoOrigem"));
         }
 
         [Fact]

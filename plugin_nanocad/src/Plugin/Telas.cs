@@ -674,11 +674,13 @@ namespace OrcamentoNanoCAD.UI
             f.Controls.Add(_numero);
             FlowLayoutPanel b = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 10, 0, 0) };
             Button ok = Visual.Botao("OK", (o, e) => Confirmar(), true);
+            Button cancelar = Visual.Botao("Cancelar", (o, e) => { DialogResult = DialogResult.Cancel; Close(); });
             b.Controls.Add(ok);
-            b.Controls.Add(Visual.Botao("Cancelar", (o, e) => { DialogResult = DialogResult.Cancel; Close(); }));
+            b.Controls.Add(cancelar);
             f.Controls.Add(b);
             Controls.Add(f);
             AcceptButton = ok;
+            CancelButton = cancelar;
             Visual.Aplicar(this);
         }
 
