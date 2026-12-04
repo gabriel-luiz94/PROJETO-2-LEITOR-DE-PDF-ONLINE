@@ -286,6 +286,7 @@ namespace OrcamentoNanoCAD
         /// <summary>Depois de qualquer mudança: marcas e painel em dia.</summary>
         public void Atualizar()
         {
+            if (Obra != null) Obra.RegrasDaRede = Regras;
             if (Obra == null) return;
             try { if (MarcasVisiveis)
                 {

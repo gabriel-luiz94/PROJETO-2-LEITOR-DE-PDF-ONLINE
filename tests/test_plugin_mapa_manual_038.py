@@ -61,7 +61,9 @@ def test_cabo_com_metragem_e_geometria(envelope):
     (cabo,) = envelope["dados"]["cabos"]
     assert cabo["ativo"] == "3xA35P(7,94)-13,8kV 40 m" and cabo["operacao"] == "I" and cabo["_geoTipo"] == "MT"
     assert cabo["_geo"] == [[1000, 2000], [1038.4, 2000]]
-    assert "vinculoEstruturas" not in cabo                                             # o vínculo é feito no mapa da aplicação
+    assert cabo["vinculoPostes"] == [1]
+    assert cabo["vinculoEstruturas"] == [1]
+    assert envelope["dados"]["outros"][1]["ativo"] == "9200D, N1"
 
 
 def test_secao_cad_guarda_a_montagem_para_continuar(envelope):

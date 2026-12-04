@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-04 — 0.19.6
+
+Validação gráfica dos vãos em Pernambuco com aviso de divergência. Editor compartilhado de campos para vãos lidos e revisão de pontas e estruturas nos editores de leitura e montagem. A obra exporta os vínculos resolvidos no plugin.
+
 ## 2026-12-04 — 0.19.5
 
 Leitura de Pernambuco por guia e geometria, agrupamento das anotações por operação, conferência do CADSUITE pelo conteúdo visível e novo modo combinado com o Leitor DXF. A leitura abre com os controles de montagem e revisão no mesmo painel.

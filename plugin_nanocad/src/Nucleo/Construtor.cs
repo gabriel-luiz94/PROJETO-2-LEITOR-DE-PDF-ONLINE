@@ -12,6 +12,7 @@ namespace OrcamentoNanoCAD.Nucleo
         {
             Obra o = new Obra();
             o.Modo = "construir";
+            o.RegrasDaRede = regras;
             o.Desenho = arquivo ?? "";
             o.Nome = LeitorProjeto.NomeDaObra(arquivo);
             o.Projeto = regras.Codigo;
@@ -490,6 +491,7 @@ namespace OrcamentoNanoCAD.Nucleo
         {
             if (antiga == null) return;
             nova.Conferidos = antiga.Conferidos;
+            nova.AjustesVinculo = antiga.AjustesVinculo;
             nova.LeituraAnterior = Auditoria.Fotografar(antiga);
             foreach (Poste pa in antiga.Postes)
             {

@@ -491,7 +491,7 @@ namespace OrcamentoNanoCAD
                 if (ponto != null)
                 {
                     using (var tela = new TelaCamposMapa("Ponto " + ponto.Numero + (string.IsNullOrEmpty(ponto.Handle) ? " · sem símbolo" : " · poste"), false,
-                        ponto.Campos, ponto.NomeFinal, ponto.Comentario, 0, null, aviso, true))
+                        ponto.Campos, ponto.NomeFinal, ponto.Comentario, 0, null, aviso, true, verVinculos: () => RevisarVinculos(s, ponto.Numero, true)))
                     {
                         DialogResult d = Application.ShowModalDialog(tela);
                         if (d == DialogResult.Abort) { s.Obra.PontosMapa.Remove(ponto); Aplicacao.Msg("Ponto " + ponto.Numero + " excluído da montagem."); s.DestacarMapa(null); Mudou(s, true); }
@@ -500,7 +500,7 @@ namespace OrcamentoNanoCAD
                     return;
                 }
                 using (var tela = new TelaCamposMapa("Cabo " + cabo.Numero + " · " + (cabo.Trecho ? "trecho" : "linha") + " · " + MapaManual.FormatarMetros(cabo.Medido) + " m"
-                    + (string.IsNullOrEmpty(cabo.Tipo) ? "" : " · " + cabo.Tipo), true, cabo.Campos, "", "", cabo.Medido, cabo.Metros, aviso, true))
+                    + (string.IsNullOrEmpty(cabo.Tipo) ? "" : " · " + cabo.Tipo), true, cabo.Campos, "", "", cabo.Medido, cabo.Metros, aviso, true, verVinculos: () => RevisarVinculos(s, cabo.Numero, false)))
                 {
                     DialogResult d = Application.ShowModalDialog(tela);
                     if (d == DialogResult.Abort) { s.Obra.CabosMapa.Remove(cabo); Aplicacao.Msg("Cabo " + cabo.Numero + " excluído da montagem."); s.DestacarMapa(null); Mudou(s, true); }

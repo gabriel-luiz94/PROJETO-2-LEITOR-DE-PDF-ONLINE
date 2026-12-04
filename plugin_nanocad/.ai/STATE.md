@@ -3,6 +3,10 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin 0.19.6
+
+A leitura dos vãos de Pernambuco compara a operação com o retângulo, a divisória e o X da anotação. Postes e cabos têm o editor de campos e um botão **Ver vínculos**. [TASK-054](tasks/TASK-054-04-12-2026.md).
+
 ## Plugin 0.19.5
 
 Pernambuco (081) tem leitura DXF, CADSUITE e um modo combinado. O painel de leitura permite revisar os campos por ponto, ler outra região e usar os controles da montagem manual. [TASK-053](tasks/TASK-053-04-12-2026.md).

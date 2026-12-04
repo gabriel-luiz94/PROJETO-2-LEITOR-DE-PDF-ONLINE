@@ -19,7 +19,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public const string Formato = "leitor-obra";
         public const int Versao = 1;
         public const int VersaoCad = 1;
-        public const string VersaoPlugin = "0.19.5";
+        public const string VersaoPlugin = "0.19.6";
         private const int MaxPontosGeo = 60;
 
         public static string NomeDoArquivo(string desenho)
@@ -117,6 +117,7 @@ namespace OrcamentoNanoCAD.Nucleo
                 cabos.Add(l);
                 Vao v = e as Vao;
                 if (v == null) continue;
+                if (obra.RevisaoEmPontos && v.Operacao == "F" && v.Congelada) l.Set("_congeladaPorF", true);
                 if (v.Pontos.Count >= 2) { l.Set("_geo", Geo(v.Pontos)); if (!string.IsNullOrEmpty(v.Tipo)) l.Set("_geoTipo", v.Tipo); }
                 if (obra.Modo == "construir" || obra.LeituraCadSuite || obra.RevisaoEmPontos)
                 {
@@ -144,6 +145,8 @@ namespace OrcamentoNanoCAD.Nucleo
             // TASK-038: pontos e cabos montados no formato do mapa (vão depois das linhas lidas)
             ((List<object>)d["outros"]).AddRange(obra.PontosMapa.SelectMany(MapaManual.LinhasDoPonto));
             cabos.AddRange(obra.CabosMapa.SelectMany(MapaManual.LinhasDoCabo));
+            if (obra.RegrasDaRede != null && (obra.AjustesVinculo.Count > 0 || obra.PontosMapa.Count > 0 || obra.CabosMapa.Count > 0))
+                new RedeRevisao(obra, obra.RegrasDaRede).Escrever(cabos);
             d.Set("totalizadora", new List<object>());
             return d;
         }
@@ -216,6 +219,7 @@ namespace OrcamentoNanoCAD.Nucleo
         {
             JObj c = new JObj();
             c.Set("versao", VersaoCad);
+            if (obra.AjustesVinculo.Count > 0) c.Set("ajustesVinculo", obra.AjustesVinculo);
             if (obra.Conferidos.Count > 0) c.Set("conferidos", obra.Conferidos);
             if (obra.Associacoes.Count > 0) c.Set("associacoes", obra.Associacoes);
             c.Set("origem", "plugin-nanocad");
@@ -348,6 +352,8 @@ namespace OrcamentoNanoCAD.Nucleo
             if (cad == null) throw new ErroArquivo("a obra não foi gerada pelo plugin (sem a seção 'cad')");
             if ((cad.Num("versao") ?? 0) > VersaoCad) throw new ErroArquivo("obra de uma versão mais nova do plugin; atualize o plugin");
             Obra obra = new Obra();
+            obra.RegrasDaRede = regras;
+            obra.AjustesVinculo = cad.Obj("ajustesVinculo") ?? new JObj();
             obra.Conferidos = cad.Obj("conferidos") ?? new JObj();
             obra.Associacoes = cad.Obj("associacoes") ?? new JObj();
             obra.Nome = env.Str("nome") ?? "obra";

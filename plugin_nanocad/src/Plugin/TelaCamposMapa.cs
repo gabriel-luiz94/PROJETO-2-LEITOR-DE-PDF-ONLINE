@@ -68,7 +68,7 @@ namespace OrcamentoNanoCAD.UI
 
         /// <summary>`titulo` = «Ponto P12 · poste (bloco …)» ou «Cabo C3 · trecho 2 da polilinha». Para cabo: `medido` (m, na linha) e `usado`
         /// (o comprimento usado já escolhido; null = o medido sem casas decimais).</summary>
-        public TelaCamposMapa(string titulo, bool cabo, List<CampoMapa> campos, string nome, string comentario, double medido, double? usado, string infoRegras, bool podeExcluir = false, double? anotado = null, bool editarIdentificacao = true)
+        public TelaCamposMapa(string titulo, bool cabo, List<CampoMapa> campos, string nome, string comentario, double medido, double? usado, string infoRegras, bool podeExcluir = false, double? anotado = null, bool editarIdentificacao = true, Action verVinculos = null)
         {
             _cabo = cabo; _medido = medido;
             Text = titulo; Width = 960; Height = 600; StartPosition = FormStartPosition.CenterParent; KeyPreview = true; MinimizeBox = false;
@@ -128,6 +128,8 @@ namespace OrcamentoNanoCAD.UI
                     if (MessageBox.Show(this, cabo ? "Excluir este cabo da montagem?" : "Excluir este ponto da montagem?", "OrçaCore", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                         DialogResult = DialogResult.Abort;
                 }));
+            if (verVinculos != null)
+                rodape.Controls.Add(Visual.Botao("Ver vínculos…", (s, e) => verVinculos()));
             rodape.Controls.Add(Visual.Rotulo("Ctrl+Enter confirma · Esc cancela", Visual.Normal, Visual.Suave));
 
             Controls.Add(_lista); Controls.Add(rodapeCampos); Controls.Add(rodape); Controls.Add(barraCampos); Controls.Add(topo);

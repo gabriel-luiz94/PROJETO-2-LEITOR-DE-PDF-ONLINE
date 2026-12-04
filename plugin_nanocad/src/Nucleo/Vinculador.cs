@@ -36,11 +36,15 @@ namespace OrcamentoNanoCAD.Nucleo
                 v.MotivoVinculo = null;
                 if (!manterManuais || v.VinculoA == null || !v.VinculoA.Manual) v.VinculoA = null;
                 if (!manterManuais || v.VinculoB == null || !v.VinculoB.Manual) v.VinculoB = null;
-                if (!v.ParticipaVinculo || v.InfoCabo == null) { v.VinculoA = null; v.VinculoB = null; continue; }
+                if (!v.ParticipaVinculo || v.InfoCabo == null)
+                {
+                    if (!v.RevisaoVinculos) { v.VinculoA = null; v.VinculoB = null; }
+                    continue;
+                }
                 foreach (Vinculo vi in v.Vinculos) Ocupar(ocup, vi, v.InfoCabo);
             }
             // Mantém a ordem dos vãos dentro de cada poste, inclusive em empates.
-            var chegadas = obra.Vaos.Where(v => v.ParticipaVinculo && v.InfoCabo != null && v.InfoCabo.Vincula && !v.Vinculos.Any(x => x.Manual))
+            var chegadas = obra.Vaos.Where(v => v.ParticipaVinculo && v.InfoCabo != null && v.InfoCabo.Vincula && (v.RevisaoVinculos || !v.Vinculos.Any(x => x.Manual)))
                 .SelectMany(v => new[] { v.PosteObjA, v.PosteObjB }, (v, poste) => new { Vao = v, Poste = poste })
                 .Where(x => x.Poste != null).ToLookup(x => x.Poste.IrmaoDe ?? x.Poste.Numero, x => x.Vao);
             foreach (var grupo in obra.Postes.GroupBy(p => p.IrmaoDe ?? p.Numero))
@@ -84,8 +88,8 @@ namespace OrcamentoNanoCAD.Nucleo
 
         private static int PontaLivre(Vao v, string grupo)
         {
-            if (v.VinculoA == null && v.PosteObjA != null && (v.PosteObjA.IrmaoDe ?? v.PosteA) == grupo) return 0;
-            if (v.VinculoB == null && v.PosteObjB != null && (v.PosteObjB.IrmaoDe ?? v.PosteB) == grupo) return 1;
+            if (!v.SemEstruturaA && v.VinculoA == null && v.PosteObjA != null && (v.PosteObjA.IrmaoDe ?? v.PosteA) == grupo) return 0;
+            if (!v.SemEstruturaB && v.VinculoB == null && v.PosteObjB != null && (v.PosteObjB.IrmaoDe ?? v.PosteB) == grupo) return 1;
             return -1;
         }
 
@@ -109,7 +113,7 @@ namespace OrcamentoNanoCAD.Nucleo
             PrepararCabos(obra, regras);
             Dictionary<string, List<Ocupante>> ocup = new Dictionary<string, List<Ocupante>>();
             foreach (Vao v in obra.Vaos)
-                if (v.InfoCabo != null) foreach (Vinculo vi in v.Vinculos) Ocupar(ocup, vi, v.InfoCabo);
+                if (v.InfoCabo != null && (!v.RevisaoVinculos || v.ParticipaVinculo)) foreach (Vinculo vi in v.Vinculos) Ocupar(ocup, vi, v.InfoCabo);
             foreach (Poste p in obra.Postes)
             {
                 p.ParametrosEstruturas.Clear();
@@ -146,7 +150,13 @@ namespace OrcamentoNanoCAD.Nucleo
             {
                 el.Estado = Estados.Ok;
                 el.Mensagens.Clear();
-                if (el.ForaDosCalculos) continue;
+                if (el.ForaDosCalculos)
+                {
+                    if (obra.RevisaoEmPontos && el is Vao && el.Operacao == "F" && !el.Comentario)
+                        foreach (string m in el.MensagensFixas.Where(m => m.StartsWith("Pernambuco: operação ", StringComparison.Ordinal)))
+                            el.Marcar(Estados.Conferir, m);
+                    continue;
+                }
                 foreach (string m in el.MensagensFixas) el.Marcar(Estados.Conferir, m);
                 foreach (string m in el.MensagensBase) el.Marcar(Estados.Conferir, m);
             }
