@@ -19,6 +19,7 @@
           [325, -275]
         ],
         "_geoTipo": "MT",
+        "vinculoPostes": [0, 1],
         "vinculoEstruturas": [0, 1]
       },
       {
@@ -33,6 +34,7 @@
           [555, -335]
         ],
         "_geoTipo": "MT",
+        "vinculoPostes": [1, 2],
         "vinculoEstruturas": [1, 2]
       },
       {
@@ -47,6 +49,7 @@
           [785, -285]
         ],
         "_geoTipo": "MT",
+        "vinculoPostes": [2, 3],
         "vinculoEstruturas": [3]
       },
       {
@@ -60,7 +63,8 @@
           [325, -275],
           [325, -525]
         ],
-        "_geoTipo": "MT"
+        "_geoTipo": "MT",
+        "vinculoPostes": [1, 4]
       },
       {
         "entidade": "CABO",
@@ -74,6 +78,7 @@
           [565, -575]
         ],
         "_geoTipo": "BT",
+        "vinculoPostes": [4, 5],
         "vinculoEstruturas": [4, 5]
       },
       {
@@ -88,6 +93,7 @@
           [805, -535]
         ],
         "_geoTipo": "BT",
+        "vinculoPostes": [5, 6],
         "vinculoEstruturas": [6]
       },
       {
@@ -102,6 +108,7 @@
           [565, -745]
         ],
         "_geoTipo": "BT",
+        "vinculoPostes": [5, 7],
         "vinculoEstruturas": []
       }
     ],
@@ -184,7 +191,7 @@
   "cad": {
     "versao": 1,
     "origem": "plugin-nanocad",
-    "plugin": "0.19.4",
+    "plugin": "0.19.5",
     "desenho": "C:\\Projetos\\Projeto_Rua_das_Flores.dwg",
     "regras": "Pernambuco (081) — Leitor",
     "modo": "ler",

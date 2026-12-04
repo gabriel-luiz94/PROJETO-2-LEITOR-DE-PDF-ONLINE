@@ -108,6 +108,25 @@ namespace OrcamentoNanoCAD.Nucleo
             return r;
         }
 
+        internal static IEnumerable<LinhaTabela> AgruparLinhasDosPostes(Obra obra, IEnumerable<LinhaTabela> linhas)
+        {
+            var raiz = obra.Postes.ToDictionary(p => p.Numero, p => p.IrmaoDe ?? p.Numero);
+            foreach (var grupo in linhas.GroupBy(l => raiz.ContainsKey(l.Chave) ? raiz[l.Chave] : l.Chave))
+            {
+                LinhaTabela linha = grupo.First();
+                if (!raiz.ContainsKey(linha.Chave)) { yield return linha; continue; }
+                linha.Celulas[1] = grupo.Key;
+                linha.Celulas[2] = "Ponto";
+                string anotacoes = string.Join(" · ", grupo.Select(l => l.Celulas[3] + " " + l.Celulas[4]).ToArray());
+                linha.Celulas[3] = string.Join(" / ", grupo.Select(l => l.Celulas[3]).Distinct().ToArray());
+                linha.Celulas[4] = anotacoes;
+                linha.Estado = grupo.Select(l => l.Estado).Aggregate(Estados.Pior);
+                linha.Icones[0] = "estado:" + linha.Estado;
+                linha.Icones[3] = null;
+                yield return linha;
+            }
+        }
+
         private static string Observacao(Elemento e)
         {
             List<string> l = new List<string>(e.Mensagens);

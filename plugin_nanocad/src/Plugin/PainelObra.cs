@@ -24,6 +24,7 @@ namespace OrcamentoNanoCAD.UI
         private readonly ToolTip _dicas = new ToolTip();
         private readonly TextBox _busca = new TextBox { Width = 145, AccessibleName = "Buscar texto, placa ou layer" };
         private readonly FlowLayoutPanel _botoesLer, _botoesConstruir;
+        private readonly Button _novoCaboLeitura, _novoOutrosLeitura, _modoManual;
         private readonly FlowLayoutPanel _editorManual, _rodapeManual;
         private readonly TextBox _textoManual = new TextBox { Width = 390, AccessibleName = "Anotação" };
         private readonly CheckBox _comentario = new CheckBox { Text = "Comentário", AutoSize = true };
@@ -146,8 +147,10 @@ namespace OrcamentoNanoCAD.UI
             _botoesLer = Linha();
             _botoesLer.Controls.Add(Visual.Botao("Atualizar leitura", (o, e) => Visual.Executar("ORC_ATUALIZAR"), true, "atualizar"));
 
-            _botoesLer.Controls.Add(Visual.Botao("+ Cabo", (o, e) => Visual.Executar("ORC_NOVO_CABO"), false, "cabos"));
-            _botoesLer.Controls.Add(Visual.Botao("+ Outros", (o, e) => Visual.Executar("ORC_NOVO_OUTROS"), false, "ativos"));
+            _novoCaboLeitura = Visual.Botao("+ Cabo", (o, e) => Visual.Executar("ORC_NOVO_CABO"), false, "cabos");
+            _novoOutrosLeitura = Visual.Botao("+ Outros", (o, e) => Visual.Executar("ORC_NOVO_OUTROS"), false, "ativos");
+            _botoesLer.Controls.Add(_novoCaboLeitura);
+            _botoesLer.Controls.Add(_novoOutrosLeitura);
             _botoesConstruir = Linha();
             _botoesConstruir.Controls.Add(Visual.Rotulo("Projeto e regras", Visual.Normal));
             _botoesConstruir.Controls.Add(_regrasManuais);
@@ -169,7 +172,8 @@ namespace OrcamentoNanoCAD.UI
             _botoesConstruir.Controls.Add(notaCompleta);
             _botoesConstruir.Controls.Add(Visual.Botao("Selecionar poste (P)", (o, e) => Visual.Executar("ORC_PONTO_MAPA"), false, "poste"));
             _botoesConstruir.Controls.Add(Visual.Botao("Selecionar cabo (C)", (o, e) => Visual.Executar("ORC_CABO_MAPA"), false, "vao"));
-            _botoesConstruir.Controls.Add(Visual.Botao("Regras / sem regras", (o, e) => Visual.Executar("ORC_MODO_MANUAL")));
+            _modoManual = Visual.Botao("Regras / sem regras", (o, e) => Visual.Executar("ORC_MODO_MANUAL"));
+            _botoesConstruir.Controls.Add(_modoManual);
             _botoesConstruir.Controls.Add(Visual.Botao("Limpar", (o, e) => Visual.Executar("ORC_LIMPAR_MONTAGEM")));
             _botoesConstruir.Controls.Add(Visual.Botao("Vincular automático", (o, e) => Visual.Executar("ORC_VINCULAR"), false, "vincular"));
             _botoesConstruir.Controls.Add(Visual.Botao("Selecionar cabos", (o,e) => Visual.Executar("ORC_SELECIONAR_CABOS")));
@@ -280,19 +284,22 @@ namespace OrcamentoNanoCAD.UI
             string poste = _s == s ? _poste.Text : "";
             _s = s; _ultima = s.Obra; _preenchendo = true;
             bool manual = s.Obra.Modo == "construir";
-            _titulo.Text = (manual ? "Montar manualmente · " : "") + s.Obra.Nome + (s.Modificada ? "   • Alterações por salvar" : "");
+            _titulo.Text = (manual ? "Montar manualmente · " : s.Obra.RevisaoEmPontos ? "Revisar leitura · Pernambuco (081) · " : "") + s.Obra.Nome + (s.Modificada ? "   • Alterações por salvar" : "");
             _subtitulo.Text = s.Regras.Nome + " · " + s.Obra.Projeto + "   |   " + s.Regras.Origem;
-            _botoesLer.Visible = !manual; _botoesConstruir.Visible = manual;
+            _botoesLer.Visible = !manual;
+            _novoCaboLeitura.Visible = _novoOutrosLeitura.Visible = !s.Obra.RevisaoEmPontos;
+            _botoesConstruir.Visible = manual || s.Obra.RevisaoEmPontos;
+            _modoManual.Visible = manual;
             _editorManual.Visible = _rodapeManual.Visible = manual;
             _detalhe.Visible = !manual;
-            if (manual)
+            if (manual || s.Obra.RevisaoEmPontos)
             {
                 _regrasManuais.Items.Clear();
                 _regrasManuais.Items.Add(s.Regras);
                 foreach (RegrasProjeto r in Aplicacao.RegrasParaEscolher().Where(r => r.Codigo != s.Regras.Codigo && !string.IsNullOrEmpty(r.Codigo)))
                     _regrasManuais.Items.Add(r);
                 _regrasManuais.SelectedIndex = 0;
-                _regrasManuais.Enabled = !s.Obra.Elementos.Any() && !s.EnviandoAnotacoes;
+                _regrasManuais.Enabled = manual && !s.Obra.Elementos.Any() && !s.EnviandoAnotacoes;
             }
             if (mudou && !s.EnviandoAnotacoes) _entregaManual.Text = "Destino · obra aberta no OrçaCore";
             _enviarManual.Enabled = _botoesConstruir.Enabled = !s.EnviandoAnotacoes;
@@ -370,15 +377,18 @@ namespace OrcamentoNanoCAD.UI
                 Popular(_pendencias, pend.OrderByDescending(x => x.Estado == Estados.Erro).ToList());
                 // TASK-038: pontos e cabos do mapa (Selecionar poste/cabo) entram nas mesmas abas, chave «M:P1»/«M:C1»
                 bool filtroDeElemento = _poste.SelectedIndex > 0 || _mudancas.Checked || _estado.SelectedIndex > 0;
-                var pontosMapa = o.Modo == "construir" && !filtroDeElemento ? MapaManual.LinhasDoPainelPontos(o).Where(x => Corresponde(x.Celulas)).ToList() : new List<LinhaTabela>();
-                var cabosMapa = o.Modo == "construir" && !filtroDeElemento ? MapaManual.LinhasDoPainelCabos(o).Where(x => Corresponde(x.Celulas)).ToList() : new List<LinhaTabela>();
-                Popular(_outros, LinhasManuais(Relatorios.Outros(o,null), o, _outros, false).Where(x => mostrar.Contains(x.Chave)).Concat(pontosMapa).ToList());
+                var pontosMapa = (o.Modo == "construir" || o.RevisaoEmPontos) && !filtroDeElemento ? MapaManual.LinhasDoPainelPontos(o).Where(x => Corresponde(x.Celulas)).ToList() : new List<LinhaTabela>();
+                var cabosMapa = (o.Modo == "construir" || o.RevisaoEmPontos) && !filtroDeElemento ? MapaManual.LinhasDoPainelCabos(o).Where(x => Corresponde(x.Celulas)).ToList() : new List<LinhaTabela>();
+                var outrosVisiveis = LinhasManuais(Relatorios.Outros(o, null), o, _outros, false).Where(x => mostrar.Contains(x.Chave));
+                var linhasOutros = (o.RevisaoEmPontos ? Relatorios.AgruparLinhasDosPostes(o, outrosVisiveis) : outrosVisiveis)
+                    .Concat(pontosMapa).ToList();
+                Popular(_outros, linhasOutros);
                 Popular(_cabos, LinhasManuais(Relatorios.Cabos(o,null), o, _cabos, true).Where(x => mostrar.Contains(x.Chave)).Concat(cabosMapa).ToList());
                 Popular(_ignorados, fora);
                 List<Elemento> cabos, outros;
                 ObraArquivo.ElementosDasLinhas(o, out cabos, out outros);
                 _abas.TabPages[0].Text = "Pendências (" + pend.Count + ")";
-                _abas.TabPages[1].Text = (o.Modo == "construir" ? "Postes e outros" : "Postes e estruturas") + " (" + (outros.Count + o.PontosMapa.Count) + ")";
+                _abas.TabPages[1].Text = (o.Modo == "construir" ? "Postes e outros" : "Postes e estruturas") + " (" + (o.RevisaoEmPontos ? linhasOutros.Count : outros.Count + o.PontosMapa.Count) + ")";
                 _abas.TabPages[2].Text = "Vãos e cabos (" + (cabos.Count + o.CabosMapa.Count) + ")";
                 _abas.TabPages[3].Text = "Fora (" + (o.Ignorados.Count + Relatorios.Excluidos(o)) + ")";
             }
@@ -626,7 +636,7 @@ namespace OrcamentoNanoCAD.UI
                 _ultimoZoomMapa = null;
                 if (_s.AnaliseCores) { _s.AnaliseCores = false; _s.Atualizar(); }
             }
-            else if (Visible && Ativa && _s.Obra.Modo == "construir") _s.Atualizar();         // reabriu → voltam
+            else if (Visible && Ativa && (_s.Obra.Modo == "construir" || _s.Obra.RevisaoEmPontos)) _s.Atualizar();         // reabriu → voltam
         }
 
         /// <summary>0.19.0: atalhos P, C e S (sem Ctrl/Alt) com a montagem manual aberta: Selecionar poste, Selecionar cabo e Selecionar. Não valem enquanto
@@ -634,7 +644,7 @@ namespace OrcamentoNanoCAD.UI
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             string comando = ComandoDoAtalho(keyData);
-            if (comando != null && _s != null && _s.Obra != null && _s.Obra.Modo == "construir" && !_s.EnviandoAnotacoes && Visible && !Digitando())
+            if (comando != null && _s != null && _s.Obra != null && (_s.Obra.Modo == "construir" || _s.Obra.RevisaoEmPontos) && !_s.EnviandoAnotacoes && Visible && !Digitando())
             {
                 Visual.Executar(comando);
                 return true;

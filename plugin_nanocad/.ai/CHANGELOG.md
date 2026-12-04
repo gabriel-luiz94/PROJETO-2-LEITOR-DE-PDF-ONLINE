@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-04 — 0.19.5
+
+Leitura de Pernambuco por guia e geometria, agrupamento das anotações por operação, conferência do CADSUITE pelo conteúdo visível e novo modo combinado com o Leitor DXF. A leitura abre com os controles de montagem e revisão no mesmo painel.
+
 ## 2026-12-04 — 0.19.4
 
 Novo motor CADSUITE no plugin. Organiza a rede a partir do XData, valida com o que está desenhado, completa pelos dados do perfil e destaca postes e cabos para revisão.

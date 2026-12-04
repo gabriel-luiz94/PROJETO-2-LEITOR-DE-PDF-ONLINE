@@ -94,7 +94,7 @@ namespace OrcamentoNanoCAD
                     RegrasProjeto regras = RegrasFrescas(t.Regras, t.Projeto);
                     if (regras == null) return;
                     if (t.Escolha == Escolha.Leitura) { ConfigurarLeitura(s, regras); return; }
-                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras, t.LerCadSuite);
+                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras, t.LerCadSuite, t.LerCombinada);
                     else if (t.Escolha == Escolha.Construir) { s.Regras = regras; Construir(s, regras.Codigo); }
                 }
             });
@@ -164,10 +164,13 @@ namespace OrcamentoNanoCAD
             bruto = new DesenhoBruto { Arquivo = s.Arquivo };
             try
             {
-                bruto = ExtratorDesenho.Ler(s.Doc);
+                bruto = ExtratorDesenho.Ler(s.Doc, conferirVisibilidade: regras.Codigo == "081");
                 desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
                 textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
-                return LeitorProjeto.Ler(desenho, regras, associacoes, textos);
+                if (regras.Codigo == "081") textos = LeituraPernambuco.Preparar(bruto, desenho, regras, textos);
+                Obra resultado = LeitorProjeto.Ler(desenho, regras, associacoes, textos);
+                if (regras.Codigo == "081") LeituraPernambuco.Consolidar(resultado, regras);
+                return resultado;
             }
             catch (System.Exception erro)
             {
@@ -176,11 +179,14 @@ namespace OrcamentoNanoCAD
                 bruto.Avisos.Add("Geometria não associada: " + erro.Message);
                 desenho = new Desenho { Arquivo = s.Arquivo };
                 textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
-                return LeitorProjeto.Ler(desenho, regras, associacoes, textos);
+                if (regras.Codigo == "081") textos = LeituraPernambuco.Preparar(bruto, desenho, regras, textos);
+                Obra resultado = LeitorProjeto.Ler(desenho, regras, associacoes, textos);
+                if (regras.Codigo == "081") LeituraPernambuco.Consolidar(resultado, regras);
+                return resultado;
             }
         }
 
-        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null, bool? cadsuite = null)
+        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null, bool? cadsuite = null, bool? combinado = null)
         {
             string codigo = projeto ?? (s.Obra != null && !string.IsNullOrEmpty(s.Obra.Projeto) ? s.Obra.Projeto : s.Regras.Codigo);
             RegrasProjeto regras = selecionadas ?? s.Regras;
@@ -188,6 +194,7 @@ namespace OrcamentoNanoCAD
             if (regras == null) return;
             Obra antiga = s.Obra;
             bool estruturada = cadsuite ?? (antiga != null && antiga.LeituraCadSuite);
+            bool hibrida = estruturada && codigo == "081" && (combinado ?? (antiga != null && antiga.LeituraCombinada));
             JObj associacoes = escolhas ?? (manterAjustes && antiga != null ? antiga.Associacoes : null);
             DesenhoBruto bruto;
             Desenho d;
@@ -195,9 +202,19 @@ namespace OrcamentoNanoCAD
             Obra nova;
             if (estruturada)
             {
-                bruto = ExtratorDesenho.Ler(s.Doc, true);
+                bruto = ExtratorDesenho.Ler(s.Doc, true, codigo == "081");
                 d = MontadorDesenho.Montar(bruto, regras.Leitura);
-                nova = LeituraCadSuite.Ler(bruto, d, regras, associacoes);
+                string fonte = null;
+                JObj leitura = hibrida ? LerComMotorDxf(s, codigo, out fonte) : null;
+                if (hibrida && leitura == null) return;
+                textos = hibrida ? LeitorProjeto.TextosDoDxf(leitura, d) : null;
+                nova = LeituraCadSuite.Ler(bruto, d, regras, associacoes, textos);
+                if (hibrida)
+                {
+                    nova.FonteDxf = fonte;
+                    nova.HashLeitor = leitura.Str("regras_leitor");
+                    Aplicacao.Msg("Pernambuco (081) · identificação CADSUITE e conferência pelo Leitor DXF do OrçaCore.");
+                }
                 s.MarcasVisiveis = true;
                 Aplicacao.Msg("Leitura CADSUITE (XData) · complemento e vínculo pelas regras locais de " + regras.Nome + ".");
                 if (!bruto.Entidades.Any(e => e.CadSuite != null))
@@ -218,7 +235,17 @@ namespace OrcamentoNanoCAD
             s.UltimoBruto = bruto;
             s.UltimoDesenho = d;
             nova.Projeto = codigo;
-            if (manterAjustes && antiga != null) { nova.NumeroObra = antiga.NumeroObra; nova.Nome = antiga.Nome; Construtor.ReaplicarAjustes(nova, antiga, s.Regras); nova.SalvoEm = antiga.SalvoEm; }
+            if (nova.RevisaoEmPontos) s.MarcasVisiveis = true;
+            if (manterAjustes && antiga != null)
+            {
+                nova.NumeroObra = antiga.NumeroObra;
+                nova.Nome = antiga.Nome;
+                Construtor.ReaplicarAjustes(nova, antiga, s.Regras);
+                nova.SalvoEm = antiga.SalvoEm;
+                nova.SemRegras = antiga.SemRegras;
+                nova.PontosMapa.AddRange(antiga.PontosMapa);
+                nova.CabosMapa.AddRange(antiga.CabosMapa);
+            }
             s.Obra = nova;
             Aplicacao.Msg("ORC_LER " + Relatorios.Resumo(nova) + " (" + d.Textos.Count + " textos, " + d.Postes.Count + " postes no desenho, " + d.Linhas.Count
                           + " linhas; " + nova.Ignorados.Count + " textos ignorados pelas regras)");
@@ -273,7 +300,7 @@ namespace OrcamentoNanoCAD
             Rodar("ORC_LER_CADSUITE", s =>
             {
                 if (s.Obra != null && s.Modificada && !Confirmar(s.Doc.Editor, "Substituir a leitura e descartar as mudanças não salvas?")) return;
-                Ler(s, false, null, cadsuite: true);
+                Ler(s, false, null, cadsuite: true, combinado: false);
             });
         }
 
@@ -380,7 +407,7 @@ namespace OrcamentoNanoCAD
         {
             Rodar("ORC_REGIAO", s =>
             {
-                if (!PrecisaObra(s) || s.Obra.Modo != "construir" || s.EnviandoAnotacoes) return;
+                if (!PrecisaObra(s) || (s.Obra.Modo != "construir" && !s.Obra.RevisaoEmPontos) || s.EnviandoAnotacoes) return;
                 var vertices = new List<Ponto>();
                 var contorno = new Marcas();
                 try
@@ -415,10 +442,13 @@ namespace OrcamentoNanoCAD
                     string fonte;
                     JObj leitura = LerComMotorDxf(s, s.Obra.Projeto, out fonte, vertices);
                     if (leitura == null) return;
-                    Desenho desenho = MontadorDesenho.Montar(ExtratorDesenho.Ler(s.Doc), s.Regras.Leitura);
+                    DesenhoBruto bruto = ExtratorDesenho.Ler(s.Doc, conferirVisibilidade: s.Obra.RevisaoEmPontos);
+                    Desenho desenho = MontadorDesenho.Montar(bruto, s.Regras.Leitura);
                     MontagemManual.Recortar(desenho, vertices, s.Regras.Leitura);
                     List<TextoLido> textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
+                    if (s.Obra.RevisaoEmPontos) textos = LeituraPernambuco.Preparar(bruto, desenho, s.Regras, textos);
                     Obra lote = LeitorProjeto.Ler(desenho, s.Regras, null, textos, true);
+                    if (s.Obra.RevisaoEmPontos) LeituraPernambuco.Consolidar(lote, s.Regras);
                     MontagemManual.Incorporar(s.Obra, lote, s.Regras);
                     Aplicacao.Msg("Região lida com as regras de " + s.Regras.Nome + " · " + textos.Count + " textos para revisão.");
                     s.UltimaRegiao = vertices;
@@ -433,7 +463,7 @@ namespace OrcamentoNanoCAD
         {
             Rodar("ORC_LIMPAR_MONTAGEM", s =>
             {
-                if (!PrecisaObra(s) || s.Obra.Modo != "construir" || s.EnviandoAnotacoes) return;
+                if (!PrecisaObra(s) || (s.Obra.Modo != "construir" && !s.Obra.RevisaoEmPontos) || s.EnviandoAnotacoes) return;
                 if ((s.Obra.Elementos.Any() || s.Obra.PontosMapa.Count > 0 || s.Obra.CabosMapa.Count > 0) && !Confirmar(s.Doc.Editor, "Limpar a montagem deste desenho?")) return;
                 Obra anterior = s.Obra;
                 s.Obra = Construtor.NovaObra(s.Doc.Name, s.Regras);
@@ -441,6 +471,9 @@ namespace OrcamentoNanoCAD
                 s.Obra.Nome = anterior.Nome;
                 s.Obra.NumeroObra = anterior.NumeroObra;
                 s.Obra.SemRegras = anterior.SemRegras;
+                s.Obra.Modo = anterior.Modo;
+                s.Obra.LeituraCadSuite = anterior.LeituraCadSuite;
+                s.Obra.LeituraCombinada = anterior.LeituraCombinada;
                 s.UltimoBruto = null;
                 s.UltimoDesenho = null;
                 s.UltimaRegiao = null;
@@ -708,18 +741,57 @@ namespace OrcamentoNanoCAD
                 if (!PrecisaObra(s) || s.EnviandoAnotacoes) return;
                 Elemento e = PedirElemento(s, "Ajustar");
                 if (e == null) return;
-                if (e.Bloqueada || e.EnviadaNaMontagem)
-                {
-                    Aplicacao.Msg("A anotação está bloqueada ou já foi enviada. Consulte o editor da montagem.");
-                    return;
-                }
-                Zoom(s, e);
-                using (TelaElemento t = new TelaElemento(s.Obra, e, s.Regras, s.Obra.Modo == "construir" || e.Manual))
-                {
-                    if (Application.ShowModalDialog(t) != DialogResult.OK || t.Acao == AcaoPopup.Nada) { s.Atualizar(); return; }
-                    AplicarPopup(s, e, t);
-                }
+                EditarElemento(s, e);
             });
+        }
+
+        private static void EditarElemento(Sessao s, Elemento e)
+        {
+            if (e.Bloqueada || e.EnviadaNaMontagem)
+            {
+                Aplicacao.Msg("A anotação está bloqueada ou já foi enviada. Consulte o editor da montagem.");
+                return;
+            }
+            Zoom(s, e);
+            Poste p = e as Poste;
+            if (s.Obra.RevisaoEmPontos && p != null && !p.Excluido)
+            {
+                EditarPontoLido(s, p);
+                return;
+            }
+            using (TelaElemento t = new TelaElemento(s.Obra, e, s.Regras, s.Obra.Modo == "construir" || e.Manual))
+            {
+                if (Application.ShowModalDialog(t) != DialogResult.OK || t.Acao == AcaoPopup.Nada) { s.Atualizar(); return; }
+                AplicarPopup(s, e, t);
+            }
+        }
+
+        private static void EditarPontoLido(Sessao s, Poste ponto, List<CampoMapa> adicionais = null)
+        {
+            Poste raiz = s.Obra.PostePorNumero(ponto.IrmaoDe ?? ponto.Numero) ?? ponto;
+            var grupo = s.Obra.GrupoDoPoste(raiz).Where(p => !p.Excluido && p.TemAnotacao && !p.Bloqueada && !p.EnviadaNaMontagem).ToList();
+            var campos = grupo.Select((p, i) => new CampoMapa { L = i + 1, Operacao = p.Operacao,
+                Texto = p.AtivoLido, Origem = "leitura", Entidade = p.Entidade }).ToList();
+            if (adicionais != null)
+            {
+                foreach (CampoMapa c in adicionais)
+                {
+                    if (campos.Any(x => x.Operacao == c.Operacao && x.Texto == c.Texto)) continue;
+                    c.L = campos.Count + 1;
+                    campos.Add(c);
+                }
+            }
+            using (var t = new TelaCamposMapa("Ponto " + raiz.Numero + " · revisar anotações", false, campos, "", "",
+                0, null, s.Regras.Nome, true, editarIdentificacao: false))
+            {
+                DialogResult acao = Application.ShowModalDialog(t);
+                if (acao == DialogResult.OK || acao == DialogResult.Abort)
+                {
+                    LeituraPernambuco.EditarPonto(s.Obra, raiz, grupo, acao == DialogResult.OK ? t.Campos : new List<CampoMapa>(), s.Regras);
+                    Mudou(s, true);
+                }
+                else s.Atualizar();
+            }
         }
 
         private static void AplicarPopup(Sessao s, Elemento e, TelaElemento t)

@@ -307,18 +307,22 @@ namespace OrcamentoNanoCAD
         }
 
         /// <summary>O espaço do modelo inteiro.</summary>
-        public static DesenhoBruto Ler(Document doc, bool cadsuite = false)
+        public static DesenhoBruto Ler(Document doc, bool cadsuite = false, bool conferirVisibilidade = false)
         {
             DesenhoBruto d = new DesenhoBruto();
             d.Arquivo = doc.Name;
             Database db = doc.Database;
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
+                var layersOcultas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
                 foreach (ObjectId lid in lt)
                 {
                     LayerTableRecord ltr = tr.GetObject(lid, OpenMode.ForRead) as LayerTableRecord;
-                    if (ltr != null) d.Layers[ltr.Name] = CorDaLayer(ltr);
+                    if (ltr == null) continue;
+                    d.Layers[ltr.Name] = CorDaLayer(ltr);
+                    if (conferirVisibilidade && Compat.Tentar("visibilidade da layer", () => ltr.IsOff || ltr.IsFrozen, false))
+                        layersOcultas.Add(ltr.Name);
                 }
                 BlockTable bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
                 BlockTableRecord ms = (BlockTableRecord)tr.GetObject(bt[BlockTableRecord.ModelSpace], OpenMode.ForRead);
@@ -331,6 +335,9 @@ namespace OrcamentoNanoCAD
                         if (ent == null) continue;
                         EntidadeBruta b = Bruta(ent, tr, true);
                         if (b == null) continue;
+                        if (conferirVisibilidade && (layersOcultas.Contains(b.Layer) ||
+                            !Compat.Tentar("visibilidade da entidade", () => ent.Visible, true)))
+                            b.Invisivel = true;
                         d.Entidades.Add(b);
                         if (cadsuite)
                             b.CadSuite = Compat.Tentar("XData CADSUITE", () => LerCadSuite(ent), (JObj)null);

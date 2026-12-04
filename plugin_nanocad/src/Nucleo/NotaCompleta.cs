@@ -45,7 +45,7 @@ namespace OrcamentoNanoCAD.Nucleo
             return t >= 0.15 && t <= 0.85 && u >= 0.15 && u <= 0.85;
         }
 
-        public static Dictionary<TextoDesenho, string> Operacoes(DesenhoBruto nota, IList<TextoDesenho> textos)
+        public static Dictionary<TextoDesenho, string> Operacoes(DesenhoBruto nota, IList<TextoDesenho> textos, Func<TextoDesenho, Ponto> posicao = null)
         {
             var saida = new Dictionary<TextoDesenho, string>();
             if (nota == null || textos.Count == 0) return saida;
@@ -67,7 +67,8 @@ namespace OrcamentoNanoCAD.Nucleo
                 Ponto p = texto.Centro;
                 int total = partes[texto.Handle].Count();
                 // O CAD fornece uma caixa para o MTEXT inteiro; distribui os parágrafos nessa caixa.
-                if (total > 1 && texto.Caixa != null)
+                if (posicao != null) p = posicao(texto);
+                else if (total > 1 && texto.Caixa != null)
                     p.Y = texto.Caixa[3] - (texto.Parte + 0.5) * (texto.Caixa[3] - texto.Caixa[1]) / total;
 
                 if (cruzes.Any(c => Contem(c, p)))

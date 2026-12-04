@@ -68,7 +68,7 @@ namespace OrcamentoNanoCAD.Nucleo
                     Handle = cad == null ? null : cad.Handle, Parte = cad == null ? 0 : cad.Parte,
                     Caixa = cad == null ? null : cad.Caixa
                 };
-                if (cad != null) t.Guias.AddRange(cad.Guias);
+                if (cad != null) { t.Guias.AddRange(cad.Guias); t.AlvoLeitura = cad.AlvoLeitura; }
                 lidos.Add(new TextoLido
                 {
                     T = t, OrdemLeitor = lidos.Count,
@@ -201,10 +201,12 @@ namespace OrcamentoNanoCAD.Nucleo
                 if (junto != null)
                 {
                     junto.OutrosHandles.Add(pd.Handle);
+                    if (string.IsNullOrEmpty(junto.NomePonto)) junto.NomePonto = pd.NomePonto;
                     if (!string.IsNullOrEmpty(pd.Bloco) && junto.Bloco.IndexOf(pd.Bloco, StringComparison.Ordinal) < 0) junto.Bloco += " + " + pd.Bloco;
                     continue;
                 }
                 Poste p = new Poste();
+                p.NomePonto = pd.NomePonto;
                 p.Handle = pd.Handle; p.X = pd.X; p.Y = pd.Y; p.Bloco = pd.Bloco ?? "";
                 ctx.Postes.Add(p);
             }
@@ -402,6 +404,14 @@ namespace OrcamentoNanoCAD.Nucleo
         {
             List<Candidato> l = new List<Candidato>();
             string nivel = cabo ? NivelDoTexto(tl) : null;
+            if (!string.IsNullOrEmpty(tl.T.AlvoLeitura))
+            {
+                string h = tl.T.AlvoLeitura;
+                Elemento destino = cabo
+                    ? ctx.Vaos.Where(v => v.LinhaHandle == h).OrderBy(v => Geometria.Projetar(tl.T.Guias.Count == 0 ? tl.T.Centro : tl.T.Guias.Last().Last(), v.Pontos).Distancia).FirstOrDefault()
+                    : (Elemento)ctx.Postes.FirstOrDefault(p => p.Handle == h || p.OutrosHandles.Contains(h));
+                if (destino != null) return new List<Candidato> { new Candidato { T = tl, E = destino, Guia = tl.T.Guias.LastOrDefault() } };
+            }
             List<Ancora> ancoras = Ancoras(tl.T, ctx);
             for (int k = 0; k < ancoras.Count; k++)
             {
@@ -709,7 +719,18 @@ namespace OrcamentoNanoCAD.Nucleo
             }
             foreach (Vao v in obra.Vaos.Where(x => !vaosVistos.Contains(x)).OrderByDescending(x => Geometria.Meio(x.Pontos).Y).ThenBy(x => Geometria.Meio(x.Pontos).X))
                 ordemV.Add(v);
-            for (int i = 0; i < ordemP.Count; i++) ordemP[i].Numero = "P" + (i + 1);
+            var nomes = new HashSet<string>(ordemP.Where(p => !string.IsNullOrEmpty(p.NomePonto)).Select(p => p.NomePonto));
+            var atribuidos = new HashSet<string>();
+            for (int i = 0, automatico = 1; i < ordemP.Count; i++)
+            {
+                Poste p = ordemP[i];
+                if (!string.IsNullOrEmpty(p.NomePonto) && atribuidos.Add(p.NomePonto)) p.Numero = p.NomePonto;
+                else
+                {
+                    while (nomes.Contains("P" + automatico)) automatico++;
+                    p.Numero = "P" + automatico++;
+                }
+            }
             for (int i = 0; i < ordemV.Count; i++)
             {
                 Vao v = ordemV[i];

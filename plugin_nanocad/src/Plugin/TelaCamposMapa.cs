@@ -68,18 +68,18 @@ namespace OrcamentoNanoCAD.UI
 
         /// <summary>`titulo` = «Ponto P12 · poste (bloco …)» ou «Cabo C3 · trecho 2 da polilinha». Para cabo: `medido` (m, na linha) e `usado`
         /// (o comprimento usado já escolhido; null = o medido sem casas decimais).</summary>
-        public TelaCamposMapa(string titulo, bool cabo, List<CampoMapa> campos, string nome, string comentario, double medido, double? usado, string infoRegras, bool podeExcluir = false, double? anotado = null)
+        public TelaCamposMapa(string titulo, bool cabo, List<CampoMapa> campos, string nome, string comentario, double medido, double? usado, string infoRegras, bool podeExcluir = false, double? anotado = null, bool editarIdentificacao = true)
         {
             _cabo = cabo; _medido = medido;
             Text = titulo; Width = 960; Height = 600; StartPosition = FormStartPosition.CenterParent; KeyPreview = true; MinimizeBox = false;
             var topo = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(8), WrapContents = true };
-            if (!cabo)
+            if (!cabo && editarIdentificacao)
             {
                 _nome.Text = nome ?? ""; _comentario.Text = comentario ?? "";
                 topo.Controls.Add(Visual.Rotulo("Nome", Visual.Normal)); topo.Controls.Add(_nome);
                 topo.Controls.Add(Visual.Rotulo("-", Visual.Grande)); topo.Controls.Add(Visual.Rotulo("Comentário", Visual.Normal)); topo.Controls.Add(_comentario);
             }
-            else
+            else if (cabo)
             {
                 // 0.19.1: o comprimento ANOTADO no desenho («9 m») é o padrão do que vai para o cabo; o medido na linha fica como alternativa
                 _metros.Text = MapaManual.FormatarMetros(usado ?? anotado ?? MapaManual.UsadoPadrao(medido));

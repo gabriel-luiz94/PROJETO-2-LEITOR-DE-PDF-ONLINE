@@ -51,6 +51,16 @@ Abra **`ORCACORE`** (ou **`OC`**) e escolha **Intercâmbio de desenhos**. As mes
 
 Abra o desenho, digite **OC** e escolha **CADSUITE + regras do projeto (fallback)** em **Motor da leitura**. Escolha o perfil, como Pernambuco (081), e clique em **Ler projeto**. O painel mostra os postes e cabos lidos, com marcas temporárias no desenho. Quando houver divergência, prevalece a informação visível. O comando `ORC_LER_CADSUITE` executa a leitura com o perfil em uso.
 
+### Leitura e revisão de Pernambuco (081)
+
+Escolha o projeto **081** no menu inicial do plugin e então selecione o motor em **Ler projeto**.
+
+- **Leitor DXF do OrçaCore** usa as regras da aplicação conectada e associa as anotações às guias e à geometria do desenho. O bloco fornece a posição do poste e o rótulo P# fornece sua identificação.
+- **CADSUITE + regras do projeto** usa o XData para identificar os elementos e completa a leitura com as regras locais. As anotações visíveis determinam os ativos. Ramais, barramento, número P# e o rótulo técnico do bloco ficam fora do orçamento.
+- **Pernambuco (081) · CADSUITE + Leitor DXF do OrçaCore** usa a topologia do CADSUITE, confirma o conteúdo no desenho e aplica o Leitor DXF aos textos complementares. Requer conexão com o OrçaCore.
+
+O painel mostra um ponto por poste com os campos agrupados por operação. **Ajustar** abre a revisão do ponto. **Selecionar (S)**, **Selecionar nota completa**, **Ler por região**, **+ Cabo** e **+ Outros** permitem complementar a obra. Use **Abrir no OrçaCore** para enviar a obra revisada.
+
 ### Montagem manual: Selecionar, atalhos e validação por cor
 
 - **Selecionar nota completa** (`ORC_NOTA_COMPLETA`): se a nota já estiver selecionada, clique direto no poste ou no trecho do cabo. Caso contrário, arraste a seleção sobre o texto, o balão, o X e a guia e pressione Enter. Confira as operações propostas e, para cabos, os comprimentos anotado e medido.
