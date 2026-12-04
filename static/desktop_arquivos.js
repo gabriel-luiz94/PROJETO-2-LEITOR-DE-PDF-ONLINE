@@ -121,6 +121,28 @@
             aviso.remove();
         }
     }
+    api.temModeloIcp = () => {
+        const p = ponte();
+        return typeof p?.selecionar_icp === 'function' && typeof p?.modelo_icp === 'function';
+    };
+    api.modeloIcp = async projeto => {
+        const r = await ponte().modelo_icp(projeto);
+        if (!r?.ok) throw new Error(r?.erro || 'Não foi possível consultar a ICP guardada.');
+        return r;
+    };
+    api.abrirIcp = async (projeto, trocar = false, somenteEscolher = false) => {
+        const p = ponte();
+        for (let tentativa = 0; tentativa < 2; tentativa++) {
+            const r = await p.selecionar_icp(projeto, trocar || tentativa > 0);
+            if (r?.cancelado) return null;
+            if (!r?.ok) throw new Error(r?.erro || 'Não foi possível abrir a ICP.');
+            if (somenteEscolher) return r.arquivo;
+            const { id, nome } = r.arquivo;
+            const resp = await raiz.fetch('/api/desktop/arquivo/' + encodeURIComponent(id));
+            if (resp.ok) return new File([await resp.blob()], nome);
+            if (resp.status !== 404 || tentativa > 0) throw new Error(`Não foi possível ler «${nome}» (HTTP ${resp.status}).`);
+        }
+    };
     const cliqueOriginalInput = raiz.HTMLInputElement.prototype.click;
     raiz.HTMLInputElement.prototype.click = function () {
         if (this.type === 'file' && ponte()) { escolher(this).catch(e => avisar('Erro ao abrir: ' + e.message)); return; }

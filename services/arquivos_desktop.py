@@ -6,13 +6,17 @@ Esta classe é entregue à janela como `js_api` e abre as caixas NATIVAS do Wind
 """
 import base64
 import binascii
+import json
 import os
 import re
 import secrets
+import tempfile
 import threading
 import time
+from pathlib import Path
 
 from config import logger
+from services.janela_desktop import pasta_perfil
 
 LIMITE_BYTES = 200 * 1024 * 1024
 _MIME_EXT = {"application/json": "json", "text/csv": "csv", "application/pdf": "pdf", "text/plain": "txt", "application/zip": "zip",
@@ -66,6 +70,46 @@ def _escolhido(r):
     if not r:
         return []
     return [str(x) for x in ([r] if isinstance(r, str) else list(r)) if x]
+
+
+_trava_icp = threading.Lock()
+
+
+def _preferencias_icp() -> Path:
+    return Path(pasta_perfil()).parent / "modelos-icp.json"
+
+
+def _ler_modelos_icp() -> dict:
+    try:
+        modelos = json.loads(_preferencias_icp().read_text(encoding="utf-8"))
+        return modelos if isinstance(modelos, dict) else {}
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _modelo_icp(projeto) -> Path | None:
+    with _trava_icp:
+        caminho = _ler_modelos_icp().get(str(projeto or ""))
+    if isinstance(caminho, str):
+        modelo = Path(caminho)
+        if modelo.is_absolute() and modelo.suffix.lower() == ".xlsb":
+            return modelo
+    return None
+
+
+def _guardar_modelo_icp(projeto, modelo: Path) -> None:
+    with _trava_icp:
+        destino = _preferencias_icp()
+        modelos = _ler_modelos_icp()
+        modelos[str(projeto or "")] = str(modelo)
+        arquivo = tempfile.NamedTemporaryFile(dir=destino.parent, mode="w", encoding="utf-8", delete=False)
+        temporario = Path(arquivo.name)
+        try:
+            with arquivo:
+                json.dump(modelos, arquivo, ensure_ascii=False)
+            os.replace(temporario, destino)
+        finally:
+            temporario.unlink(missing_ok=True)
 
 
 class ApiArquivos:
@@ -128,3 +172,40 @@ class ApiArquivos:
         except Exception as e:  # noqa: BLE001
             logger.warning(f"abrir_arquivos falhou: {e}")
             return {"ok": False, "erro": str(e)}
+
+    def modelo_icp(self, projeto):
+        """Informa o nome e a disponibilidade do modelo neste projeto, sem registrar transferência."""
+        try:
+            modelo = _modelo_icp(projeto)
+            return {"ok": True, "nome": modelo.name if modelo else "", "disponivel": bool(modelo and modelo.is_file())}
+        except OSError as e:
+            logger.warning("Falha ao consultar o modelo ICP: %s", e)
+            return {"ok": False, "erro": "Não foi possível consultar a ICP guardada."}
+
+    def selecionar_icp(self, projeto, trocar=False):
+        """Reutiliza a ICP do projeto ou pede outra na caixa nativa. O JavaScript recebe somente o token de leitura."""
+        try:
+            if self._janela is None:
+                return {"ok": False, "erro": "janela indisponível"}
+            modelo = _modelo_icp(projeto)
+            selecionar = bool(trocar) or modelo is None or not modelo.is_file()
+            if selecionar:
+                escolhidos = _escolhido(self._janela.create_file_dialog(
+                    self._dialogo("OPEN"), directory=str(modelo.parent) if modelo and modelo.parent.is_dir() else "",
+                    allow_multiple=False, file_types=filtros_de_arquivo(".xlsb", "Planilha ICP")))
+                if not escolhidos:
+                    return {"cancelado": True}
+                modelo = Path(escolhidos[0]).absolute()
+            if modelo.suffix.lower() != ".xlsb":
+                return {"ok": False, "erro": "Selecione uma planilha ICP (.xlsb)."}
+            if not modelo.is_file():
+                return {"ok": False, "erro": "A planilha ICP selecionada não está disponível."}
+            tamanho = modelo.stat().st_size
+            if tamanho > LIMITE_BYTES:
+                return {"ok": False, "erro": "A planilha ICP é grande demais."}
+            if selecionar:
+                _guardar_modelo_icp(projeto, modelo)
+            return {"ok": True, "arquivo": {"id": registrar_escolhido(str(modelo)), "nome": modelo.name, "tamanho": tamanho}}
+        except OSError as e:
+            logger.warning("Falha ao selecionar o modelo ICP: %s", e)
+            return {"ok": False, "erro": "Não foi possível abrir ou guardar a planilha ICP."}

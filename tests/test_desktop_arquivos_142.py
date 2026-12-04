@@ -66,7 +66,60 @@ def test_abrir_arquivos_devolve_nome_e_conteudo(tmp_path, webview_falso):
 
 def test_api_nao_expoe_a_janela():
     publicos = [n for n in dir(ad.ApiArquivos()) if not n.startswith("_")]
-    assert sorted(publicos) == ["abrir_arquivos", "salvar_arquivo", "vincular"]
+    assert sorted(publicos) == ["abrir_arquivos", "modelo_icp", "salvar_arquivo", "selecionar_icp", "vincular"]
+
+
+def test_icp_le_o_arquivo_original_depois_de_reabrir_e_so_pede_nova_quando_necessario(tmp_path, monkeypatch, webview_falso):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    modelo = tmp_path / "Modelo PE.xlsb"
+    novo = tmp_path / "Outra ICP.XLSB"
+    modelo.write_bytes(b"original")
+    novo.write_bytes(b"alternativa")
+    janela = Janela((str(modelo),))
+    api = ad.ApiArquivos()
+    api.vincular(janela)
+    assert api.modelo_icp("081") == {"ok": True, "nome": "", "disponivel": False}
+    primeira = api.selecionar_icp("081")["arquivo"]
+    assert primeira["nome"] == modelo.name
+    assert len(janela.chamadas) == 1
+    assert str(modelo) not in json.dumps(primeira)
+
+    modelo.write_bytes(b"versao atual")
+    nova_janela = Janela(None)
+    reaberta = ad.ApiArquivos()
+    reaberta.vincular(nova_janela)
+    reutilizada = reaberta.selecionar_icp("081")["arquivo"]
+    assert reutilizada["id"] != primeira["id"]
+    assert reutilizada["tamanho"] == len(b"versao atual")
+    assert ad.caminho_escolhido(reutilizada["id"]) == str(modelo)
+    assert not nova_janela.chamadas
+    assert reaberta.modelo_icp("027")["disponivel"] is False
+
+    assert reaberta.selecionar_icp("081", trocar=True) == {"cancelado": True}
+    assert reaberta.modelo_icp("081")["nome"] == modelo.name
+    assert nova_janela.chamadas[-1][1]["directory"] == str(tmp_path)
+
+    modelo.unlink()
+    assert reaberta.modelo_icp("081") == {"ok": True, "nome": modelo.name, "disponivel": False}
+    nova_janela.saida = (str(novo),)
+    assert reaberta.selecionar_icp("081")["arquivo"]["nome"] == novo.name
+    assert reaberta.modelo_icp("081")["disponivel"] is True
+    assert len(nova_janela.chamadas) == 2
+
+
+def test_icp_troca_so_por_planilha_valida(tmp_path, monkeypatch, webview_falso):
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    modelo = tmp_path / "Modelo.xlsb"
+    modelo.touch()
+    candidato = tmp_path / "planilha.xlsx"
+    candidato.touch()
+    janela = Janela((str(modelo),))
+    api = ad.ApiArquivos()
+    api.vincular(janela)
+    assert api.selecionar_icp("081")["ok"]
+    janela.saida = (str(candidato),)
+    assert not api.selecionar_icp("081", trocar=True)["ok"]
+    assert api.modelo_icp("081")["nome"] == modelo.name
 
 
 @pytest.mark.skipif(not NODE, reason="node não instalado")
