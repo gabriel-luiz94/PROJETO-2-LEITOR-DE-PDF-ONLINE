@@ -63,6 +63,10 @@ O painel mostra um ponto por poste com os campos agrupados por operação. **Aju
 
 Na revisão dos vãos, o X indica remoção. Dentro do retângulo, a parte inferior à divisória indica reaplicação e a área superior indica instalação. Em notas reconhecidas no padrão gráfico de Pernambuco, a falta das marcas indica **F (existente)**. Se a operação mudar, o aviso indica a evidência no desenho.
 
+No projeto Pernambuco (081), marque **Identificar cerca** na tela inicial antes de **Ler projeto**. A opção combina o tipo e o código dos fios quando estiverem em duas linhas do mesmo MTEXT. Por exemplo, `ATR-CERCA-TR` e `10FF` viram `ATR-CERCA-TR-10FF`. A cerca entra em Demais Ativos como ponto avulso, na coordenada do texto, sem vínculo com postes ou cabos. A escolha fica salva na obra.
+
+Quando dois símbolos em posições distintas compartilham um GUID do CADSUITE, cada um vira um poste. A guia visível identifica o poste da anotação. Notas sem um destino claro ficam em **Pendências** para revisão.
+
 Quando o mesmo ativo aparece no X e abaixo da divisória do mesmo poste ou vão, a leitura registra uma reaplicação (M). Texto riscado na layer 0, NEUTRA ou NEUTRO, sem par no mesmo ponto, entra como fictício (F) com aviso de possível reaplicação em outro local. O aviso informa um possível destino quando há uma única correspondência em outro ponto.
 
 Em **Ajustar → Ver vínculos**, escolha o poste e a estrutura de cada ponta ou volte à atribuição automática. O mesmo botão aparece nos pontos e nos cabos já cadastrados na montagem manual. **Abrir no OrçaCore** envia os vínculos com a obra completa.

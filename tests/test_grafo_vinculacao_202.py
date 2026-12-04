@@ -1,8 +1,44 @@
+import json
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from services.obras_arquivo import normalizar_dados
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node indisponível")
+def test_cerca_e_um_ponto_na_coordenada_do_texto_sem_associar_cabos():
+    dados = normalizar_dados({
+        "outros": [
+            {"ativo": "9100D, N1", "entidade": "POSTE", "_poste": [0, 0]},
+            {"ativo": "ATR-CERCA-TR-10FF", "entidade": "ESTRUTURA", "_mapaPontoAvulso": True, "_x": 0, "_y": 0},
+            {"ativo": "ATR-CERCA-PL-5FL", "entidade": "ESTRUTURA", "_mapaPontoAvulso": True, "_x": 40, "_y": 0},
+        ],
+        "cabos": [{"ativo": "PB35 40 m", "_geo": [[0, 0], [40, 0]], "vinculoPostes": [0, 2]}],
+    })
+    script = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vr = require('./static/vinculacao_regras.js');
+const dados = JSON.parse(fs.readFileSync(0, 'utf8'));
+const grafo = vr.grafoDaRede(dados.cabos, dados.outros);
+const poste = grafo.nosPorLinha.get(0), cerca = grafo.nosPorLinha.get(1), outra = grafo.nosPorLinha.get(2);
+assert.equal(grafo.nos.size, 3);
+assert.deepEqual(cerca.pos, [0, 0]);
+assert.deepEqual(outra.pos, [40, 0]);
+assert.notEqual(cerca.id, poste.id);
+assert.equal(cerca.poste, null);
+assert.equal(outra.cabos.size, 0);
+assert.deepEqual(vr.estruturasDisponiveis(dados.outros), [0]);
+assert.deepEqual(grafo.cabosDoMapa.get(0).ids, [poste.id, null]);
+delete dados.cabos[0].vinculoPostes;
+assert.deepEqual(vr.grafoDaRede(dados.cabos, dados.outros).cabosDoMapa.get(0).ids, [poste.id, null]);
+"""
+    subprocess.run(
+        ["node", "-e", script], input=json.dumps(dados), text=True, check=True, cwd=Path(__file__).resolve().parents[1]
+    )
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node indisponível")

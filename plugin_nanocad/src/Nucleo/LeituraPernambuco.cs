@@ -53,8 +53,9 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         /// <summary>Registra o alvo da guia antes da associação por raio e aplica o padrão gráfico da nota às linhas reconhecidas.</summary>
-        internal static List<TextoLido> Preparar(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, List<TextoLido> oficiais, bool exigirVisibilidade = false)
+        internal static List<TextoLido> Preparar(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, List<TextoLido> oficiais, bool exigirVisibilidade = false, bool identificarCerca = false)
         {
+            if (identificarCerca) CercasLeitura.Juntar(desenho, oficiais);
             var ocultos = bruto.Entidades.Where(e => e.Invisivel).ToList();
             var handlesOcultos = new HashSet<string>(ocultos.Select(e => e.Handle), StringComparer.OrdinalIgnoreCase);
             var textoOculto = ocultos.Where(e => !string.IsNullOrEmpty(e.Texto)).ToLookup(e => e.Layer, StringComparer.OrdinalIgnoreCase);
@@ -62,6 +63,13 @@ namespace OrcamentoNanoCAD.Nucleo
                 (t.Tipo == "TEXT" || t.Tipo == "MTEXT" || t.Tipo == "MLEADER")).ToList();
             var posicao = PosicoesDasLinhas(nativos);
             var locais = LeitorProjeto.ClassificarTextos(nativos, regras);
+            foreach (TextoLido lido in locais.Where(l => l.T.CercaIdentificada))
+            {
+                lido.R.Ativo = lido.T.Texto;
+                lido.R.Entidade = "ESTRUTURA";
+                if (MapaManual.NormalizarOperacao(lido.R.Operacao) == null)
+                    lido.R.Operacao = LeituraCadSuite.OperacaoDaLayer(lido.T.Layer) ?? "F";
+            }
             var porTexto = nativos.ToLookup(t => MotorLeitor.LimparTexto(t.Texto) + "|" + t.Layer, StringComparer.OrdinalIgnoreCase);
             var lidos = new List<TextoLido>();
             foreach (TextoLido l in oficiais ?? locais)
@@ -118,7 +126,7 @@ namespace OrcamentoNanoCAD.Nucleo
                     if (!marcas.TryGetValue(t, out op)) continue;
                     TextoLido lido = porHandle[t.Handle].FirstOrDefault(l => l.T.Parte == t.Parte)
                         ?? locaisPorHandle[t.Handle].FirstOrDefault(l => l.T.Parte == t.Parte && EhAnotacao(l.R.Ativo) && !EhIdentificacao(l.R.Entidade));
-                    bool cabo = !legendaPoste && (lido != null && lido.R.Entidade == "CABO" ||
+                    bool cabo = !t.CercaIdentificada && !legendaPoste && (lido != null && lido.R.Entidade == "CABO" ||
                         (Anotacoes.EhNotacao(t.Texto) && !string.IsNullOrEmpty(Anotacoes.LerCabo(t.Texto).Codigo)));
                     if (cabo && lidos.Any(l => l != lido && l.T.Handle == t.Handle && l.T.Parte == t.Parte && l.R.Entidade == "CABO"))
                         continue;
@@ -148,7 +156,7 @@ namespace OrcamentoNanoCAD.Nucleo
                     {
                         lido.R.Ativo = SemMetadados(t.Texto);
                         lido.R.Entidade = Anotacoes.LerPoste(lido.R.Ativo).CodigoPoste == null ? "ESTRUTURA" : "POSTE";
-                        if (destinoPoste != null) Fixar(lido.T, destinoPoste.Poste.Handle, destinoPoste.Guia);
+                        if (destinoPoste != null && !t.CercaIdentificada) Fixar(lido.T, destinoPoste.Poste.Handle, destinoPoste.Guia);
                     }
                     lido.MarcaOperacao = op;
                     string camada = LeituraCadSuite.OperacaoDaLayer(t.Layer);
@@ -198,7 +206,7 @@ namespace OrcamentoNanoCAD.Nucleo
             {
                 EntidadeBruta vao = grupo.FirstOrDefault(e => LeituraCadSuite.Campo(e, "ELEMENTO") == "VAO" && e.Pontos.Count >= 2);
                 if (vao == null) continue;
-                var rotulos = grupo.SelectMany(e => porHandle[e.Handle]).Where(t => Anotacoes.EhNotacao(t.Texto) &&
+                var rotulos = grupo.SelectMany(e => porHandle[e.Handle]).Where(t => !t.CercaIdentificada && Anotacoes.EhNotacao(t.Texto) &&
                     !Construtor.EhComprimento(t.Texto)).ToList();
                 var pecas = grupo.Where(e => e != vao && e.Pontos.Count >= 2).ToList();
                 var marcas = NotaCompleta.Operacoes(new DesenhoBruto { Entidades = pecas }, rotulos, posicao);

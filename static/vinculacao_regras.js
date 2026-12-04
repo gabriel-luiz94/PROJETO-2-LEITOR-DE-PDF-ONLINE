@@ -344,7 +344,7 @@
     // Linha de Outros CONGELADA não é estrutura (fora do vínculo); o cabo congelado continua valendo como fonte de um vínculo manual (só não é ligado sozinho pelos algoritmos).
     // TASK-235: linha F (fictícia) fica congelada (fora do orçamento) mas É estrutura: recebe cabos e completa o vínculo.
     const ehFicticia = row => !!row && trim(row.operacao).toUpperCase() === 'F';
-    const ehLinhaEstrutura = row => !!row && (!row.congelada || ehFicticia(row)) && participaVinculo(row) && (row.entidade === 'ESTRUTURA' || row.entidade === 'POSTE' || ((!row.entidade || row.entidade === '0') && !!trim(row.ativo)));
+    const ehLinhaEstrutura = row => !!row && !row._mapaPontoAvulso && (!row.congelada || ehFicticia(row)) && participaVinculo(row) && (row.entidade === 'ESTRUTURA' || row.entidade === 'POSTE' || ((!row.entidade || row.entidade === '0') && !!trim(row.ativo)));
     /** TASK-095: estruturas fictícias do CABO (só o código): preenchem pontas do cabo, sem linha em Outros; entram na Totalizadora como `CABO_ESTRUTURA`. */
     const estruturasFicticiasDe = row => ((row && row.estruturasFicticias) || []).map(x => trim(x).toUpperCase()).filter(Boolean);
 
@@ -747,13 +747,15 @@
     function grafoDaRede(cabos, outros, codigoFn, codigosFn, ehPoste) {
         const postes = new Map(), nos = new Map(), postesPorId = new Map();
         const linhaVisivel = row => !!row && !!trim(row.ativo) && !row.comentario && !row.grupoDecl;
-        const ehLinhaPoste = (row, l) => linhaVisivel(row) && (row.entidade === 'POSTE' || ehPoste?.(row, l));
+        const ehLinhaPoste = (row, l) => linhaVisivel(row) && !row._mapaPontoAvulso && (row.entidade === 'POSTE' || ehPoste?.(row, l));
         const ests = estruturasDisponiveis(outros, codigoFn, codigosFn);
         const linhasEstrutura = new Set(ests.map(linhaDe));
         function incluir(linha, pos, poste = false, idSemPos = null) {
-            const id = pos ? pos.join(',') : (idSemPos || `linha:${linha}`);
+            const avulso = outros[linha]._mapaPontoAvulso === true;
+            const id = avulso ? `avulso:${linha}` : pos ? pos.join(',') : (idSemPos || `linha:${linha}`);
             if (!nos.has(id)) nos.set(id, { id, pos, poste: null, linhas: [], estruturas: [], cabos: new Set() });
             const no = nos.get(id);
+            if (avulso) no.avulso = true;
             // TASK-238: o poste do ponto é a 1ª linha de poste; uma linha de poste não fictícia passa à frente da fictícia (12600D em F + 11300D em I → 11300D)
             if (poste && (no.poste === null || (ehFicticia(outros[no.poste]) && !ehFicticia(outros[linha])))) no.poste = linha;
             no.linhas.push(linha);
@@ -778,6 +780,10 @@
         const associados = [];
         outros.forEach((row, l) => {
             if (!linhaVisivel(row)) return;
+            if (row._mapaPontoAvulso === true) {
+                incluir(l, par(row._poste) || par([row._x, row._y]));
+                return;
+            }
             const pos = par(row._poste), poste = fisicos.has(l);
             const destino = !poste && row._mapaPosteRef ? postesPorId.get(row._mapaPosteRef) : null;
             if (Number.isInteger(destino)) associados.push([l, destino]);
@@ -803,7 +809,7 @@
             const no = postes.get(linhaDe(ie));
             if (no) no.estruturas.push(ie);
         });
-        const coords = [...nos.values()].filter(n => n.pos).map(n => [n.id, n.pos]);
+        const coords = [...nos.values()].filter(n => n.pos && !n.avulso).map(n => [n.id, n.pos]);
         const posteMaisPerto = buscaPosteMaisPerto(coords, RAIO_POSTE_PADRAO);
         const vaos = new Map(), cabosDoMapa = new Map();
         let semVao = 0, pontasSoltas = 0;
@@ -811,8 +817,8 @@
             if (!c || !trim(c.ativo) || c.comentario) return;
             const g = Array.isArray(c._geo) ? c._geo.map(par) : [];
             const geo = g.length >= 2 && g.every(Boolean) ? g : null;
-            const atribuicoes = [...new Set(postesAtribuidos(c).map(l => postes.get(l)).filter(Boolean))];
-            const ligados = [...new Set((c.vinculoEstruturas || []).map(ie => postes.get(linhaDe(ie))).filter(Boolean))];
+            const atribuicoes = [...new Set(postesAtribuidos(c).map(l => postes.get(l)).filter(n => n && !n.avulso))];
+            const ligados = [...new Set((c.vinculoEstruturas || []).map(ie => postes.get(linhaDe(ie))).filter(n => n && !n.avulso))];
             const pontas = geo && [geo[0], geo[geo.length - 1]];
             const idsGeo = pontas ? pontas.map(pt => posteMaisPerto(pt)) : [null, null];
             const explicita = c._mapaTopologia === true;

@@ -9,6 +9,7 @@ namespace OrcamentoNanoCAD.Nucleo
     // ── entrada: o desenho como o CAD entrega ──
     public class TextoDesenho
     {
+        internal bool CercaIdentificada;
         public string AlvoLeitura;    // handle confirmado pela guia da nota estruturada
         public string Handle;         // handle da entidade (TEXT, MTEXT, ATTRIB); parágrafos do mesmo MTEXT repetem o handle
         public int Parte;             // nº do parágrafo dentro do MTEXT (0 para TEXT)
@@ -44,6 +45,7 @@ namespace OrcamentoNanoCAD.Nucleo
 
     public class PosteDesenho
     {
+        internal bool AncoraCadSuite;
         public string NomePonto;
         public string Handle;
         public double X, Y;
@@ -201,6 +203,7 @@ namespace OrcamentoNanoCAD.Nucleo
     public class Avulso : Elemento
     {
         public Elemento PertoDe;      // segunda anotação perto de um poste/vão que já tem a sua
+        public bool PontoDaAnotacao; // ativo independente, no mapa a coordenada é a do texto
     }
 
     public class Obra
@@ -217,6 +220,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public string FonteDxf, HashLeitor;
         public bool LeituraCadSuite;
         public bool LeituraCombinada;
+        public bool IdentificarCerca;
         public bool RevisaoEmPontos { get { return Projeto == "081" && Modo == "ler"; } }
         public string Desenho = "";
         public string Modo = "ler";   // ler | construir
