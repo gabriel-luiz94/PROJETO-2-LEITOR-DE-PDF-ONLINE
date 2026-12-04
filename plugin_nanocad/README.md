@@ -61,6 +61,10 @@ Escolha o projeto **081** no menu inicial do plugin e então selecione o motor e
 
 O painel mostra um ponto por poste com os campos agrupados por operação. **Ajustar** abre a revisão do ponto. **Selecionar (S)**, **Selecionar nota completa**, **Ler por região**, **+ Cabo** e **+ Outros** permitem complementar a obra. Use **Abrir no OrçaCore** para enviar a obra revisada.
 
+Na revisão dos vãos, o X indica remoção. Dentro do retângulo, a parte inferior à divisória indica reaplicação e a área superior indica instalação. Em notas reconhecidas no padrão gráfico de Pernambuco, a falta das marcas indica **F (existente)**. Se a operação mudar, o aviso indica a evidência no desenho.
+
+Em **Ajustar → Ver vínculos**, escolha o poste e a estrutura de cada ponta ou volte à atribuição automática. O mesmo botão aparece nos pontos e nos cabos já cadastrados na montagem manual. **Abrir no OrçaCore** envia os vínculos com a obra completa.
+
 ### Montagem manual: Selecionar, atalhos e validação por cor
 
 - **Selecionar nota completa** (`ORC_NOTA_COMPLETA`): se a nota já estiver selecionada, clique direto no poste ou no trecho do cabo. Caso contrário, arraste a seleção sobre o texto, o balão, o X e a guia e pressione Enter. Confira as operações propostas e, para cabos, os comprimentos anotado e medido.

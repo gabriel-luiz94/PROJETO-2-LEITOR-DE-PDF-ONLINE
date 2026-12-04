@@ -17,6 +17,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public TextoDesenho T;
         public ResultadoLeitor R;
         public TextoDesenho Comprimento;
+        public string AvisoOperacao;
         public int? OrdemLeitor;
         public List<string> Candidatos = new List<string>();
     }
@@ -435,6 +436,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public static void Anotar(Elemento e, TextoLido tl)
         {
             e.OrigemMetros = tl.Comprimento;
+            if (!string.IsNullOrEmpty(tl.AvisoOperacao)) e.MensagensFixas.Add(tl.AvisoOperacao);
             e.OrdemLeitor = tl.OrdemLeitor;
             e.Candidatos = tl.Candidatos;
             e.ParteTexto = tl.T.Parte;

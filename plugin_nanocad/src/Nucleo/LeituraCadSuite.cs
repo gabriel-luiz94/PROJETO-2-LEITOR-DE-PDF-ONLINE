@@ -13,15 +13,15 @@ namespace OrcamentoNanoCAD.Nucleo
             "ID", "GUID", "PAPEL", "DESCRICAO", "BLOCO", "OPERACAO", "SECAO", "ESTRUTURAS",
             "ESTRUTURA_INSTALAR", "ESTRUTURA_REMOVER", "ESTRUTURAS_REMOVER", "ESTRUTURAS_REALOCA",
             "ESTRUTURAS_REALOCAR_REMOVER", "BARRAMENTO", "INSTALAR", "REMOVER", "RAMAIS",
-            "REDE", "CABO", "CABO_REMOVER", "METRAGEM", "METRAGEM_REMOVER", "POSTE1", "POSTE2", "ELEMENTO"
+            "REDE", "CABO", "CABO_REMOVER", "METRAGEM", "METRAGEM_REMOVER", "POSTE1", "POSTE2", "ELEMENTO", "PROGRAMA"
         };
 
-        private static string Campo(EntidadeBruta entidade, string chave)
+        internal static string Campo(EntidadeBruta entidade, string chave)
         {
             return entidade.CadSuite == null ? "" : (entidade.CadSuite.Str(chave) ?? "").Trim();
         }
 
-        private static string Operacao(string valor)
+        internal static string Operacao(string valor)
         {
             switch (valor.ToUpperInvariant())
             {
@@ -202,6 +202,38 @@ namespace OrcamentoNanoCAD.Nucleo
             }
         }
 
+        internal static bool NotaComPadraoGrafico(EntidadeBruta vao, ICollection<EntidadeBruta> pecas)
+        {
+            return pecas.Count > 0 || Campo(vao, "PROGRAMA").StartsWith("CADSUITE NEOENERGIA", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string OperacaoDoVao(string anterior, string marca, bool desenhoConferido, out string aviso)
+        {
+            aviso = null;
+            if (marca == null && (!desenhoConferido || anterior == null || anterior == "F")) return anterior;
+            string operacao = marca == null ? "F" : marca.TrimStart('*');
+            if (operacao != "F" && (anterior ?? "").StartsWith("*", StringComparison.Ordinal)) operacao = "*" + operacao;
+            if (operacao == anterior) return operacao;
+            string motivo = marca == "R" ? "texto dentro do X" :
+                marca == "M" ? "texto abaixo da divisória do retângulo" :
+                marca == "I" ? "texto dentro do retângulo, na área de instalação" : "texto sem retângulo e fora do X";
+            if (marca == null && anterior.TrimStart('*') == "I") motivo = "ausência do retângulo de instalação";
+            if (marca == null && anterior.TrimStart('*') == "M") motivo = "ausência da área de reaplicação abaixo da divisória";
+            if (marca == null && anterior.TrimStart('*') == "R") motivo = "texto fora do X de remoção";
+            if (marca == "I" && (anterior ?? "").TrimStart('*') == "M") motivo += " e fora da área de reaplicação abaixo da divisória";
+            if (marca != null && marca != "R" && (anterior ?? "").TrimStart('*') == "R") motivo += " e fora do X de remoção";
+            aviso = "Pernambuco: operação " + (anterior ?? "sem indicação") + " → " + operacao + " por " + motivo + ". Confira a nota no desenho.";
+            return operacao;
+        }
+
+        internal static Func<TextoDesenho, double?> ComprimentosDosRotulos(IEnumerable<TextoDesenho> textos, List<TextoDesenho> rotulos)
+        {
+            var medidas = textos.Where(t => Construtor.EhComprimento(t.Texto)).ToList();
+            var porRotulo = medidas.ToLookup(t => rotulos.OrderBy(r => r.Centro.Dist(t.Centro)).FirstOrDefault());
+            bool compartilhada = medidas.Count == 1 && rotulos.Select(r => Limpo(MapaManual.SemMetragem(r.Texto))).Distinct().Count() == 1;
+            return t => MapaManual.MetrosAnotados(compartilhada ? medidas : porRotulo[t], null);
+        }
+
         private static double? Metragem(EntidadeBruta e, string campo)
         {
             double m;
@@ -210,10 +242,11 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         private static void LinhaCabo(Obra obra, EntidadeBruta e, string tipo, string ativo, string op, double? metros, int parte,
-            Dictionary<string, Poste> idsOriginais)
+            Dictionary<string, Poste> idsOriginais, string numeroRaiz = null)
         {
             if (string.IsNullOrEmpty(ativo)) return;
-            var v = new Vao { Numero = "V" + (obra.Vaos.Count + 1), Tipo = tipo, LinhaHandle = e.Handle, Trecho = parte,
+            var v = new Vao { Numero = numeroRaiz == null ? "V" + (obra.Vaos.Count + 1) : parte == 0 ? numeroRaiz : numeroRaiz + "." + parte,
+                IrmaoDe = numeroRaiz != null && parte > 0 ? numeroRaiz : null, Tipo = tipo, LinhaHandle = e.Handle, Trecho = parte,
                 Pontos = new List<Ponto>(e.Pontos), LinhaLayer = e.Layer, PosteA = Campo(e, "POSTE1"), PosteB = Campo(e, "POSTE2"),
                 Metros = metros, MetrosLidos = metros, ParteTexto = parte };
             if (metros.HasValue) ativo = Anotacoes.ComMetros(ativo, metros.Value);
@@ -298,10 +331,12 @@ namespace OrcamentoNanoCAD.Nucleo
                 CarregarPoste(obra, raiz, fonte, grupo, textos, somenteVisivel, porHandleConferido);
                 usados.UnionWith(grupo.Select(e => e.Handle));
             }
+            int numeroVao = 0;
             foreach (var grupo in grupos)
             {
                 EntidadeBruta e = grupo.FirstOrDefault(x => Campo(x, "PAPEL") == "CABO" && Campo(x, "ELEMENTO") == "VAO" && x.Pontos.Count >= 2);
                 if (e == null) continue;
+                string numeroRaiz = "V" + ++numeroVao;
                 string opGravada = Operacao(Campo(e, "OPERACAO"));
                 string op = OperacaoDaLayer(e.Layer) ?? opGravada;
                 string tipo = Campo(e, "REDE").ToUpperInvariant();
@@ -321,22 +356,38 @@ namespace OrcamentoNanoCAD.Nucleo
                         !string.IsNullOrEmpty(Anotacoes.LerCabo(t.Texto).Codigo) && (Anotacoes.EhNotacao(t.Texto) ||
                         porHandleConferido[t.Handle].Any(l => l.T.Parte == t.Parte && l.R.Entidade == "CABO"))).ToList();
                     if (rotulos.Count == 0 || (tipo != "MT" && tipo != "BT")) continue;
-                    var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (TextoDesenho t in rotulos)
+                    var geometriaNota = grupo.Where(x => x != e && !x.Invisivel && x.Pontos.Count >= 2).ToList();
+                    var marcas = NotaCompleta.Operacoes(new DesenhoBruto { Entidades = geometriaNota }, visiveis,
+                        LeituraPernambuco.PosicoesDasLinhas(visiveis));
+                    var rotulosComOperacao = rotulos.Select(t =>
                     {
                         TextoLido confirmado = porHandleConferido[t.Handle].FirstOrDefault(l => l.T.Parte == t.Parte && l.R.Entidade == "CABO");
-                        string operacao = (confirmado != null && confirmado.T.AlvoLeitura != null
-                            ? MapaManual.NormalizarOperacao(confirmado.R.Operacao) : null) ?? OperacaoDaLayer(t.Layer) ?? op;
-                        if (operacao == null) continue;
+                        string anterior = OperacaoDaLayer(t.Layer) ?? op;
+                        // Em um grupo CADSUITE a guia remanescente permite distinguir ausência de marca de um rótulo sem geometria disponível.
+                        string marca;
+                        marcas.TryGetValue(t, out marca);
+                        if (marca == null && confirmado != null && confirmado.T.AlvoLeitura == e.Handle)
+                            marca = MapaManual.NormalizarOperacao(confirmado.R.Operacao);
+                        string aviso;
+                        string operacao = OperacaoDoVao(anterior, marca, NotaComPadraoGrafico(e, geometriaNota), out aviso);
+                        return new { Texto = t, Confirmado = confirmado, Operacao = operacao, Aviso = aviso };
+                    }).Where(x => x.Operacao != null).ToList();
+                    var comprimentos = ComprimentosDosRotulos(visiveis, rotulosComOperacao.Select(x => x.Texto).ToList());
+                    var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var rotulado in rotulosComOperacao)
+                    {
+                        TextoDesenho t = rotulado.Texto;
+                        string operacao = rotulado.Operacao;
                         string rotuloVisivel = MapaManual.SemMetragem(t.Texto);
-                        double? metragem = MapaManual.MetrosDoTexto(t.Texto) ?? MapaManual.MetrosAnotados(
-                            visiveis.Where(l => Construtor.EhComprimento(l.Texto) && (OperacaoDaLayer(l.Layer) ?? op) == operacao), null);
-                        if (!metragem.HasValue && confirmado != null) metragem = Anotacoes.LerCabo(confirmado.R.Ativo).Comprimento;
+                        double? metragem = MapaManual.MetrosDoTexto(t.Texto) ?? comprimentos(t);
+                        if (!metragem.HasValue && rotulado.Confirmado != null)
+                            metragem = Anotacoes.LerCabo(rotulado.Confirmado.R.Ativo).Comprimento;
                         if (!vistos.Add(operacao + "|" + Limpo(rotuloVisivel) + "|" + metragem)) continue;
-                        LinhaCabo(obra, e, tipo, rotuloVisivel, operacao, metragem, vistos.Count - 1, idsOriginais);
+                        LinhaCabo(obra, e, tipo, rotuloVisivel, operacao, metragem, vistos.Count - 1, idsOriginais, numeroRaiz);
                         Vao v = obra.Vaos.Last();
                         v.TextoHandle = t.Handle; v.ParteTexto = t.Parte; v.TextoX = t.X; v.TextoY = t.Y;
                         v.TextoLayer = t.Layer; v.TextoOriginal = t.Texto;
+                        if (rotulado.Aviso != null) v.MensagensFixas.Add(rotulado.Aviso);
                         string gravado = operacao.TrimStart('*') == "R" && retirado.Length > 0 ? retirado : ativo;
                         double? metragemGravada = operacao.TrimStart('*') == "R" ? metrosR ?? metros : metros;
                         if ((opGravada != null && opGravada != operacao) || (gravado.Length > 0 && Limpo(gravado) != Limpo(rotuloVisivel)) ||
@@ -432,7 +483,8 @@ namespace OrcamentoNanoCAD.Nucleo
                 v.PosteA = v.PosteA != null && numeros.TryGetValue(v.PosteA, out a) ? a.Numero : null;
                 v.PosteB = v.PosteB != null && numeros.TryGetValue(v.PosteB, out b) ? b.Numero : null;
             }
-            var vaos = fallback.Vaos.Select((v, i) => new { Vao = v, Novo = "V" + (obra.Vaos.Count + i + 1) })
+            int primeiroVao = Construtor.Proximo(obra.Vaos.Cast<Elemento>(), 'V');
+            var vaos = fallback.Vaos.Select((v, i) => new { Vao = v, Novo = "V" + (primeiroVao + i) })
                 .ToDictionary(x => x.Vao.Numero, x => x.Novo);
             foreach (Vao v in fallback.Vaos)
             {

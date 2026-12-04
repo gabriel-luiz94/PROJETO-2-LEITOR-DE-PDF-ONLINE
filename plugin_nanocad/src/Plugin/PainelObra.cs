@@ -548,7 +548,8 @@ namespace OrcamentoNanoCAD.UI
             var cabosNovos = atual.CabosMapa.Where(c => !c.Enviado).ToList();
             int total = novas.Count + pontosNovos.Count + cabosNovos.Count;
             if (total == 0) { _entregaManual.Text = "Nenhuma anotação nova para enviar."; return; }
-            var obra = new Obra { Projeto = atual.Projeto, Nome = atual.Nome, Modo = atual.Modo,
+            var obra = new Obra { Projeto = atual.Projeto, Nome = atual.Nome, Modo = atual.Modo, AlturaTexto = atual.AlturaTexto,
+                RegrasDaRede = s.Regras, AjustesVinculo = atual.AjustesVinculo,
                 Postes = atual.Postes.Where(novas.Contains).ToList(), Vaos = atual.Vaos.Where(novas.Contains).ToList(),
                 Avulsos = atual.Avulsos.Where(novas.Contains).ToList(), PontosMapa = pontosNovos, CabosMapa = cabosNovos };
             var env = new JObj().Set("formato", ObraArquivo.Formato).Set("versao", ObraArquivo.Versao)

@@ -168,6 +168,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public CaboLido Cabo;
         public InfoCabo InfoCabo;
         public Vinculo VinculoA, VinculoB;
+        internal bool RevisaoVinculos, SemEstruturaA, SemEstruturaB, TopologiaRevisada;
         public string MotivoVinculo;  // por que a última tentativa de vínculo automático falhou
 
         /// <summary>Ativo que vai para a obra (com o comprimento ajustado, se houver).</summary>
@@ -202,6 +203,8 @@ namespace OrcamentoNanoCAD.Nucleo
 
     public class Obra
     {
+        internal RegrasProjeto RegrasDaRede;
+        internal JObj AjustesVinculo = new JObj();
         public JObj Conferidos = new JObj();
         public JObj Associacoes = new JObj();
         public JObj LeituraAnterior;

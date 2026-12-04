@@ -164,7 +164,7 @@ namespace OrcamentoNanoCAD
             bruto = new DesenhoBruto { Arquivo = s.Arquivo };
             try
             {
-                bruto = ExtratorDesenho.Ler(s.Doc, conferirVisibilidade: regras.Codigo == "081");
+                bruto = ExtratorDesenho.Ler(s.Doc, cadsuite: regras.Codigo == "081", conferirVisibilidade: regras.Codigo == "081");
                 desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
                 textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
                 if (regras.Codigo == "081") textos = LeituraPernambuco.Preparar(bruto, desenho, regras, textos);
@@ -442,7 +442,7 @@ namespace OrcamentoNanoCAD
                     string fonte;
                     JObj leitura = LerComMotorDxf(s, s.Obra.Projeto, out fonte, vertices);
                     if (leitura == null) return;
-                    DesenhoBruto bruto = ExtratorDesenho.Ler(s.Doc, conferirVisibilidade: s.Obra.RevisaoEmPontos);
+                    DesenhoBruto bruto = ExtratorDesenho.Ler(s.Doc, cadsuite: s.Obra.RevisaoEmPontos, conferirVisibilidade: s.Obra.RevisaoEmPontos);
                     Desenho desenho = MontadorDesenho.Montar(bruto, s.Regras.Leitura);
                     MontagemManual.Recortar(desenho, vertices, s.Regras.Leitura);
                     List<TextoLido> textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
@@ -759,6 +759,12 @@ namespace OrcamentoNanoCAD
                 EditarPontoLido(s, p);
                 return;
             }
+            Vao v = e as Vao;
+            if (s.Obra.RevisaoEmPontos && v != null && !v.Excluido)
+            {
+                EditarVaoLido(s, v);
+                return;
+            }
             using (TelaElemento t = new TelaElemento(s.Obra, e, s.Regras, s.Obra.Modo == "construir" || e.Manual))
             {
                 if (Application.ShowModalDialog(t) != DialogResult.OK || t.Acao == AcaoPopup.Nada) { s.Atualizar(); return; }
@@ -782,7 +788,8 @@ namespace OrcamentoNanoCAD
                 }
             }
             using (var t = new TelaCamposMapa("Ponto " + raiz.Numero + " · revisar anotações", false, campos, "", "",
-                0, null, s.Regras.Nome, true, editarIdentificacao: false))
+                0, null, s.Regras.Nome, true, editarIdentificacao: false,
+                verVinculos: () => RevisarVinculos(s, raiz.Numero, true)))
             {
                 DialogResult acao = Application.ShowModalDialog(t);
                 if (acao == DialogResult.OK || acao == DialogResult.Abort)
@@ -792,6 +799,65 @@ namespace OrcamentoNanoCAD
                 }
                 else s.Atualizar();
             }
+        }
+
+        private static void RevisarVinculos(Sessao s, string numero, bool poste)
+        {
+            var rede = new RedeRevisao(s.Obra, s.Regras);
+            using (var tela = new TelaVinculosRede(rede, numero, poste))
+            {
+                if (Application.ShowModalDialog(tela) != DialogResult.OK || !tela.Aplicar(s.Obra.AjustesVinculo)) return;
+                Mudou(s, true);
+            }
+        }
+
+        private static void EditarVaoLido(Sessao s, Vao v)
+        {
+            var campos = new List<CampoMapa> { new CampoMapa { Texto = MapaManual.SemMetragem(v.AtivoLido),
+                Operacao = v.Operacao, Entidade = "CABO", Origem = "leitura" } };
+            string aviso = string.Join("\n", v.MensagensFixas.ToArray());
+            using (var t = new TelaCamposMapa("Vão " + v.Numero + " · " + v.Tipo, true, campos, "", "",
+                MapaManual.Comprimento(v.Pontos), v.Metros, aviso, true, v.MetrosLidos,
+                verVinculos: () => RevisarVinculos(s, v.Numero, false)))
+            {
+                DialogResult acao = Application.ShowModalDialog(t);
+                if (acao == DialogResult.Abort) Construtor.Excluir(s.Obra, v, s.Regras);
+                else if (acao == DialogResult.OK) EditarCamposVao(s, v, t.Campos, t.Metros);
+                else { s.Atualizar(); return; }
+                Mudou(s, true);
+            }
+        }
+
+        private static void EditarCamposVao(Sessao s, Vao original, List<CampoMapa> campos, double? metros)
+        {
+            for (int i = 0; i < campos.Count; i++)
+            {
+                CampoMapa campo = campos[i];
+                Vao v = original;
+                if (i > 0)
+                {
+                    string numero;
+                    int ordem = 1;
+                    string raiz = original.IrmaoDe ?? original.Numero;
+                    do { numero = raiz + "." + ordem++; } while (s.Obra.PorNumero(numero) != null);
+                    v = new Vao { Numero = numero, IrmaoDe = raiz, Manual = true, Tipo = original.Tipo,
+                        LinhaHandle = original.LinhaHandle, Pontos = original.Pontos, Trecho = original.Trecho,
+                        LinhaLayer = original.LinhaLayer, LinhaCor = original.LinhaCor, PosteA = original.PosteA,
+                        PosteB = original.PosteB, Entidade = "CABO", OperacaoLida = campo.Operacao };
+                    s.Obra.Vaos.Add(v);
+                }
+                double? comprimento = campo.Metros ?? metros;
+                string ativo = comprimento.HasValue ? Anotacoes.ComMetros(campo.Texto, comprimento.Value) : campo.Texto;
+                if (ativo != v.AtivoLido)
+                {
+                    if (!v.Manual && v.AtivoDoDesenho == null) v.AtivoDoDesenho = v.AtivoLido;
+                    if (v.AtivoDoDesenho == ativo) v.AtivoDoDesenho = null;
+                    Construtor.AplicarAtivo(v, ativo);
+                }
+                if (v.Operacao == "F" || campo.Operacao == "F") v.Congelada = campo.Operacao == "F";
+                v.Operacao = campo.Operacao;
+            }
+            Construtor.Recalcular(s.Obra, s.Regras);
         }
 
         private static void AplicarPopup(Sessao s, Elemento e, TelaElemento t)

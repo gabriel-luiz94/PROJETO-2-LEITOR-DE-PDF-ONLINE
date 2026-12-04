@@ -7,7 +7,7 @@
 //
 // Saída para a aplicação (mesmas linhas que o Resumo grava): o ponto = grupo «@nome - comentário» em Outros, um membro por campo
 // (operação F = congelada, `_congeladaPorF`), com `_poste` (símbolo do poste) ou `_posteAprox` (sem símbolo: posição da anotação);
-// o cabo = uma linha por campo em Cabos, com `_geo`/`_geoTipo` e a metragem. O vínculo cabo ↔ estrutura é feito depois, no OrçaCore.
+// o cabo = uma linha por campo em Cabos, com `_geo`/`_geoTipo` e a metragem. RedeRevisao resolve e exporta as pontas e estruturas.
 // C# 5 (o mesmo código compila para o nanoCAD 5, .NET 3.5).
 using System;
 using System.Collections.Generic;
