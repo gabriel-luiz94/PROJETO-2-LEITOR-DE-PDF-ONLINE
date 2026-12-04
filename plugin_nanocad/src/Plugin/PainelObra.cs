@@ -38,6 +38,7 @@ namespace OrcamentoNanoCAD.UI
         private readonly Button _editar, _associar, _conferir, _lote, _excluirMapa, _objetoMapa;
         private string _ultimoZoomMapa;                       // 0.16.3: o clique num item do mapa enquadra uma vez (o painel se repreenche sem repetir o zoom)
         private bool _preenchendo;
+        private bool _postesDecrescente;
         private Dictionary<string, TextoIgnorado> _fora = new Dictionary<string, TextoIgnorado>();
         private Dictionary<string, string> _avisos = new Dictionary<string, string>();
 
@@ -194,6 +195,13 @@ namespace OrcamentoNanoCAD.UI
             topo.Controls.Add(filtros);
             _pendencias = Aba("Pendências", new[] { "Item", "Operação", "Conferir" });
             _outros = Aba("Postes e estruturas", Relatorios.ColunasOutros);
+            _outros.ColumnClick += (o, e) =>
+            {
+                if (e.Column != 1) return;
+                _postesDecrescente = !_postesDecrescente;
+                _outros.Columns[1].Text = CabecalhoPostes;
+                Preencher();
+            };
             _cabos = Aba("Vãos e cabos", Relatorios.ColunasCabos);
             _ignorados = Aba("Fora da obra", Relatorios.ColunasIgnorados);
             FlowLayoutPanel acoes = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(5) };
@@ -304,7 +312,7 @@ namespace OrcamentoNanoCAD.UI
             if (mudou && !s.EnviandoAnotacoes) _entregaManual.Text = "Destino · obra aberta no OrçaCore";
             _enviarManual.Enabled = _botoesConstruir.Enabled = !s.EnviandoAnotacoes;
             _poste.Items.Clear(); _poste.Items.Add("Todos os postes");
-            foreach (Poste p in s.Obra.Postes.Where(x => x.IrmaoDe == null))
+            foreach (Poste p in s.Obra.Postes.Where(x => x.IrmaoDe == null).OrderBy(x => x.Numero, OrdemIdentificadores.Natural))
                 _poste.Items.Add((p.Numero + " " + p.Placa).Trim());
             _poste.SelectedIndex = Math.Max(0, _poste.Items.IndexOf(poste));
             _validarCor.Checked = s.ValidacaoCor;
@@ -382,7 +390,11 @@ namespace OrcamentoNanoCAD.UI
                 var outrosVisiveis = LinhasManuais(Relatorios.Outros(o, null), o, _outros, false).Where(x => mostrar.Contains(x.Chave));
                 var linhasOutros = (o.RevisaoEmPontos ? Relatorios.AgruparLinhasDosPostes(o, outrosVisiveis) : outrosVisiveis)
                     .Concat(pontosMapa).ToList();
-                Popular(_outros, linhasOutros);
+                var porTipo = linhasOutros.OrderBy(l => !OrdemIdentificadores.EhPosteNumerado(l.Celulas[1]));
+                var ordenadas = _postesDecrescente
+                    ? porTipo.ThenByDescending(l => l.Celulas[1], OrdemIdentificadores.Natural)
+                    : porTipo.ThenBy(l => l.Celulas[1], OrdemIdentificadores.Natural);
+                Popular(_outros, ordenadas.ToList());
                 Popular(_cabos, LinhasManuais(Relatorios.Cabos(o,null), o, _cabos, true).Where(x => mostrar.Contains(x.Chave)).Concat(cabosMapa).ToList());
                 Popular(_ignorados, fora);
                 List<Elemento> cabos, outros;
@@ -461,13 +473,16 @@ namespace OrcamentoNanoCAD.UI
             return _aberto != null && !_aberto.IsDisposed && _aberto.Visible && _aberto._s == s;
         }
 
-        private static List<LinhaTabela> LinhasManuais(List<LinhaTabela> linhas, Obra obra, ListView lista, bool cabos)
+        private string CabecalhoPostes { get { return _postesDecrescente ? "Nº ↓" : "Nº ↑"; } }
+
+        private List<LinhaTabela> LinhasManuais(List<LinhaTabela> linhas, Obra obra, ListView lista, bool cabos)
         {
             bool manual = obra.Modo == "construir";
             string[] colunas = manual
                 ? (cabos ? new[] { "", "Vão", "Rede", "Op.", "Anotação", "m", "Postes", "Marcas" }
                          : new[] { "", "Nº", "Op.", "Anotação", "Layer CAD", "Cor", "Marcas" })
-                : (cabos ? Relatorios.ColunasCabos : Relatorios.ColunasOutros);
+                : (cabos ? Relatorios.ColunasCabos : (string[])Relatorios.ColunasOutros.Clone());
+            if (!cabos) colunas[1] = CabecalhoPostes;
             if (!lista.Columns.Cast<ColumnHeader>().Select(c => c.Text).SequenceEqual(colunas))
             {
                 lista.Columns.Clear();
