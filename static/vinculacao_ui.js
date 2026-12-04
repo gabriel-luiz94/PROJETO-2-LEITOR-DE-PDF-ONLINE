@@ -2875,7 +2875,7 @@
         const OPS_INSTALANDO = ['I', '*I', 'M', '*M'];                                       // TASK-238: em destaque na lista de estruturas do ponto
         const seloOperacao = op => el('span', { class: 'vz-op-badge' + (/R$/.test(op) ? ' r' : /M$/.test(op) ? ' m' : op === 'F' ? ' f' : ''), text: op, title: 'Operação ' + op });
         /** Lista editável de linhas: [nº, ativo, operação, ×]. Ao preencher a última, entra outra vazia com a operação de cima. */
-        function editorDeLinhas(iniciais, aoMudar) {
+        function editorDeLinhas(iniciais, aoMudar, referenciaPonto) {
             const lista = el('div', { class: 'vz-linhas-ponto' });
             const linhas = [];
             function nova(x) {
@@ -2883,6 +2883,7 @@
                 ativo.value = x.ativo || '';
                 const ops = seletorOperacao(x.op || 'I', () => aoMudar?.());
                 if (Number.isInteger(x.indice)) ativo.dataset.linhaOutros = String(x.indice);
+                if (referenciaPonto != null) ativo.dataset.linhaPontoParams = String(referenciaPonto);
                 ativo._operacao = () => ops.value;                                                     // TASK-249: Ctrl+Enter = parâmetros dos ativos da linha
                 const n = el('span', { class: 'vz-lp-n' });
                 const remover = el('button', { type: 'button', class: 'vz-lp-x', text: '×', title: 'Tirar esta linha do ponto', onclick: () => { lista.removeChild(item.el); linhas.splice(linhas.indexOf(item), 1); renumerar(); garantirVazia(); aoMudar?.(); } });
@@ -2923,7 +2924,7 @@
             nome.value = info?.nome || ''; comentario.value = info?.comentario || '';
             const previa = el('div', { class: 'vz-previa-titulo' }), tipo = el('span', { class: 'vz-tipo-ponto' });
             let forcar = false;
-            const linhas = editorDeLinhas(idx.map(l => ({ indice: l, ativo: outros()[l].ativo, op: opDaLinha(outros()[l]) })), () => { forcar = false; atualizarPrevia(); });
+            const linhas = editorDeLinhas(idx.map(l => ({ indice: l, ativo: outros()[l].ativo, op: opDaLinha(outros()[l]) })), () => { forcar = false; atualizarPrevia(); }, no ? linhaNo(no) : null);
             function atualizarPrevia() {
                 const n = trim(nome.value).toUpperCase() || (info?.nome || 'P…'), c = trim(comentario.value);
                 previa.textContent = '@' + n + (c ? ' - ' + c : '');
@@ -2971,6 +2972,7 @@
                 ativo.value = item.ativo;
                 const ops = seletorOperacao(item.op);
                 if (Number.isInteger(item.indice)) ativo.dataset.linhaOutros = String(item.indice);
+                ativo.dataset.linhaPontoParams = String(linhaNo(no));
                 ativo._operacao = () => ops.value;                                                     // TASK-249: Ctrl+Enter / duplo clique = parâmetros dos ativos (como nas tabelas)
                 const ok = botao('OK', () => {
                     const itens = atuais();
