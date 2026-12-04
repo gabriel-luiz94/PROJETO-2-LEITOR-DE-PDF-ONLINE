@@ -146,11 +146,12 @@ namespace OrcamentoNanoCAD
         }
 
         /// <summary>Um ponto: anotações do poste → tela de campos → grava. false = nada foi escolhido (termina o comando).</summary>
-        private static bool ColetarPonto(Sessao s, PosteDesenho bloco, ref string ultimaOp)
+        private static bool ColetarPonto(Sessao s, PosteDesenho bloco, ref string ultimaOp, DesenhoBruto nota = null)
         {
-            List<TextoDesenho> textos = SelecionarTextos(s, "\nSelecione as anotações do ponto (TEXT/MTEXT, várias) e Enter: ");
+            List<TextoDesenho> textos = nota == null ? SelecionarTextos(s, "\nSelecione as anotações do ponto (TEXT/MTEXT, várias) e Enter: ")
+                : MontadorDesenho.Montar(nota, s.Regras.Leitura).Textos;
             if (bloco == null && textos.Count == 0) return false;
-            List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, false);
+            List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, false, nota);
             string numero = MapaManual.ProximoNumero(s.Obra.PontosMapa.Select(p => p.Numero), "P");
             string titulo = "Ponto " + numero + (bloco != null ? " · poste (" + (string.IsNullOrEmpty(bloco.Bloco) ? "bloco" : bloco.Bloco) + ")" : " · sem símbolo (posição da anotação)");
             using (var tela = new TelaCamposMapa(titulo, false, campos, numero, "", 0, null, InfoRegras(s)))
@@ -170,19 +171,26 @@ namespace OrcamentoNanoCAD
         }
 
         /// <summary>Um cabo: destaca o trecho → anotações do cabo → tela de campos → grava.</summary>
-        private static void ColetarCabo(Sessao s, LinhaDesenho linha, List<Ponto> pontos, int segmento, ref string ultimaOp)
+        private static void ColetarCabo(Sessao s, LinhaDesenho linha, List<Ponto> pontos, int segmento, ref string ultimaOp, DesenhoBruto nota = null)
         {
             bool trecho = segmento > 0;
             double medido = MapaManual.Comprimento(pontos);
             s.DestacarTrecho(pontos);
             Aplicacao.Msg(MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C") + ": " + DescreverTrecho(segmento, medido));
-            List<TextoDesenho> textos = SelecionarTextos(s, "\nSelecione as anotações do cabo (TEXT/MTEXT, várias) e Enter: ");
-            List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, true);
+            List<TextoDesenho> textos = nota == null ? SelecionarTextos(s, "\nSelecione as anotações do cabo (TEXT/MTEXT, várias) e Enter: ")
+                : MontadorDesenho.Montar(nota, s.Regras.Leitura).Textos;
+            List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, true, nota);
             string numero = MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C");
             string tipoPrevio = MapaManual.TipoDoCabo(s.Regras.Leitura, linha.Layer, linha.Cor, campos);
             string titulo = "Cabo " + numero + " · " + DescreverTrecho(segmento, medido) + (tipoPrevio.Length > 0 ? " · " + tipoPrevio : "");
             // 0.19.1: o «9 m» escrito no desenho (escolhido ou ao lado do rótulo) é o comprimento padrão; o medido na linha vira alternativa
             double? anotado = MapaManual.MetrosAnotados(textos, () => TextosDoDesenhoDoComando(s));
+            if (nota != null && campos.Count == 1)
+            {
+                // Com um único rótulo, a escolha entre anotado e medido também vale para a linha.
+                anotado = campos[0].Metros ?? anotado;
+                campos[0].Metros = null;
+            }
             using (var tela = new TelaCamposMapa(titulo, true, campos, "", "", medido, null, InfoRegras(s), false, anotado))
             {
                 DialogResult dr = Application.ShowModalDialog(tela);
@@ -262,6 +270,66 @@ namespace OrcamentoNanoCAD
                     Aplicacao.Msg("Isso não é poste (bloco ou círculo) nem cabo (linha ou polilinha). Tente de novo.");
                 }
                 s.TextosDoComando = null;
+            });
+        }
+
+        [CommandMethod("ORC_NOTA_COMPLETA", CommandFlags.UsePickSet)]
+        public void CmdNotaCompleta()
+        {
+            Rodar("ORC_NOTA_COMPLETA", s =>
+            {
+                if (s.EnviandoAnotacoes) return;
+                Editor ed = s.Doc.Editor;
+                PromptSelectionResult selecao = Compat.Tentar("pré-seleção da nota", () => ed.SelectImplied(), (PromptSelectionResult)null);
+                if (selecao == null || selecao.Status != PromptStatus.OK)
+                {
+                    var opcoes = new PromptSelectionOptions { MessageForAdding = "\nSelecione a nota completa (textos, balão, X e guia) e pressione Enter: " };
+                    var filtro = new SelectionFilter(new[] { new TypedValue((int)DxfCode.Start, "TEXT,MTEXT,LINE,LWPOLYLINE,POLYLINE,LEADER,MULTILEADER") });
+                    selecao = ed.GetSelection(opcoes, filtro);
+                    if (selecao.Status != PromptStatus.OK) return;
+                }
+
+                ObjectId[] ids = selecao.Value.GetObjectIds();
+                DesenhoBruto nota = ExtratorDesenho.LerSelecao(s.Doc, ids);
+                foreach (string aviso in nota.Avisos) Aplicacao.Log("nota completa: " + aviso);
+                nota.Entidades.RemoveAll(e => !NotaCompleta.EhPeca(e));
+                if (!nota.Entidades.Any(e => !e.Invisivel && !string.IsNullOrEmpty((e.Texto ?? "").Trim())))
+                {
+                    Aplicacao.Msg("A seleção precisa incluir ao menos um texto de anotação.");
+                    return;
+                }
+
+                string ultimaOp = "I";
+                try
+                {
+                    while (true)
+                    {
+                        var alvo = ed.GetEntity(new PromptEntityOptions("\nClique no poste ou no trecho do cabo (Esc = cancelar): "));
+                        if (alvo.Status != PromptStatus.OK) return;
+                        if (ids.Contains(alvo.ObjectId))
+                        {
+                            Aplicacao.Msg("Clique no objeto da rede fora da seleção da nota.");
+                            continue;
+                        }
+                        PosteDesenho poste;
+                        LinhaDesenho linha = null;
+                        List<Ponto> pontos = null;
+                        int segmento = 0;
+                        bool ehPoste = PosteDoObjeto(s, alvo.ObjectId, out poste);
+                        if (!ehPoste && !LinhaDoObjeto(s, alvo.ObjectId, alvo.PickedPoint, out linha, out pontos, out segmento))
+                        {
+                            Aplicacao.Msg("Selecione um bloco/círculo de poste ou uma linha/polilinha de cabo.");
+                            continue;
+                        }
+
+                        PrepararConstrucao(s);
+                        if (!EscolherModoManual(s, false)) return;
+                        if (ehPoste) ColetarPonto(s, poste, ref ultimaOp, nota);
+                        else ColetarCabo(s, linha, pontos, segmento, ref ultimaOp, nota);
+                        return;
+                    }
+                }
+                finally { s.TextosDoComando = null; s.DestacarMapa(null); }
             });
         }
 

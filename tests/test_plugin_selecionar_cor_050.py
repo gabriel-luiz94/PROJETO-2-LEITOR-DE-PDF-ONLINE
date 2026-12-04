@@ -1,5 +1,7 @@
-"""TASK-050 (plugin 0.19.2): botão «Selecionar» (decide poste ou cabo pelo objeto), atalhos P/C/S no painel e validação por cor (liga/desliga).
+"""TASK-050 e TASK-051: botão «Selecionar» (decide poste ou cabo pelo objeto), atalhos P/C/S no painel e validação por cor (liga/desliga).
 O CAD não roda aqui: confere o contrato no código-fonte e nas DLLs compiladas (a lógica pura está em MapaManualTests, no núcleo)."""
+import hashlib
+import json
 import os
 import re
 
@@ -12,12 +14,16 @@ def _src(*p):
         return f.read()
 
 
-def test_versao_0_19_0_em_todo_lugar():
-    assert "<Version>0.19.2</Version>" in _src("Versao.props")
-    assert 'VersaoPlugin = "0.19.2"' in _src("Nucleo", "ObraArquivo.cs")
+def test_versao_e_hash_conferem_com_as_dlls():
+    versao = re.search(r"<Version>([^<]+)</Version>", _src("Versao.props")).group(1)
+    assert f'VersaoPlugin = "{versao}"' in _src("Nucleo", "ObraArquivo.cs")
     for pasta in ("nanoCAD26", "nanoCAD5"):
-        with open(os.path.join(PLUGIN, "appload", pasta, "versao.json"), encoding="utf-8") as f:
-            assert '"versao": "0.19.2"' in f.read()
+        destino = os.path.join(PLUGIN, "appload", pasta)
+        with open(os.path.join(destino, "versao.json"), encoding="utf-8") as f:
+            manifesto = json.load(f)
+        assert manifesto["versao"] == versao
+        with open(os.path.join(destino, manifesto["arquivo"]), "rb") as f:
+            assert manifesto["sha256"] == hashlib.sha256(f.read()).hexdigest()
 
 
 def test_selecionar_decide_pelo_objeto_e_reaproveita_os_dois_fluxos():
@@ -63,7 +69,7 @@ def test_dlls_trazem_os_comandos_novos():
     for pasta in ("nanoCAD26", "nanoCAD5"):
         with open(os.path.join(PLUGIN, "appload", pasta, "OrcamentoNanoCAD.dll"), "rb") as f:
             dados = f.read()
-        assert b"ORC_SELECIONAR_MAPA" in dados and b"ORC_VALIDAR_COR" in dados, pasta
+        assert all(comando in dados for comando in (b"ORC_SELECIONAR_MAPA", b"ORC_VALIDAR_COR", b"ORC_NOTA_COMPLETA")), pasta
     with open(os.path.join(PLUGIN, "appload", "nanoCAD5", "OrcamentoNanoCAD.dll"), "rb") as f:
         assert b"Recolorir" not in f.read()                                                   # o overrule só existe no 26
 
@@ -84,3 +90,13 @@ def test_zoom_centra_pelo_target_e_nao_pelo_centro_em_coordenadas_do_desenho():
     corpo = src[i:src.index("[CommandMethod(\"ORC_ZOOM\")]", i)]
     assert "vista.Target = new Point3d((minX + maxX) / 2, (minY + maxY) / 2, vista.Target.Z);" in corpo
     assert "vista.CenterPoint = new Point2d(0, 0);" in corpo
+
+
+def test_nota_completa_usa_pre_selecao_antes_de_pedir_o_alvo():
+    src = _src("Plugin", "ComandosMapa.cs")
+    i = src.index('[CommandMethod("ORC_NOTA_COMPLETA", CommandFlags.UsePickSet)]')
+    corpo = src[i:src.index("// ── 0.19.0: validação por cor", i)]
+    assert corpo.index("ed.SelectImplied()") < corpo.index("ed.GetSelection(") < corpo.index("ed.GetEntity(")
+    assert "ColetarPonto(s, poste, ref ultimaOp, nota)" in corpo
+    assert "ColetarCabo(s, linha, pontos, segmento, ref ultimaOp, nota)" in corpo
+    assert 'Visual.Botao("Selecionar nota completa"' in _src("Plugin", "PainelObra.cs")

@@ -164,6 +164,9 @@ namespace OrcamentoNanoCAD.UI
             Button botaoSelecionar = Visual.Botao("Selecionar (S)", (o, e) => Visual.Executar("ORC_SELECIONAR_MAPA"), false, "todos");
             _dicas.SetToolTip(botaoSelecionar, "Clique no poste (bloco/círculo) ou no cabo (linha/polilinha): abre a tela certa. Enter = poste sem símbolo. Atalho: S");
             _botoesConstruir.Controls.Add(botaoSelecionar);
+            Button notaCompleta = Visual.Botao("Selecionar nota completa", (o, e) => Visual.Executar("ORC_NOTA_COMPLETA"), false, "todos");
+            _dicas.SetToolTip(notaCompleta, "Aproveita a nota já selecionada ou pede textos, balão, X e guia. Depois clique no poste ou cabo.");
+            _botoesConstruir.Controls.Add(notaCompleta);
             _botoesConstruir.Controls.Add(Visual.Botao("Selecionar poste (P)", (o, e) => Visual.Executar("ORC_PONTO_MAPA"), false, "poste"));
             _botoesConstruir.Controls.Add(Visual.Botao("Selecionar cabo (C)", (o, e) => Visual.Executar("ORC_CABO_MAPA"), false, "vao"));
             _botoesConstruir.Controls.Add(Visual.Botao("Regras / sem regras", (o, e) => Visual.Executar("ORC_MODO_MANUAL")));

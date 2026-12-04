@@ -61,6 +61,7 @@ namespace HostMgd.EditorInput
         public global::HostMgd.EditorInput.PromptSelectionResult GetSelection(global::HostMgd.EditorInput.PromptSelectionOptions options, global::HostMgd.EditorInput.SelectionFilter filter) { throw null; }
         public global::HostMgd.EditorInput.PromptResult GetString(global::HostMgd.EditorInput.PromptStringOptions options) { throw null; }
         public void Regen() { throw null; }
+        public global::HostMgd.EditorInput.PromptSelectionResult SelectImplied() { throw null; }
         public void SetCurrentView(global::Teigha.DatabaseServices.ViewTableRecord value) { throw null; }
         public void WriteMessage(string message) { throw null; }
         public global::Teigha.Geometry.Matrix3d CurrentUserCoordinateSystem { get { throw null; } set { } }

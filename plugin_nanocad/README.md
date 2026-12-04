@@ -49,6 +49,7 @@ Abra **`ORCACORE`** (ou **`OC`**) e escolha **Intercâmbio de desenhos**. As mes
 
 ### Montagem manual: Selecionar, atalhos e validação por cor
 
+- **Selecionar nota completa** (`ORC_NOTA_COMPLETA`): se a nota já estiver selecionada, clique direto no poste ou no trecho do cabo. Caso contrário, arraste a seleção sobre o texto, o balão, o X e a guia e pressione Enter. Confira as operações propostas e, para cabos, os comprimentos anotado e medido.
 - **Selecionar (S)** (`ORC_SELECIONAR_MAPA`): clique no poste (bloco/círculo) ou no cabo (linha/polilinha) e abre a tela certa; Enter = poste sem símbolo; Esc termina. **Selecionar poste (P)** e **Selecionar cabo (C)** seguem como antes.
 - Com o painel da montagem em foco, as teclas **P**, **C** e **S** acionam os três botões (não valem enquanto você digita em um campo).
 - **Validar por cor** (caixa no painel ou Conferir → Validação por cor, `ORC_VALIDAR_COR`; começa desligada): todos os textos ficam brancos e cada anotação usada ganha a cor da operação — I vermelho, R magenta, M azul, `*` tom escuro, F amarelo, misto laranja. É só visual (o DWG não muda) e exige o nanoCAD 26.
