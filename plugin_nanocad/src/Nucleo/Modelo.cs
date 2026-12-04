@@ -207,6 +207,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public string Projeto = "081";
         public string NomeRegras = "";
         public string FonteDxf, HashLeitor;
+        public bool LeituraCadSuite;
         public string Desenho = "";
         public string Modo = "ler";   // ler | construir
         public string SalvoEm;        // data/hora (local) do último salvar

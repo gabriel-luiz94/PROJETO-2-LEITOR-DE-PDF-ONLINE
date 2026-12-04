@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-04 — 0.19.4
+
+Novo motor CADSUITE no plugin. Organiza a rede a partir do XData, valida com o que está desenhado, completa pelos dados do perfil e destaca postes e cabos para revisão.
+
 ## 2026-12-04 — 0.19.3
 
 `ORC_NOTA_COMPLETA` antecipa o preenchimento da montagem manual com reconhecimento de operações pelo balão, pela divisória e pelo X. Usa a pré-seleção do DWG e conserva a posição do objeto clicado e as opções de metragem. [TASK-051](tasks/TASK-051-04-12-2026.md).

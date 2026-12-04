@@ -94,7 +94,7 @@ namespace OrcamentoNanoCAD
                     RegrasProjeto regras = RegrasFrescas(t.Regras, t.Projeto);
                     if (regras == null) return;
                     if (t.Escolha == Escolha.Leitura) { ConfigurarLeitura(s, regras); return; }
-                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras);
+                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras, t.LerCadSuite);
                     else if (t.Escolha == Escolha.Construir) { s.Regras = regras; Construir(s, regras.Codigo); }
                 }
             });
@@ -180,32 +180,46 @@ namespace OrcamentoNanoCAD
             }
         }
 
-        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null)
+        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null, bool? cadsuite = null)
         {
             string codigo = projeto ?? (s.Obra != null && !string.IsNullOrEmpty(s.Obra.Projeto) ? s.Obra.Projeto : s.Regras.Codigo);
             RegrasProjeto regras = selecionadas ?? s.Regras;
             if (regras.Codigo != codigo) regras = RegrasFrescas(regras, codigo);
             if (regras == null) return;
-            string fonte;
-            JObj leitura = LerComMotorDxf(s, codigo, out fonte);
-            if (leitura == null) return;
-
             Obra antiga = s.Obra;
+            bool estruturada = cadsuite ?? (antiga != null && antiga.LeituraCadSuite);
+            JObj associacoes = escolhas ?? (manterAjustes && antiga != null ? antiga.Associacoes : null);
             DesenhoBruto bruto;
             Desenho d;
             List<TextoLido> textos;
-            Obra nova = MontarLeituraDxf(s, regras, leitura,
-                escolhas ?? (manterAjustes && antiga != null ? antiga.Associacoes : null), out bruto, out d, out textos);
+            Obra nova;
+            if (estruturada)
+            {
+                bruto = ExtratorDesenho.Ler(s.Doc, true);
+                d = MontadorDesenho.Montar(bruto, regras.Leitura);
+                nova = LeituraCadSuite.Ler(bruto, d, regras, associacoes);
+                s.MarcasVisiveis = true;
+                Aplicacao.Msg("Leitura CADSUITE (XData) · complemento e vínculo pelas regras locais de " + regras.Nome + ".");
+                if (!bruto.Entidades.Any(e => e.CadSuite != null))
+                    Aplicacao.Msg("Nenhum XData CADSUITE encontrado. Foram usadas as regras do projeto para o desenho inteiro.");
+            }
+            else
+            {
+                string fonte;
+                JObj leitura = LerComMotorDxf(s, codigo, out fonte);
+                if (leitura == null) return;
+                nova = MontarLeituraDxf(s, regras, leitura, associacoes, out bruto, out d, out textos);
+                nova.FonteDxf = fonte;
+                nova.HashLeitor = leitura.Str("regras_leitor");
+                Aplicacao.Msg("Leitura DXF do OrçaCore · projeto " + codigo + " · regras " + nova.HashLeitor
+                              + " · " + textos.Count + " anotações processadas.");
+            }
             s.Regras = regras;
-            nova.FonteDxf = fonte;
-            nova.HashLeitor = leitura.Str("regras_leitor");
             s.UltimoBruto = bruto;
             s.UltimoDesenho = d;
             nova.Projeto = codigo;
             if (manterAjustes && antiga != null) { nova.NumeroObra = antiga.NumeroObra; nova.Nome = antiga.Nome; Construtor.ReaplicarAjustes(nova, antiga, s.Regras); nova.SalvoEm = antiga.SalvoEm; }
             s.Obra = nova;
-            Aplicacao.Msg("Leitura DXF do OrçaCore · projeto " + codigo + " · regras " + leitura.Str("regras_leitor")
-                          + " · " + textos.Count + " anotações processadas.");
             Aplicacao.Msg("ORC_LER " + Relatorios.Resumo(nova) + " (" + d.Textos.Count + " textos, " + d.Postes.Count + " postes no desenho, " + d.Linhas.Count
                           + " linhas; " + nova.Ignorados.Count + " textos ignorados pelas regras)");
             foreach (string sug in Diagnostico.SugestoesDeRede(d, nova, s.Regras.Leitura).Concat(Diagnostico.SugestoesDeBlocos(bruto, nova, s.Regras.Leitura)))
@@ -252,6 +266,16 @@ namespace OrcamentoNanoCAD
 
         [CommandMethod("ORC_LER")]
         public void CmdLer() { Rodar("ORC_LER", s => Ler(s, false, null)); }
+
+        [CommandMethod("ORC_LER_CADSUITE")]
+        public void CmdLerCadSuite()
+        {
+            Rodar("ORC_LER_CADSUITE", s =>
+            {
+                if (s.Obra != null && s.Modificada && !Confirmar(s.Doc.Editor, "Substituir a leitura e descartar as mudanças não salvas?")) return;
+                Ler(s, false, null, cadsuite: true);
+            });
+        }
 
         [CommandMethod("ORC_RELER")]
         public void CmdReler()
@@ -1146,7 +1170,7 @@ namespace OrcamentoNanoCAD
         {
             Aplicacao.Msg("OrçaCore para nanoCAD " + ObraArquivo.VersaoPlugin + " — desenvolvido por Gabriel Sales — comandos:\n"
                 + "  ORCACORE / OC início (Construir do zero / Ler projeto / Continuar obra salva)\n"
-                + "  ORC_LER  ORC_RELER  ORC_ATUALIZAR  ORC_CONTINUAR  ORC_CONSTRUIR\n"
+                + "  ORC_LER  ORC_LER_CADSUITE  ORC_RELER  ORC_ATUALIZAR  ORC_CONTINUAR  ORC_CONSTRUIR\n"
                 + "  ORC_POSTE  ORC_VAO  ORC_VINCULAR  ORC_EDITAR  ORC_ZOOM\n"
                 + "  ORC_NOTA_COMPLETA   selecionar texto, balão, X e guia para cadastrar no poste ou cabo\n"
                 + "  ORC_VINCULOS  ORC_ATIVOS  ORC_SALVAR  ORC_PAINEL  ORC_MARCAS  ORC_REGRAS\n"

@@ -1,0 +1,386 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace OrcamentoNanoCAD.Nucleo
+{
+    /// <summary>Entidades de rede CADSUITE e complemento pelas regras do projeto selecionado.</summary>
+    public static class LeituraCadSuite
+    {
+        internal static readonly HashSet<string> CamposXData = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ID", "GUID", "PAPEL", "DESCRICAO", "BLOCO", "OPERACAO", "SECAO", "ESTRUTURAS",
+            "ESTRUTURA_INSTALAR", "ESTRUTURA_REMOVER", "ESTRUTURAS_REMOVER", "ESTRUTURAS_REALOCA",
+            "ESTRUTURAS_REALOCAR_REMOVER", "BARRAMENTO", "INSTALAR", "REMOVER", "RAMAIS",
+            "REDE", "CABO", "CABO_REMOVER", "METRAGEM", "METRAGEM_REMOVER", "POSTE1", "POSTE2", "ELEMENTO"
+        };
+
+        private static string Campo(EntidadeBruta entidade, string chave)
+        {
+            return entidade.CadSuite == null ? "" : (entidade.CadSuite.Str(chave) ?? "").Trim();
+        }
+
+        private static string Operacao(string valor)
+        {
+            switch (valor.ToUpperInvariant())
+            {
+                case "INSTALANDO": case "INSTALADO": return "I";
+                case "REMOVENDO": case "REMOVIDO": return "R";
+                case "REALOCANDO": case "REALOCADO": case "REAPLICANDO": case "REAPLICADO": return "M";
+                case "EXISTENTE": case "MANTENDO": return "F";
+                default: return null;
+            }
+        }
+
+        private static void Assinalar(Elemento elemento, EntidadeBruta fonte, string ativo, string operacao, string tipo)
+        {
+            elemento.TextoHandle = fonte.Handle;
+            elemento.TextoLayer = fonte.Layer;
+            elemento.TextoOriginal = elemento.AtivoLido = ativo;
+            elemento.Operacao = elemento.OperacaoLida = operacao;
+            elemento.Entidade = tipo;
+            elemento.Congelada = operacao == "F";
+        }
+
+        private static string Itens(EntidadeBruta e, params string[] campos)
+        {
+            return string.Join(", ", campos.SelectMany(c => Campo(e, c).Split(',')).Select(t => t.Trim())
+                .Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+        }
+
+        private static void LinhaPoste(Obra obra, Poste raiz, EntidadeBruta fonte, string ativo, string op, int parte)
+        {
+            if (string.IsNullOrEmpty(ativo)) return;
+            string tipo = Anotacoes.LerPoste(ativo).CodigoPoste == null ? "ESTRUTURA" : "POSTE";
+            Poste p = parte == 0 ? raiz : new Poste
+            {
+                Numero = raiz.Numero + "." + parte, IrmaoDe = raiz.Numero, Handle = raiz.Handle,
+                X = raiz.X, Y = raiz.Y, Placa = raiz.Placa, Bloco = raiz.Bloco
+            };
+            p.ParteTexto = parte;
+            Assinalar(p, fonte, ativo, op, tipo);
+            p.Lido = Anotacoes.LerPoste(ativo);
+            if (parte != 0) obra.Postes.Add(p);
+        }
+
+        private static string OperacaoDaLayer(string layer)
+        {
+            string l = (layer ?? "").ToUpperInvariant();
+            string op = null;
+            if (l.Contains("REMOV")) op = "R";
+            else if (l.Contains("REAPLIC") || l.Contains("REALOC")) op = "M";
+            else if (l.Contains("INSTAL")) op = "I";
+            else if (l.Contains("EXISTENT") || l.Contains("MANTEN")) op = "F";
+            return op != null && op != "F" && l.Contains("_LV") ? "*" + op : op;
+        }
+
+        private static List<TextoDesenho> AnotacoesVisiveis(IEnumerable<EntidadeBruta> grupo, ILookup<string, TextoDesenho> textos)
+        {
+            return MapaManual.OrdemDeLeitura(grupo.Where(e => !e.Invisivel && (e.Tipo == "MTEXT" || e.Tipo == "TEXT"))
+                .SelectMany(e => textos[e.Handle]));
+        }
+
+        private static string Limpo(string texto)
+        {
+            return MotorLeitor.LimparTexto(texto ?? "").ToUpperInvariant().Trim(' ', ',');
+        }
+
+        private static void CarregarPoste(Obra obra, Poste raiz, EntidadeBruta e, IEnumerable<EntidadeBruta> grupo,
+            ILookup<string, TextoDesenho> textos)
+        {
+            string op = OperacaoDaLayer(e.Layer) ?? Operacao(Campo(e, "OPERACAO"));
+            bool troca = Campo(e, "OPERACAO") == "SUBSTITUINDO";
+            if (troca && op == null) op = "I";
+            string ativos = Itens(e, "ESTRUTURAS");
+            string descricao = Campo(e, "DESCRICAO");
+            if (descricao.Length > 0 && Anotacoes.LerPoste(ativos).CodigoPoste == null)
+                ativos = ativos.Length == 0 ? descricao : descricao + ", " + ativos;
+            var dados = new Dictionary<string, string>();
+            dados[op] = ativos;
+            string instalar = Campo(e, "INSTALAR") == "0" ? "" : Campo(e, "ESTRUTURA_INSTALAR");
+            dados["I"] = string.Join(", ", new[] { dados.ContainsKey("I") ? dados["I"] : "", instalar }.Where(t => t.Length > 0).ToArray());
+            string reaplicados = Itens(e, "ESTRUTURAS_REALOCA");
+            string retirar = Campo(e, "REMOVER") == "0" ? "" : Campo(e, "ESTRUTURA_REMOVER");
+            var reap = new HashSet<string>(reaplicados.Split(',').Select(x => x.Trim()), StringComparer.OrdinalIgnoreCase);
+            dados["R"] = string.Join(", ", new[] { dados.ContainsKey("R") ? dados["R"] : "", Itens(e, "ESTRUTURAS_REMOVER"), retirar,
+                    Itens(e, "ESTRUTURAS_REALOCAR_REMOVER") }.SelectMany(t => t.Split(',')).Select(t => t.Trim())
+                .Where(t => t.Length > 0 && !reap.Contains(t)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+            dados["M"] = reaplicados.Length > 0 ? reaplicados : (dados.ContainsKey("M") ? dados["M"] : "");
+
+            var visiveis = AnotacoesVisiveis(grupo, textos);
+            var porHandle = grupo.Where(x => !string.IsNullOrEmpty(x.Handle)).ToLookup(x => x.Handle);
+            var nota = new DesenhoBruto { Entidades = grupo.Where(x => Campo(x, "PAPEL") != "GUIA").ToList() };
+            var marcas = NotaCompleta.Operacoes(nota, visiveis);
+            var lidos = new List<KeyValuePair<string, TextoDesenho>>();
+            foreach (TextoDesenho t in visiveis)
+            {
+                EntidadeBruta parte = porHandle[t.Handle].First();
+                string secao = Campo(parte, "SECAO"), papel = Campo(parte, "PAPEL"), valor = Limpo(t.Texto);
+                if (secao == "TEXTO_BARRAMENTO") { raiz.Placa = valor; continue; }
+                if (papel == "PONTO" || System.Text.RegularExpressions.Regex.IsMatch(valor, "^P[0-9]+$")) continue;
+                if (papel != "ANOTACAO" || valor.Length == 0) continue;
+                string operacao;
+                string layer = OperacaoDaLayer(t.Layer);
+                if (marcas.TryGetValue(t, out operacao))
+                {
+                    if (layer != null && layer.StartsWith("*", StringComparison.Ordinal)) operacao = "*" + operacao;
+                }
+                else operacao = layer;
+                if (operacao == null && secao.StartsWith("TEXTO_REMOVER", StringComparison.Ordinal)) operacao = "R";
+                if (operacao == null && secao.StartsWith("TEXTO_REALOCA", StringComparison.Ordinal)) operacao = "M";
+                lidos.Add(new KeyValuePair<string, TextoDesenho>(operacao ?? op, t));
+            }
+
+            bool divergente = false;
+            var fonte = new Dictionary<string, TextoDesenho>();
+            foreach (var visual in lidos.GroupBy(x => x.Key))
+            {
+                string anterior;
+                string valor = string.Join(", ", visual.Select(x => Limpo(x.Value.Texto)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+                if (dados.TryGetValue(visual.Key, out anterior) && anterior.Length > 0 && Limpo(anterior) != Limpo(valor)) divergente = true;
+                dados[visual.Key] = valor;
+                fonte[visual.Key] = visual.First().Value;
+            }
+            // Um ativo explicitamente desenhado em outra operação prevalece sobre a cópia que só existe no XData.
+            var desenhados = new HashSet<string>(dados.Where(x => fonte.ContainsKey(x.Key)).SelectMany(x => x.Value.Split(','))
+                .Select(Limpo), StringComparer.OrdinalIgnoreCase);
+            foreach (string chave in dados.Keys.ToList())
+                if (!fonte.ContainsKey(chave))
+                    dados[chave] = string.Join(", ", dados[chave].Split(',').Select(Limpo)
+                        .Where(t => t.Length > 0 && !desenhados.Contains(t)).ToArray());
+
+            int parteNumero = 0;
+            foreach (string chave in new[] { op, "I", "R", "M", "F", "*I", "*R", "*M" }.Distinct())
+            {
+                string valor;
+                if (!dados.TryGetValue(chave, out valor) || valor.Length == 0) continue;
+                LinhaPoste(obra, raiz, e, valor, chave, parteNumero++);
+                TextoDesenho anotacao;
+                if (fonte.TryGetValue(chave, out anotacao))
+                {
+                    Poste linha = parteNumero == 1 ? raiz : obra.Postes[obra.Postes.Count - 1];
+                    linha.TextoHandle = anotacao.Handle;
+                    linha.ParteTexto = anotacao.Parte;
+                    linha.TextoLayer = anotacao.Layer;
+                    linha.TextoX = anotacao.X;
+                    linha.TextoY = anotacao.Y;
+                }
+            }
+            if (divergente) raiz.MensagensFixas.Add("CADSUITE: a anotação visível prevaleceu sobre os dados gravados.");
+            if (troca && Anotacoes.LerPoste(dados["R"]).CodigoPoste == null)
+                raiz.MensagensFixas.Add("CADSUITE: poste substituído sem código completo de retirada.");
+            string ramais = Campo(e, "RAMAIS");
+            if (ramais.Length > 0)
+            {
+                var linha = new Avulso { Numero = raiz.Numero + ".RAMAIS", PertoDe = raiz, TextoX = raiz.X, TextoY = raiz.Y };
+                Assinalar(linha, e, ramais, op, "RAMAIS");
+                obra.Avulsos.Add(linha);
+            }
+        }
+
+        private static double? Metragem(EntidadeBruta e, string campo)
+        {
+            double m;
+            return double.TryParse(Campo(e, campo).Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out m)
+                && m > 0 && !double.IsInfinity(m) ? (double?)m : null;
+        }
+
+        private static void LinhaCabo(Obra obra, EntidadeBruta e, string tipo, string ativo, string op, double? metros, int parte,
+            Dictionary<string, Poste> idsOriginais)
+        {
+            if (string.IsNullOrEmpty(ativo)) return;
+            var v = new Vao { Numero = "V" + (obra.Vaos.Count + 1), Tipo = tipo, LinhaHandle = e.Handle, Trecho = parte,
+                Pontos = new List<Ponto>(e.Pontos), LinhaLayer = e.Layer, PosteA = Campo(e, "POSTE1"), PosteB = Campo(e, "POSTE2"),
+                Metros = metros, MetrosLidos = metros, ParteTexto = parte };
+            if (metros.HasValue) ativo = Anotacoes.ComMetros(ativo, metros.Value);
+            Assinalar(v, e, ativo, op, "CABO");
+            v.Cabo = Anotacoes.LerCabo(ativo);
+            Ponto meio = Geometria.Meio(e.Pontos);
+            v.TextoX = meio.X; v.TextoY = meio.Y;
+            var postes = obra.Postes.Where(p => p.IrmaoDe == null).ToList();
+            Ponto inicio = v.Pontos[0], fim = v.Pontos[v.Pontos.Count - 1];
+            Poste a, b;
+            if (!idsOriginais.TryGetValue(v.PosteA, out a)) a = obra.PostePorNumero(v.PosteA);
+            if (!idsOriginais.TryGetValue(v.PosteB, out b)) b = obra.PostePorNumero(v.PosteB);
+            if (a != null && b != null && inicio.Dist(a.Ponto) + fim.Dist(b.Ponto) > inicio.Dist(b.Ponto) + fim.Dist(a.Ponto))
+            {
+                v.Pontos.Reverse();
+                inicio = v.Pontos[0]; fim = v.Pontos[v.Pontos.Count - 1];
+            }
+            string antesA = v.PosteA, antesB = v.PosteB;
+            v.PosteA = Ponta(postes, inicio, a, obra.AlturaTexto);
+            v.PosteB = Ponta(postes, fim, b, obra.AlturaTexto);
+            if (v.PosteA == null || v.PosteB == null)
+                v.MensagensFixas.Add("CADSUITE: confirme os postes informados nas pontas (" + antesA + " / " + antesB + ").");
+            else if (v.PosteA != antesA || v.PosteB != antesB)
+                v.MensagensFixas.Add("CADSUITE: a posição desenhada prevaleceu sobre o ID de uma ponta.");
+            else if (inicio.Dist(obra.PostePorNumero(v.PosteA).Ponto) > obra.AlturaTexto ||
+                fim.Dist(obra.PostePorNumero(v.PosteB).Ponto) > obra.AlturaTexto)
+                v.MensagensFixas.Add("CADSUITE: uma ponta informada está afastada do símbolo desenhado; confira.");
+            obra.Vaos.Add(v);
+        }
+
+        private static string Ponta(List<Poste> postes, Ponto ponta, Poste indicado, double altura)
+        {
+            double tolerancia = Math.Max(0.02, altura * 0.3);
+            var candidatos = postes.Select(p => new { Poste = p, Distancia = p.Ponto.Dist(ponta) })
+                .Where(x => x.Distancia <= tolerancia).OrderBy(x => x.Distancia).Take(2).ToList();
+            if (candidatos.Count == 0) return indicado == null ? null : indicado.Numero;
+            if (candidatos.Count == 1 || candidatos[1].Distancia - candidatos[0].Distancia > 0.02)
+                return candidatos[0].Poste.Numero;
+            return indicado != null && candidatos.Any(c => c.Poste == indicado) ? indicado.Numero : null;
+        }
+
+        public static Obra Ler(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, JObj associacoes)
+        {
+            var obra = new Obra { LeituraCadSuite = true, Desenho = bruto.Arquivo, Nome = LeitorProjeto.NomeDaObra(bruto.Arquivo),
+                Projeto = regras.Codigo, NomeRegras = regras.Nome, Associacoes = associacoes ?? new JObj() };
+            var alturas = desenho.Textos.Where(t => t.Altura > 0).Select(t => t.Altura).OrderBy(h => h).ToList();
+            if (alturas.Count > 0) obra.AlturaTexto = alturas[alturas.Count / 2];
+            var usados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var textos = desenho.Textos.Where(t => t.Tipo == "TEXT" || t.Tipo == "MTEXT")
+                .ToLookup(t => t.Handle, StringComparer.OrdinalIgnoreCase);
+            var idsOriginais = new Dictionary<string, Poste>(StringComparer.OrdinalIgnoreCase);
+            var grupos = bruto.Entidades.Where(e => Campo(e, "GUID").Length > 0)
+                .GroupBy(e => Campo(e, "GUID"), StringComparer.OrdinalIgnoreCase).ToList();
+            foreach (var grupo in grupos)
+            {
+                EntidadeBruta bloco = grupo.FirstOrDefault(e => e.Tipo == "INSERT" && Campo(e, "PAPEL") == "POSTE");
+                EntidadeBruta fonte = bloco ?? grupo.FirstOrDefault(e => e.Tipo == "CIRCLE" && Campo(e, "PAPEL") == "PONTO_POSTE");
+                if (fonte == null) continue;
+                string idOriginal = Campo(fonte, "ID");
+                string idVisivel = AnotacoesVisiveis(grupo.Where(e => Campo(e, "PAPEL") == "PONTO" ||
+                    Campo(e, "PAPEL") == "ANOTACAO"), textos).Select(t => Limpo(t.Texto))
+                    .FirstOrDefault(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^P[0-9]+$"));
+                string id = idVisivel ?? idOriginal;
+                string operacao = Campo(fonte, "OPERACAO");
+                if (id.Length == 0 || (Operacao(operacao) == null && operacao != "SUBSTITUINDO")) continue;
+                if (obra.PostePorNumero(id) != null)
+                {
+                    obra.PostePorNumero(id).MensagensFixas.Add("CADSUITE: ID de poste repetido; confira o grupo " + grupo.Key + ".");
+                    continue;
+                }
+                var raiz = new Poste { Numero = id, X = fonte.X, Y = fonte.Y, Handle = fonte.Handle,
+                    Placa = Campo(fonte, "BARRAMENTO"), Bloco = Campo(fonte, "BLOCO") };
+                raiz.OutrosHandles.AddRange(grupo.Where(e => e != fonte && e.Tipo == "INSERT").Select(e => e.Handle));
+                if (bloco == null) raiz.MensagensFixas.Add("CADSUITE: posição recuperada pelo círculo do poste.");
+                if (id != idOriginal) raiz.MensagensFixas.Add("CADSUITE: prevaleceu a identificação visível " + id + " sobre " + idOriginal + ".");
+                if (idOriginal.Length > 0 && !idsOriginais.ContainsKey(idOriginal)) idsOriginais.Add(idOriginal, raiz);
+                obra.Postes.Add(raiz);
+                CarregarPoste(obra, raiz, fonte, grupo, textos);
+                usados.UnionWith(grupo.Select(e => e.Handle));
+            }
+            foreach (var grupo in grupos)
+            {
+                EntidadeBruta e = grupo.FirstOrDefault(x => Campo(x, "PAPEL") == "CABO" && Campo(x, "ELEMENTO") == "VAO" && x.Pontos.Count >= 2);
+                if (e == null) continue;
+                string opGravada = Operacao(Campo(e, "OPERACAO"));
+                string op = OperacaoDaLayer(e.Layer) ?? opGravada;
+                string tipo = Campo(e, "REDE").ToUpperInvariant();
+                string layer = (e.Layer ?? "").ToUpperInvariant();
+                if (layer.Contains("REDE_MT")) tipo = "MT";
+                else if (layer.Contains("REDE_BT")) tipo = "BT";
+                string ativo = Campo(e, "CABO"), retirado = Campo(e, "CABO_REMOVER");
+                double? metros = Metragem(e, "METRAGEM"), metrosR = Metragem(e, "METRAGEM_REMOVER");
+                string ativoGravado = (op == "R" || op == "*R") && retirado.Length > 0 ? retirado : ativo;
+                var visiveis = AnotacoesVisiveis(grupo, textos);
+                TextoDesenho rotulo = visiveis.Where(t => !Construtor.EhComprimento(t.Texto) && !string.IsNullOrEmpty(Anotacoes.LerCabo(t.Texto).Codigo))
+                    .OrderBy(t => OperacaoDaLayer(t.Layer) == op ? 0 : OperacaoDaLayer(t.Layer) == null ? 1 : 2)
+                    .ThenBy(t => Limpo(MapaManual.SemMetragem(t.Texto)) == Limpo(ativoGravado) ? 0 : 1).FirstOrDefault();
+                bool divergente = op != opGravada;
+                if (rotulo != null)
+                {
+                    string codigo = MapaManual.SemMetragem(rotulo.Texto);
+                    string opVisivel = OperacaoDaLayer(rotulo.Layer);
+                    if (opVisivel != null && opVisivel != op) { op = opVisivel; divergente = true; }
+                    if (Limpo(codigo) != Limpo(ativoGravado)) divergente = true;
+                    if (op == "R" || op == "*R") retirado = codigo;
+                    else ativo = codigo;
+                }
+                if (op == null || (tipo != "MT" && tipo != "BT") || (ativo.Length == 0 && retirado.Length == 0)) continue;
+                double? indicado = (rotulo == null ? null : MapaManual.MetrosDoTexto(rotulo.Texto)) ?? MapaManual.MetrosAnotados(
+                    visiveis.Where(t => Construtor.EhComprimento(t.Texto) && (OperacaoDaLayer(t.Layer) ?? op) == op), null);
+                double? daFicha = (op == "R" || op == "*R") ? metrosR ?? metros : metros;
+                if (indicado.HasValue && daFicha.HasValue && Math.Abs(indicado.Value - daFicha.Value) > 0.01) divergente = true;
+                int primeiro = obra.Vaos.Count;
+                if (op == "R" || op == "*R") LinhaCabo(obra, e, tipo, retirado.Length > 0 ? retirado : ativo, op, indicado ?? daFicha, 0, idsOriginais);
+                else
+                {
+                    LinhaCabo(obra, e, tipo, ativo, op, indicado ?? daFicha, 0, idsOriginais);
+                    if (op == "I" || op == "*I")
+                    {
+                        TextoDesenho removendo = visiveis.FirstOrDefault(t => (OperacaoDaLayer(t.Layer) ?? "").TrimStart('*') == "R" &&
+                            !Construtor.EhComprimento(t.Texto) && !string.IsNullOrEmpty(Anotacoes.LerCabo(t.Texto).Codigo));
+                        string codigo = removendo == null ? retirado : MapaManual.SemMetragem(removendo.Texto);
+                        string opRemocao = removendo == null ? "R" : OperacaoDaLayer(removendo.Layer);
+                        LinhaCabo(obra, e, tipo, codigo, opRemocao,
+                            (removendo == null ? null : MapaManual.MetrosDoTexto(removendo.Texto)) ?? metrosR, 1, idsOriginais);
+                    }
+                }
+                foreach (Vao v in obra.Vaos.Skip(primeiro))
+                    if (divergente) v.MensagensFixas.Add("CADSUITE: prevaleceu a anotação ou layer visível (código, operação ou metragem).");
+                usados.UnionWith(grupo.Select(x => x.Handle));
+            }
+
+            Complementar(obra, desenho, regras, usados);
+            Construtor.Recalcular(obra, regras);
+            return obra;
+        }
+
+        private static void Complementar(Obra obra, Desenho desenho, RegrasProjeto regras, HashSet<string> usados)
+        {
+            var resto = new Desenho { Arquivo = desenho.Arquivo,
+                Postes = desenho.Postes.Where(p => !usados.Contains(p.Handle)).ToList(),
+                Textos = desenho.Textos.Where(t => !usados.Contains(t.Handle)).ToList(),
+                Linhas = desenho.Linhas.Where(l => !usados.Contains(l.Handle)).ToList() };
+            var anchors = obra.Postes.Where(p => p.IrmaoDe == null).ToDictionary(p => p.Handle, StringComparer.OrdinalIgnoreCase);
+            resto.Postes.AddRange(anchors.Values.Select(p => new PosteDesenho { Handle = p.Handle, Bloco = p.Bloco, X = p.X, Y = p.Y }));
+            Obra fallback = LeitorProjeto.Ler(resto, regras, obra.Associacoes);
+            var numeros = new Dictionary<string, Poste>();
+            foreach (Poste p in fallback.Postes.Where(x => x.IrmaoDe == null))
+            {
+                Poste existente;
+                if (!anchors.TryGetValue(p.Handle ?? "", out existente))
+                    existente = p.OutrosHandles.Where(anchors.ContainsKey).Select(h => anchors[h]).FirstOrDefault();
+                if (existente != null)
+                {
+                    numeros[p.Numero] = existente;
+                    continue;
+                }
+                numeros[p.Numero] = p;
+            }
+            var reservados = new HashSet<string>(obra.Postes.Select(p => p.Numero), StringComparer.OrdinalIgnoreCase);
+            foreach (Poste p in fallback.Postes)
+            {
+                string numeroOriginal = p.Numero;
+                Poste raiz = numeros[p.IrmaoDe ?? p.Numero];
+                if (raiz != p && !p.TemAnotacao) continue;
+                if (raiz != p && obra.Postes.Any(x => (x.IrmaoDe ?? x.Numero) == raiz.Numero &&
+                    x.Operacao == p.Operacao && string.Equals(x.AtivoLido, p.AtivoLido, StringComparison.OrdinalIgnoreCase))) continue;
+                p.Numero = MapaManual.ProximoNumero(reservados, "P");
+                reservados.Add(p.Numero);
+                if (p != raiz) p.IrmaoDe = raiz.Numero;
+                if (!numeros.ContainsKey(numeroOriginal)) numeros[numeroOriginal] = raiz;
+                obra.Postes.Add(p);
+            }
+            foreach (Vao v in fallback.Vaos)
+            {
+                Poste a, b;
+                v.PosteA = v.PosteA != null && numeros.TryGetValue(v.PosteA, out a) ? a.Numero : null;
+                v.PosteB = v.PosteB != null && numeros.TryGetValue(v.PosteB, out b) ? b.Numero : null;
+            }
+            var vaos = fallback.Vaos.Select((v, i) => new { Vao = v, Novo = "V" + (obra.Vaos.Count + i + 1) })
+                .ToDictionary(x => x.Vao.Numero, x => x.Novo);
+            foreach (Vao v in fallback.Vaos)
+            {
+                v.Numero = vaos[v.Numero];
+                if (v.IrmaoDe != null && vaos.ContainsKey(v.IrmaoDe)) v.IrmaoDe = vaos[v.IrmaoDe];
+                obra.Vaos.Add(v);
+            }
+            obra.Avulsos.AddRange(fallback.Avulsos);
+            obra.Ignorados.AddRange(fallback.Ignorados);
+            obra.RedesSemPoste = fallback.RedesSemPoste;
+        }
+    }
+}

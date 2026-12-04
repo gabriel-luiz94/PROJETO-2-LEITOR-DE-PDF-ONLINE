@@ -18,6 +18,8 @@ namespace OrcamentoNanoCAD.UI
         public Escolha Escolha = Escolha.Nada;
         public RegrasProjeto Regras;
         public string Projeto;
+        public bool LerCadSuite { get { return _motor.SelectedIndex == 1; } }
+        private readonly ComboBox _motor;
         private readonly ComboBox _regras;
         private readonly TextBox _projeto;
         private readonly Label _status;
@@ -48,7 +50,7 @@ namespace OrcamentoNanoCAD.UI
             cartoes.Controls.Add(Opcao("🧱  Montar manualmente",
                 "Você seleciona no desenho:\n•  os postes e suas anotações\n•  os vãos e suas anotações", "Para projetos sem padrão de layers/cores.", Escolha.Construir, false));
             cartoes.Controls.Add(Opcao("📖  Ler projeto",
-                "Lê o desenho inteiro com as regras do projeto (layer + cor).\nMonta postes, vãos e vínculos sozinho.", "Sobra só a conferência e os ajustes.", Escolha.Ler, true));
+                "Monta postes, vãos e vínculos. Escolha CADSUITE abaixo para usar o XData do desenho e completar pelas regras do projeto.", "Sobra só a conferência e os ajustes.", Escolha.Ler, true));
             raiz.Controls.Add(cartoes);
 
             FlowLayoutPanel baixo = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 10, 0, 0) };
@@ -57,6 +59,11 @@ namespace OrcamentoNanoCAD.UI
             _regras = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 290 };
             PreencherRegras(s.Regras);
             colRegras.Controls.Add(_regras);
+            colRegras.Controls.Add(Visual.Rotulo("MOTOR DA LEITURA", Visual.Secao, Visual.Suave));
+            _motor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 290 };
+            _motor.Items.AddRange(new object[] { "Leitor DXF do OrçaCore", "CADSUITE + regras do projeto (fallback)" });
+            _motor.SelectedIndex = s.Obra != null && s.Obra.LeituraCadSuite ? 1 : 0;
+            colRegras.Controls.Add(_motor);
             FlowLayoutPanel botoesRegras = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             botoesRegras.Controls.Add(Visual.Botao("⚙ Configurar leitura…", (o, e) => Escolher(Escolha.Leitura)));
             botoesRegras.Controls.Add(Visual.Botao("🔗 Aplicação…", (o, e) =>

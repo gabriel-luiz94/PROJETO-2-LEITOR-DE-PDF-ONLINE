@@ -283,8 +283,31 @@ namespace OrcamentoNanoCAD
             return c;
         }
 
+        private static JObj LerCadSuite(Entity ent)
+        {
+            using (ResultBuffer dados = ent.GetXDataForApplication("CADSUITE"))
+            {
+                if (dados == null) return null;
+                var campos = new JObj();
+                string chave = null;
+                foreach (TypedValue valor in dados)
+                {
+                    if (valor.TypeCode == 1001) continue;
+                    string texto = valor.Value as string;
+                    if (valor.TypeCode != 1000 || texto == null) return null;
+                    if (chave == null) chave = texto.Trim().ToUpperInvariant();
+                    else
+                    {
+                        if (LeituraCadSuite.CamposXData.Contains(chave)) campos.Set(chave, texto.Trim());
+                        chave = null;
+                    }
+                }
+                return chave == null && campos.Count > 0 ? campos : null;
+            }
+        }
+
         /// <summary>O espaço do modelo inteiro.</summary>
-        public static DesenhoBruto Ler(Document doc)
+        public static DesenhoBruto Ler(Document doc, bool cadsuite = false)
         {
             DesenhoBruto d = new DesenhoBruto();
             d.Arquivo = doc.Name;
@@ -307,7 +330,10 @@ namespace OrcamentoNanoCAD
                         ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
                         if (ent == null) continue;
                         EntidadeBruta b = Bruta(ent, tr, true);
-                        if (b != null) d.Entidades.Add(b);
+                        if (b == null) continue;
+                        d.Entidades.Add(b);
+                        if (cadsuite)
+                            b.CadSuite = Compat.Tentar("XData CADSUITE", () => LerCadSuite(ent), (JObj)null);
                     }
                     catch (System.Exception e)
                     {
