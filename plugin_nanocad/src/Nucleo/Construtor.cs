@@ -495,11 +495,17 @@ namespace OrcamentoNanoCAD.Nucleo
             {
                 Poste pn = nova.Postes.FirstOrDefault(x => !string.IsNullOrEmpty(pa.TextoHandle) && x.TextoHandle == pa.TextoHandle && x.ParteTexto == pa.ParteTexto)
                         ?? nova.Postes.FirstOrDefault(x => !string.IsNullOrEmpty(pa.Handle) && x.Handle == pa.Handle && x.IrmaoDe == null);
+                if (nova.RevisaoEmPontos && pa.Manual && string.IsNullOrEmpty(pa.TextoHandle) && pa.IrmaoDe != null)
+                {
+                    if (pn != null && !pa.Excluido) LeituraPernambuco.ReporLinhaManual(nova, pn, pa);
+                    continue;
+                }
                 if (pn == null) continue;
                 if (pa.Excluido) pn.Excluido = true;
                 if (pn.TextoHandle != pa.TextoHandle) continue;
                 LevarAtivo(pa, pn);
                 if (pa.OperacaoAjustada) pn.Operacao = pa.Operacao;
+                if (nova.RevisaoEmPontos && (pn.Operacao == "F" || pn.OperacaoLida == "F")) pn.Congelada = pn.Operacao == "F";
             }
             foreach (Vao va in antiga.Vaos)
             {

@@ -58,6 +58,8 @@ O plugin 0.14.0 tem leitura por região e editor de anotações. A entrega acres
 
 O plugin 0.19.3 acrescenta **Selecionar nota completa** à montagem manual. O comando reaproveita a pré-seleção e reconhece as marcas gráficas da nota. [TASK-051 do plugin](../plugin_nanocad/.ai/tasks/TASK-051-04-12-2026.md).
 
+O plugin 0.19.5 inclui três motores para Pernambuco (081) e edição das anotações lidas por ponto no painel. O modo combinado usa a topologia CADSUITE e confere os materiais no desenho com o Leitor DXF. [TASK-053 do plugin](../plugin_nanocad/.ai/tasks/TASK-053-04-12-2026.md).
+
 O plugin 0.19.4 oferece leitura CADSUITE com fallback pelo perfil, prioriza o desenho quando há divergência e destaca os pontos e cabos lidos. [TASK-052 do plugin](../plugin_nanocad/.ai/tasks/TASK-052-04-12-2026.md).
 
 ## Segurança e prazo do Assistente de IA · TASK-217

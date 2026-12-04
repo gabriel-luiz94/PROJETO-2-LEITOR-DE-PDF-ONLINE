@@ -51,6 +51,7 @@ namespace OrcamentoNanoCAD
         /// <summary>Pergunta (uma vez por obra, ou quando pedido) se a montagem usa as regras de um projeto ou nenhuma. false = cancelou.</summary>
         private static bool EscolherModoManual(Sessao s, bool forcar)
         {
+            if (s.Obra.RevisaoEmPontos) return !forcar;
             if (s.Obra.SemRegras.HasValue && !forcar) return true;
             using (var tela = new TelaModoManual(s.Regras, s.Obra.SemRegras))
             {
@@ -150,9 +151,19 @@ namespace OrcamentoNanoCAD
         {
             List<TextoDesenho> textos = nota == null ? SelecionarTextos(s, "\nSelecione as anotações do ponto (TEXT/MTEXT, várias) e Enter: ")
                 : MontadorDesenho.Montar(nota, s.Regras.Leitura).Textos;
+            if (s.Obra.RevisaoEmPontos)
+                textos.RemoveAll(t => !LeituraPernambuco.EhAnotacao(t.Texto));
             if (bloco == null && textos.Count == 0) return false;
             List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, false, nota);
-            string numero = MapaManual.ProximoNumero(s.Obra.PontosMapa.Select(p => p.Numero), "P");
+            if (s.Obra.RevisaoEmPontos && bloco != null)
+            {
+                Poste existente = s.Obra.Postes.FirstOrDefault(p => p.IrmaoDe == null &&
+                    (p.Handle == bloco.Handle || p.OutrosHandles.Contains(bloco.Handle)));
+                if (existente != null) { EditarPontoLido(s, existente, campos); return true; }
+            }
+            var numeros = s.Obra.PontosMapa.Select(p => p.Numero);
+            if (s.Obra.RevisaoEmPontos) numeros = numeros.Concat(s.Obra.Postes.Select(p => p.Numero));
+            string numero = MapaManual.ProximoNumero(numeros, "P");
             string titulo = "Ponto " + numero + (bloco != null ? " · poste (" + (string.IsNullOrEmpty(bloco.Bloco) ? "bloco" : bloco.Bloco) + ")" : " · sem símbolo (posição da anotação)");
             using (var tela = new TelaCamposMapa(titulo, false, campos, numero, "", 0, null, InfoRegras(s)))
             {
@@ -180,6 +191,12 @@ namespace OrcamentoNanoCAD
             List<TextoDesenho> textos = nota == null ? SelecionarTextos(s, "\nSelecione as anotações do cabo (TEXT/MTEXT, várias) e Enter: ")
                 : MontadorDesenho.Montar(nota, s.Regras.Leitura).Textos;
             List<CampoMapa> campos = MapaManual.CamposDosTextos(textos, s.Obra.SemRegras == true ? null : s.Regras, ultimaOp, true, nota);
+            if (s.Obra.RevisaoEmPontos && textos.Count == 0)
+            {
+                var lido = s.Obra.Vaos.Where(v => v.TemAnotacao && !v.Excluido && v.LinhaHandle == linha.Handle && v.Pontos.Count >= 2)
+                    .OrderBy(v => Geometria.Projetar(Geometria.Meio(pontos), v.Pontos).Distancia).FirstOrDefault();
+                if (lido != null) { s.DestacarMapa(null); EditarElemento(s, lido); return; }
+            }
             string numero = MapaManual.ProximoNumero(s.Obra.CabosMapa.Select(c => c.Numero), "C");
             string tipoPrevio = MapaManual.TipoDoCabo(s.Regras.Leitura, linha.Layer, linha.Cor, campos);
             string titulo = "Cabo " + numero + " · " + DescreverTrecho(segmento, medido) + (tipoPrevio.Length > 0 ? " · " + tipoPrevio : "");
@@ -340,7 +357,7 @@ namespace OrcamentoNanoCAD
         {
             try
             {
-                if (!s.ValidacaoCor || s.Obra == null || s.Obra.Modo != "construir" || !PainelObra.VisivelPara(s)) { DesligarValidacaoCor(s); return; }
+                if (!s.ValidacaoCor || s.Obra == null || (s.Obra.Modo != "construir" && !s.Obra.RevisaoEmPontos) || !PainelObra.VisivelPara(s)) { DesligarValidacaoCor(s); return; }
                 var itens = new List<KeyValuePair<List<string>, List<CampoMapa>>>();
                 foreach (PontoMapa p in s.Obra.PontosMapa) itens.Add(new KeyValuePair<List<string>, List<CampoMapa>>(p.Textos, p.Campos));
                 foreach (CaboMapa c in s.Obra.CabosMapa) itens.Add(new KeyValuePair<List<string>, List<CampoMapa>>(c.Textos, c.Campos));
@@ -357,6 +374,18 @@ namespace OrcamentoNanoCAD
                         if (s.TextosMapa.TryGetValue(h, out l)) partes.AddRange(l);
                     }
                     foreach (KeyValuePair<string, string> kv in MapaManual.OperacoesDosTextos(partes, item.Value)) porHandle[kv.Key] = kv.Value;
+                }
+                if (s.Obra.RevisaoEmPontos)
+                {
+                    var porTexto = s.Obra.Elementos.Where(e => e.TemAnotacao && !e.Excluido)
+                        .SelectMany(e => new[] { e.TextoHandle }.Concat(e.FontesMontagem.Where(f => f.Contains(":"))
+                            .Select(f => f.Split(':')[0])), (e, h) => new { Handle = h, e.Operacao })
+                        .Where(x => !string.IsNullOrEmpty(x.Handle)).GroupBy(x => x.Handle);
+                    foreach (var grupo in porTexto)
+                    {
+                        var ops = grupo.Select(x => x.Operacao).Distinct().ToList();
+                        porHandle[grupo.Key] = ops.Count == 1 ? ops[0] : "?";
+                    }
                 }
                 var cores = new Dictionary<ObjectId, short>();
                 var assinatura = new List<string>();
@@ -400,7 +429,8 @@ namespace OrcamentoNanoCAD
             Rodar("ORC_VALIDAR_COR", s =>
             {
                 if (!PrecisaObra(s)) return;
-                if (s.Obra.Modo != "construir") { Aplicacao.Msg("A validação por cor vale para a montagem manual (Selecionar poste / cabo)."); return; }
+                if (s.Obra.Modo != "construir" && !s.Obra.RevisaoEmPontos)
+                { Aplicacao.Msg("A validação por cor está disponível na montagem manual e na revisão de Pernambuco (081)."); return; }
                 s.ValidacaoCor = !s.ValidacaoCor;
                 AplicarValidacaoCor(s);
                 Aplicacao.Msg(s.ValidacaoCor ? "Validação por cor LIGADA: textos brancos; cada anotação usada ganha a cor da operação (I vermelho, R magenta, M azul, * escuro, F amarelo, misto laranja)."

@@ -1,0 +1,112 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using OrcamentoNanoCAD.Nucleo;
+using Xunit;
+
+namespace OrcamentoNanoCAD.Testes
+{
+    public class LeituraPernambucoTests
+    {
+        private static EntidadeBruta Linha(string handle, params Ponto[] vertices)
+        {
+            return new EntidadeBruta { Handle = handle, Tipo = vertices.Length > 2 ? "LWPOLYLINE" : "LINE", Pontos = vertices.ToList() };
+        }
+
+        private static EntidadeBruta Texto(string handle, string texto, double x, double y, string layer = "POSTE_INSTALANDO")
+        {
+            return new EntidadeBruta { Tipo = "MTEXT", Handle = handle, Texto = texto, X = x, Y = y, Altura = 1, Layer = layer };
+        }
+
+        [Theory]
+        [InlineData("DXF")]
+        [InlineData("CADSUITE")]
+        [InlineData("combinada")]
+        public void P6_agrupa_instalacao_e_reaplicacao_no_bloco_ao_fim_da_guia(string motor)
+        {
+            var regras = Apoio.Pernambuco;
+            var bloco = new EntidadeBruta { Tipo = "INSERT", Handle = "A", Bloco = "POSTE_DT_E" };
+            var outro = new EntidadeBruta { Tipo = "INSERT", Handle = "B", Bloco = "POSTE_DT_E", X = 12, Y = 8 };
+            var nota = Texto("C", @"121000R, CE2, N3\PATRINT-PR, PR", 12, 5.9);
+            nota.Caixa = new[] { 12d, -3d, 23d, 5.9 };
+            var bruto = new DesenhoBruto { Arquivo = "Pernambuco.dwg", Entidades = new List<EntidadeBruta> {
+                bloco, outro, nota, Texto("D", "CFU", 13, 1),
+                Texto("E", "P6", 11, 7), Texto("F", "C021293", 15, 6, "POSTE_EXISTENTE"),
+                Texto("10", "RM - 03 AC", 13, 5, "POSTE_EXISTENTE"),
+                Texto("11", "N4", 28, 3),
+                Linha("12", new Ponto(10, 0), new Ponto(25, 0), new Ponto(25, 6),
+                    new Ponto(10, 6), new Ponto(10, 0)),
+                Linha("13", new Ponto(10, 2), new Ponto(25, 2)),
+                Linha("14", new Ponto(10, 2), new Ponto(5, 0), new Ponto(0, 0))
+            }};
+            bruto.Entidades.Single(e => e.Handle == "11").Invisivel = true;
+            if (motor != "DXF")
+            {
+                bloco.CadSuite = new JObj().Set("GUID", "p6").Set("ID", "P90").Set("PAPEL", "POSTE")
+                    .Set("OPERACAO", "INSTALANDO").Set("ESTRUTURAS", "121000R, N4, N9");
+                foreach (EntidadeBruta e in bruto.Entidades.Where(e => e != bloco && e != outro))
+                    e.CadSuite = new JObj().Set("GUID", "p6").Set("PAPEL", "ANOTACAO");
+            }
+            var desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
+            if (desenho.Postes.All(p => p.Handle != "A")) desenho.Postes.Add(new PosteDesenho { Handle = "A" });
+            if (desenho.Postes.All(p => p.Handle != "B")) desenho.Postes.Add(new PosteDesenho { Handle = "B", X = 12, Y = 8 });
+            var oficiais = LeitorProjeto.ClassificarTextos(desenho.Textos, regras);
+            oficiais.Add(new TextoLido { T = new TextoDesenho { Texto = "N4", X = 28, Y = 3, Layer = "POSTE_INSTALANDO" },
+                R = new ResultadoLeitor { Ativo = "N4", Operacao = "I", Entidade = "ESTRUTURA" } });
+            // O DXF de teste simula a resposta do arquivo ativo, que já exclui o texto invisível.
+            if (motor == "DXF") oficiais.RemoveAt(oficiais.Count - 1);
+            Obra obra;
+            if (motor == "DXF")
+            {
+                obra = LeitorProjeto.Ler(desenho, regras, null, LeituraPernambuco.Preparar(bruto, desenho, regras, oficiais));
+                LeituraPernambuco.Consolidar(obra, regras);
+            }
+            else obra = LeituraCadSuite.Ler(bruto, desenho, regras, null, motor == "combinada" ? oficiais : null);
+
+            Poste p6 = Assert.IsType<Poste>(obra.PostePorNumero("P6"));
+            Assert.Equal("A", p6.Handle);
+            Assert.Equal(new Ponto(0, 0), p6.Ponto);
+            var grupo = obra.GrupoDoPoste(p6);
+            Assert.Equal("121000R, CE2, N3, ATRINT-PR, PR", Assert.Single(grupo, p => p.Operacao == "I").AtivoLido);
+            Assert.Equal("CFU", Assert.Single(grupo, p => p.Operacao == "M").AtivoLido);
+            List<object> outros = ObraArquivo.Dados(obra).Lista("outros");
+            Assert.Equal(2, outros.Count);
+            foreach (JObj linha in outros)
+                Assert.Equal(new object[] { 0d, 0d }, linha.Lista("_poste"));
+            Assert.Equal(motor == "combinada", ObraArquivo.Ler(ObraArquivo.Gerar(obra, DateTime.UnixEpoch), regras).LeituraCombinada);
+
+            LeituraPernambuco.EditarPonto(obra, p6, grupo, new List<CampoMapa> {
+                new CampoMapa { Operacao = "I", Texto = "121000R, CE2" },
+                new CampoMapa { Operacao = "R", Texto = "CFU" },
+                new CampoMapa { Operacao = "F", Texto = "N3" }
+            }, regras);
+            Assert.Equal(new[] { "I", "R", "F" }, obra.GrupoDoPoste(p6).Where(p => !p.Excluido).Select(p => p.Operacao));
+            Assert.All(obra.GrupoDoPoste(p6), p => Assert.Equal(p6.Ponto, p.Ponto));
+            Assert.True(Assert.Single(obra.GrupoDoPoste(p6), p => p.Operacao == "F").Congelada);
+        }
+
+        [Fact]
+        public void Cabo_usa_os_rotulos_visiveis_da_nota_e_a_metragem_de_cada_operacao()
+        {
+            var regras = Apoio.Pernambuco;
+            var bruto = new DesenhoBruto { Entidades = new List<EntidadeBruta> {
+                Linha("21", new Ponto(0, 0), new Ponto(30, 0)),
+                Linha("22", new Ponto(9, 5), new Ponto(22, 5), new Ponto(22, 11), new Ponto(9, 11), new Ponto(9, 5)),
+                Linha("23", new Ponto(9, 8), new Ponto(22, 8)),
+                Linha("24", new Ponto(15, 5), new Ponto(15, 0)),
+                Texto("25", "PB35 25 m", 11, 10, "REDE_BT_INSTALANDO"),
+                Texto("26", "PB70 30 m", 11, 6, "REDE_BT_INSTALANDO")
+            }};
+            bruto.Entidades[0].Layer = "REDE_BT";
+            bruto.Entidades[0].Cor = new CorBruta { Metodo = "aci", Aci = 3 };
+            var desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
+            desenho.Postes.AddRange(new[] { new PosteDesenho { Handle = "31" }, new PosteDesenho { Handle = "32", X = 30 } });
+            var preparadas = LeituraPernambuco.Preparar(bruto, desenho, regras, null);
+            Obra obra = LeitorProjeto.Ler(desenho, regras, null, preparadas);
+            var cabos = obra.Vaos.Where(v => v.TemAnotacao).ToList();
+            Assert.Equal(new[] { "I", "M" }, cabos.Select(v => v.Operacao));
+            Assert.Equal(new double?[] { 25, 30 }, cabos.Select(v => v.Metros));
+            Assert.All(cabos, v => Assert.Equal("21", v.LinhaHandle));
+        }
+    }
+}

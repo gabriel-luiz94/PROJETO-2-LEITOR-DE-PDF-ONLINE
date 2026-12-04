@@ -30,6 +30,7 @@ namespace OrcamentoNanoCAD.Testes
                 Poste("P3", "poste-3", "C", 80),
                 Nota("P1", "poste-1", "D", "POSTE_EXISTENTE", "11300D, N3"),
                 Nota("P1", "poste-1", "E", "POSTE_INSTALANDO", "B2"),
+                Nota("P2", "poste-2", "15", "POSTE_EXISTENTE", "11300D, N1"),
                 Nota("", "cabo-1", "F", "REDE_MT_INSTALANDO", "3xS04-13,8kV", "CABO"),
                 Nota("", "cabo-1", "10", "REDE_MT_INSTALANDO", "38 m", "CABO"),
             });

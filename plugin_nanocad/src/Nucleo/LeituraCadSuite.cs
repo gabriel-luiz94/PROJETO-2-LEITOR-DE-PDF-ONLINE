@@ -64,7 +64,7 @@ namespace OrcamentoNanoCAD.Nucleo
             if (parte != 0) obra.Postes.Add(p);
         }
 
-        private static string OperacaoDaLayer(string layer)
+        internal static string OperacaoDaLayer(string layer)
         {
             string l = (layer ?? "").ToUpperInvariant();
             string op = null;
@@ -87,7 +87,7 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         private static void CarregarPoste(Obra obra, Poste raiz, EntidadeBruta e, IEnumerable<EntidadeBruta> grupo,
-            ILookup<string, TextoDesenho> textos)
+            ILookup<string, TextoDesenho> textos, bool somenteVisivel, ILookup<string, TextoLido> conferidos)
         {
             string op = OperacaoDaLayer(e.Layer) ?? Operacao(Campo(e, "OPERACAO"));
             bool troca = Campo(e, "OPERACAO") == "SUBSTITUINDO";
@@ -111,23 +111,30 @@ namespace OrcamentoNanoCAD.Nucleo
             var visiveis = AnotacoesVisiveis(grupo, textos);
             var porHandle = grupo.Where(x => !string.IsNullOrEmpty(x.Handle)).ToLookup(x => x.Handle);
             var nota = new DesenhoBruto { Entidades = grupo.Where(x => Campo(x, "PAPEL") != "GUIA").ToList() };
-            var marcas = NotaCompleta.Operacoes(nota, visiveis);
+            var marcas = NotaCompleta.Operacoes(nota, visiveis, somenteVisivel ? LeituraPernambuco.PosicoesDasLinhas(visiveis) : null);
             var lidos = new List<KeyValuePair<string, TextoDesenho>>();
             foreach (TextoDesenho t in visiveis)
             {
                 EntidadeBruta parte = porHandle[t.Handle].First();
                 string secao = Campo(parte, "SECAO"), papel = Campo(parte, "PAPEL"), valor = Limpo(t.Texto);
-                if (secao == "TEXTO_BARRAMENTO") { raiz.Placa = valor; continue; }
+                if (secao == "TEXTO_BARRAMENTO") { if (!somenteVisivel) raiz.Placa = valor; continue; }
+                if (somenteVisivel) valor = LeituraPernambuco.SemMetadados(valor);
                 if (papel == "PONTO" || System.Text.RegularExpressions.Regex.IsMatch(valor, "^P[0-9]+$")) continue;
                 if (papel != "ANOTACAO" || valor.Length == 0) continue;
                 string operacao;
                 string layer = OperacaoDaLayer(t.Layer);
-                if (marcas.TryGetValue(t, out operacao))
+                if (marcas.TryGetValue(t, out operacao) && (!somenteVisivel || layer != "F" || operacao != "I"))
                 {
                     if (layer != null && layer.StartsWith("*", StringComparison.Ordinal)) operacao = "*" + operacao;
                 }
                 else operacao = layer;
+                TextoLido confirmado = somenteVisivel ? conferidos[t.Handle].FirstOrDefault(x => x.T.Parte == t.Parte &&
+                    x.R.Entidade != "0" && x.R.Entidade != "CABO") : null;
+                if (somenteVisivel && operacao == null && confirmado == null && !secao.StartsWith("TEXTO_", StringComparison.Ordinal)) continue;
+                if (operacao == null && confirmado != null) operacao = MapaManual.NormalizarOperacao(confirmado.R.Operacao);
                 if (operacao == null && secao.StartsWith("TEXTO_REMOVER", StringComparison.Ordinal)) operacao = "R";
+                if (somenteVisivel && secao.StartsWith("TEXTO_REALOCA_REM", StringComparison.Ordinal) && !marcas.ContainsKey(t))
+                    operacao = "R";
                 if (operacao == null && secao.StartsWith("TEXTO_REALOCA", StringComparison.Ordinal)) operacao = "M";
                 lidos.Add(new KeyValuePair<string, TextoDesenho>(operacao ?? op, t));
             }
@@ -137,7 +144,8 @@ namespace OrcamentoNanoCAD.Nucleo
             foreach (var visual in lidos.GroupBy(x => x.Key))
             {
                 string anterior;
-                string valor = string.Join(", ", visual.Select(x => Limpo(x.Value.Texto)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+                string valor = string.Join(", ", visual.OrderByDescending(x => somenteVisivel ? x.Value.Y : 0).ThenBy(x => somenteVisivel ? x.Value.X : 0)
+                    .Select(x => somenteVisivel ? LeituraPernambuco.SemMetadados(Limpo(x.Value.Texto)) : Limpo(x.Value.Texto)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
                 if (dados.TryGetValue(visual.Key, out anterior) && anterior.Length > 0 && Limpo(anterior) != Limpo(valor)) divergente = true;
                 dados[visual.Key] = valor;
                 fonte[visual.Key] = visual.First().Value;
@@ -147,8 +155,16 @@ namespace OrcamentoNanoCAD.Nucleo
                 .Select(Limpo), StringComparer.OrdinalIgnoreCase);
             foreach (string chave in dados.Keys.ToList())
                 if (!fonte.ContainsKey(chave))
+                {
+                    if (somenteVisivel)
+                    {
+                        divergente |= dados[chave].Length > 0;
+                        dados[chave] = "";
+                        continue;
+                    }
                     dados[chave] = string.Join(", ", dados[chave].Split(',').Select(Limpo)
                         .Where(t => t.Length > 0 && !desenhados.Contains(t)).ToArray());
+                }
 
             int parteNumero = 0;
             foreach (string chave in new[] { op, "I", "R", "M", "F", "*I", "*R", "*M" }.Distinct())
@@ -165,13 +181,20 @@ namespace OrcamentoNanoCAD.Nucleo
                     linha.TextoLayer = anotacao.Layer;
                     linha.TextoX = anotacao.X;
                     linha.TextoY = anotacao.Y;
+                    if (somenteVisivel)
+                    {
+                        linha.GuiaUsada = conferidos[anotacao.Handle].Where(l => l.T.Parte == anotacao.Parte)
+                            .Select(l => l.T.Guias.LastOrDefault()).FirstOrDefault(g => g != null);
+                        linha.FontesMontagem.AddRange(lidos.Where(x => x.Key == chave && x.Value != anotacao)
+                            .Select(x => x.Value.Handle + ":" + x.Value.Parte));
+                    }
                 }
             }
             if (divergente) raiz.MensagensFixas.Add("CADSUITE: a anotação visível prevaleceu sobre os dados gravados.");
             if (troca && Anotacoes.LerPoste(dados["R"]).CodigoPoste == null)
                 raiz.MensagensFixas.Add("CADSUITE: poste substituído sem código completo de retirada.");
             string ramais = Campo(e, "RAMAIS");
-            if (ramais.Length > 0)
+            if (!somenteVisivel && ramais.Length > 0)
             {
                 var linha = new Avulso { Numero = raiz.Numero + ".RAMAIS", PertoDe = raiz, TextoX = raiz.X, TextoY = raiz.Y };
                 Assinalar(linha, e, ramais, op, "RAMAIS");
@@ -232,9 +255,12 @@ namespace OrcamentoNanoCAD.Nucleo
             return indicado != null && candidatos.Any(c => c.Poste == indicado) ? indicado.Numero : null;
         }
 
-        public static Obra Ler(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, JObj associacoes)
+        public static Obra Ler(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, JObj associacoes, List<TextoLido> oficiais = null)
         {
-            var obra = new Obra { LeituraCadSuite = true, Desenho = bruto.Arquivo, Nome = LeitorProjeto.NomeDaObra(bruto.Arquivo),
+            bool somenteVisivel = regras.Codigo == "081";
+            List<TextoLido> conferidos = somenteVisivel ? LeituraPernambuco.Preparar(bruto, desenho, regras, oficiais, oficiais != null) : null;
+            var porHandleConferido = (conferidos ?? new List<TextoLido>()).ToLookup(t => t.T.Handle, StringComparer.OrdinalIgnoreCase);
+            var obra = new Obra { LeituraCadSuite = true, LeituraCombinada = oficiais != null, Desenho = bruto.Arquivo, Nome = LeitorProjeto.NomeDaObra(bruto.Arquivo),
                 Projeto = regras.Codigo, NomeRegras = regras.Nome, Associacoes = associacoes ?? new JObj() };
             var alturas = desenho.Textos.Where(t => t.Altura > 0).Select(t => t.Altura).OrderBy(h => h).ToList();
             if (alturas.Count > 0) obra.AlturaTexto = alturas[alturas.Count / 2];
@@ -253,7 +279,8 @@ namespace OrcamentoNanoCAD.Nucleo
                 string idVisivel = AnotacoesVisiveis(grupo.Where(e => Campo(e, "PAPEL") == "PONTO" ||
                     Campo(e, "PAPEL") == "ANOTACAO"), textos).Select(t => Limpo(t.Texto))
                     .FirstOrDefault(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^P[0-9]+$"));
-                string id = idVisivel ?? idOriginal;
+                PosteDesenho identificado = desenho.Postes.FirstOrDefault(p => p.Handle == fonte.Handle);
+                string id = idVisivel ?? (identificado == null ? null : identificado.NomePonto) ?? idOriginal;
                 string operacao = Campo(fonte, "OPERACAO");
                 if (id.Length == 0 || (Operacao(operacao) == null && operacao != "SUBSTITUINDO")) continue;
                 if (obra.PostePorNumero(id) != null)
@@ -262,13 +289,13 @@ namespace OrcamentoNanoCAD.Nucleo
                     continue;
                 }
                 var raiz = new Poste { Numero = id, X = fonte.X, Y = fonte.Y, Handle = fonte.Handle,
-                    Placa = Campo(fonte, "BARRAMENTO"), Bloco = Campo(fonte, "BLOCO") };
+                    Placa = somenteVisivel ? null : Campo(fonte, "BARRAMENTO"), Bloco = Campo(fonte, "BLOCO") };
                 raiz.OutrosHandles.AddRange(grupo.Where(e => e != fonte && e.Tipo == "INSERT").Select(e => e.Handle));
                 if (bloco == null) raiz.MensagensFixas.Add("CADSUITE: posição recuperada pelo círculo do poste.");
                 if (id != idOriginal) raiz.MensagensFixas.Add("CADSUITE: prevaleceu a identificação visível " + id + " sobre " + idOriginal + ".");
                 if (idOriginal.Length > 0 && !idsOriginais.ContainsKey(idOriginal)) idsOriginais.Add(idOriginal, raiz);
                 obra.Postes.Add(raiz);
-                CarregarPoste(obra, raiz, fonte, grupo, textos);
+                CarregarPoste(obra, raiz, fonte, grupo, textos, somenteVisivel, porHandleConferido);
                 usados.UnionWith(grupo.Select(e => e.Handle));
             }
             foreach (var grupo in grupos)
@@ -288,6 +315,38 @@ namespace OrcamentoNanoCAD.Nucleo
                 TextoDesenho rotulo = visiveis.Where(t => !Construtor.EhComprimento(t.Texto) && !string.IsNullOrEmpty(Anotacoes.LerCabo(t.Texto).Codigo))
                     .OrderBy(t => OperacaoDaLayer(t.Layer) == op ? 0 : OperacaoDaLayer(t.Layer) == null ? 1 : 2)
                     .ThenBy(t => Limpo(MapaManual.SemMetragem(t.Texto)) == Limpo(ativoGravado) ? 0 : 1).FirstOrDefault();
+                if (somenteVisivel)
+                {
+                    var rotulos = visiveis.Where(t => LeituraPernambuco.EhAnotacao(t.Texto) && !Construtor.EhComprimento(t.Texto) &&
+                        !string.IsNullOrEmpty(Anotacoes.LerCabo(t.Texto).Codigo) && (Anotacoes.EhNotacao(t.Texto) ||
+                        porHandleConferido[t.Handle].Any(l => l.T.Parte == t.Parte && l.R.Entidade == "CABO"))).ToList();
+                    if (rotulos.Count == 0 || (tipo != "MT" && tipo != "BT")) continue;
+                    var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (TextoDesenho t in rotulos)
+                    {
+                        TextoLido confirmado = porHandleConferido[t.Handle].FirstOrDefault(l => l.T.Parte == t.Parte && l.R.Entidade == "CABO");
+                        string operacao = (confirmado != null && confirmado.T.AlvoLeitura != null
+                            ? MapaManual.NormalizarOperacao(confirmado.R.Operacao) : null) ?? OperacaoDaLayer(t.Layer) ?? op;
+                        if (operacao == null) continue;
+                        string rotuloVisivel = MapaManual.SemMetragem(t.Texto);
+                        double? metragem = MapaManual.MetrosDoTexto(t.Texto) ?? MapaManual.MetrosAnotados(
+                            visiveis.Where(l => Construtor.EhComprimento(l.Texto) && (OperacaoDaLayer(l.Layer) ?? op) == operacao), null);
+                        if (!metragem.HasValue && confirmado != null) metragem = Anotacoes.LerCabo(confirmado.R.Ativo).Comprimento;
+                        if (!vistos.Add(operacao + "|" + Limpo(rotuloVisivel) + "|" + metragem)) continue;
+                        LinhaCabo(obra, e, tipo, rotuloVisivel, operacao, metragem, vistos.Count - 1, idsOriginais);
+                        Vao v = obra.Vaos.Last();
+                        v.TextoHandle = t.Handle; v.ParteTexto = t.Parte; v.TextoX = t.X; v.TextoY = t.Y;
+                        v.TextoLayer = t.Layer; v.TextoOriginal = t.Texto;
+                        string gravado = operacao.TrimStart('*') == "R" && retirado.Length > 0 ? retirado : ativo;
+                        double? metragemGravada = operacao.TrimStart('*') == "R" ? metrosR ?? metros : metros;
+                        if ((opGravada != null && opGravada != operacao) || (gravado.Length > 0 && Limpo(gravado) != Limpo(rotuloVisivel)) ||
+                            (metragem.HasValue && metragemGravada.HasValue && Math.Abs(metragem.Value - metragemGravada.Value) > 0.01))
+                            v.MensagensFixas.Add("CADSUITE: prevaleceu a anotação ou layer visível (código, operação ou metragem).");
+                        if (!metragem.HasValue) v.MensagensFixas.Add("Conferir a metragem: não há comprimento indicado na nota visível.");
+                    }
+                    if (vistos.Count > 0) usados.UnionWith(grupo.Select(x => x.Handle));
+                    continue;
+                }
                 bool divergente = op != opGravada;
                 if (rotulo != null)
                 {
@@ -323,20 +382,22 @@ namespace OrcamentoNanoCAD.Nucleo
                 usados.UnionWith(grupo.Select(x => x.Handle));
             }
 
-            Complementar(obra, desenho, regras, usados);
-            Construtor.Recalcular(obra, regras);
+            Complementar(obra, desenho, regras, usados, conferidos);
+            if (somenteVisivel) LeituraPernambuco.Consolidar(obra, regras);
+            else Construtor.Recalcular(obra, regras);
             return obra;
         }
 
-        private static void Complementar(Obra obra, Desenho desenho, RegrasProjeto regras, HashSet<string> usados)
+        private static void Complementar(Obra obra, Desenho desenho, RegrasProjeto regras, HashSet<string> usados, List<TextoLido> conferidos)
         {
             var resto = new Desenho { Arquivo = desenho.Arquivo,
                 Postes = desenho.Postes.Where(p => !usados.Contains(p.Handle)).ToList(),
                 Textos = desenho.Textos.Where(t => !usados.Contains(t.Handle)).ToList(),
                 Linhas = desenho.Linhas.Where(l => !usados.Contains(l.Handle)).ToList() };
             var anchors = obra.Postes.Where(p => p.IrmaoDe == null).ToDictionary(p => p.Handle, StringComparer.OrdinalIgnoreCase);
-            resto.Postes.AddRange(anchors.Values.Select(p => new PosteDesenho { Handle = p.Handle, Bloco = p.Bloco, X = p.X, Y = p.Y }));
-            Obra fallback = LeitorProjeto.Ler(resto, regras, obra.Associacoes);
+            resto.Postes.AddRange(anchors.Values.Select(p => new PosteDesenho { Handle = p.Handle, Bloco = p.Bloco, X = p.X, Y = p.Y, NomePonto = obra.RevisaoEmPontos ? p.Numero : null }));
+            Obra fallback = LeitorProjeto.Ler(resto, regras, obra.Associacoes,
+                conferidos == null ? null : conferidos.Where(t => !usados.Contains(t.T.Handle)).ToList());
             var numeros = new Dictionary<string, Poste>();
             foreach (Poste p in fallback.Postes.Where(x => x.IrmaoDe == null))
             {
@@ -358,7 +419,8 @@ namespace OrcamentoNanoCAD.Nucleo
                 if (raiz != p && !p.TemAnotacao) continue;
                 if (raiz != p && obra.Postes.Any(x => (x.IrmaoDe ?? x.Numero) == raiz.Numero &&
                     x.Operacao == p.Operacao && string.Equals(x.AtivoLido, p.AtivoLido, StringComparison.OrdinalIgnoreCase))) continue;
-                p.Numero = MapaManual.ProximoNumero(reservados, "P");
+                p.Numero = obra.RevisaoEmPontos && p == raiz && !reservados.Contains(p.Numero)
+                    ? p.Numero : MapaManual.ProximoNumero(reservados, "P");
                 reservados.Add(p.Numero);
                 if (p != raiz) p.IrmaoDe = raiz.Numero;
                 if (!numeros.ContainsKey(numeroOriginal)) numeros[numeroOriginal] = raiz;

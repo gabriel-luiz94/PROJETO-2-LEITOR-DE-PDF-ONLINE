@@ -9,6 +9,7 @@ namespace OrcamentoNanoCAD.Nucleo
     // ── entrada: o desenho como o CAD entrega ──
     public class TextoDesenho
     {
+        public string AlvoLeitura;    // handle confirmado pela guia da nota estruturada
         public string Handle;         // handle da entidade (TEXT, MTEXT, ATTRIB); parágrafos do mesmo MTEXT repetem o handle
         public int Parte;             // nº do parágrafo dentro do MTEXT (0 para TEXT)
         public string Texto;
@@ -43,6 +44,7 @@ namespace OrcamentoNanoCAD.Nucleo
 
     public class PosteDesenho
     {
+        public string NomePonto;
         public string Handle;
         public double X, Y;
         public string Bloco;
@@ -137,6 +139,7 @@ namespace OrcamentoNanoCAD.Nucleo
 
     public class Poste : Elemento
     {
+        public string NomePonto;
         public string Handle;         // bloco do poste (vazio se o poste foi criado só pela anotação)
         public List<string> OutrosHandles = new List<string>();   // outros blocos no mesmo lugar (troca de poste: o que sai + o que entra)
         public string Placa;          // número/placa do poste lido do desenho (ex.: B039571)
@@ -208,6 +211,8 @@ namespace OrcamentoNanoCAD.Nucleo
         public string NomeRegras = "";
         public string FonteDxf, HashLeitor;
         public bool LeituraCadSuite;
+        public bool LeituraCombinada;
+        public bool RevisaoEmPontos { get { return Projeto == "081" && Modo == "ler"; } }
         public string Desenho = "";
         public string Modo = "ler";   // ler | construir
         public string SalvoEm;        // data/hora (local) do último salvar

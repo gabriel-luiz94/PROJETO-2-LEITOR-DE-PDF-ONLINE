@@ -290,10 +290,10 @@ namespace OrcamentoNanoCAD
             try { if (MarcasVisiveis)
                 {
                     Marcas.Mostrar(Obra, Regras, AnaliseCores);
-                    if (Obra.Modo == "construir") Marcas.RegiaoFechada(UltimaRegiao, Math.Max(0.01, Obra.AlturaTexto / 4.0));
+                    if (Obra.Modo == "construir" || Obra.RevisaoEmPontos) Marcas.RegiaoFechada(UltimaRegiao, Math.Max(0.01, Obra.AlturaTexto / 4.0));
                 }
                 else Marcas.Limpar();
-                if (MarcasVisiveis && Obra.Modo == "construir" && UI.PainelObra.VisivelPara(this) && (Obra.PontosMapa.Count + Obra.CabosMapa.Count) > 0) MarcasMapa.MostrarMapa(Obra);
+                if (MarcasVisiveis && (Obra.Modo == "construir" || Obra.RevisaoEmPontos) && UI.PainelObra.VisivelPara(this) && (Obra.PontosMapa.Count + Obra.CabosMapa.Count) > 0) MarcasMapa.MostrarMapa(Obra);
                 else MarcasMapa.Limpar(); }
             catch (System.Exception e) { Aplicacao.Msg("Marcas na tela indisponíveis: " + e.Message); }
             Comandos.AplicarValidacaoCor(this);

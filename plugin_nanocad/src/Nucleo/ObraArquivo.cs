@@ -19,7 +19,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public const string Formato = "leitor-obra";
         public const int Versao = 1;
         public const int VersaoCad = 1;
-        public const string VersaoPlugin = "0.19.4";
+        public const string VersaoPlugin = "0.19.5";
         private const int MaxPontosGeo = 60;
 
         public static string NomeDoArquivo(string desenho)
@@ -105,6 +105,11 @@ namespace OrcamentoNanoCAD.Nucleo
             for (int i = 0; i < elementosOutros.Count; i++)
                 if (elementosOutros[i] is Poste) linhas[elementosOutros[i].Numero] = i;
 
+            var pontos = new Dictionary<string, int>(linhas);
+            if (obra.RevisaoEmPontos)
+                foreach (Poste p in elementosOutros.OfType<Poste>())
+                    if (p.IrmaoDe != null && !pontos.ContainsKey(p.IrmaoDe)) pontos[p.IrmaoDe] = linhas[p.Numero];
+
             List<object> cabos = new List<object>();
             foreach (Elemento e in elementosCabos)
             {
@@ -113,10 +118,10 @@ namespace OrcamentoNanoCAD.Nucleo
                 Vao v = e as Vao;
                 if (v == null) continue;
                 if (v.Pontos.Count >= 2) { l.Set("_geo", Geo(v.Pontos)); if (!string.IsNullOrEmpty(v.Tipo)) l.Set("_geoTipo", v.Tipo); }
-                if (obra.Modo == "construir" || obra.LeituraCadSuite)
+                if (obra.Modo == "construir" || obra.LeituraCadSuite || obra.RevisaoEmPontos)
                 {
-                    var pontas = new[] { v.PosteA, v.PosteB }.Where(p => !string.IsNullOrEmpty(p) && linhas.ContainsKey(p))
-                        .Select(p => (object)linhas[p]).Distinct().ToList();
+                    var pontas = new[] { v.PosteA, v.PosteB }.Where(p => !string.IsNullOrEmpty(p) && pontos.ContainsKey(p))
+                        .Select(p => (object)pontos[p]).Distinct().ToList();
                     if (pontas.Count > 0) l.Set("vinculoPostes", pontas);
                 }
                 List<object> ids = new List<object>();
@@ -133,7 +138,7 @@ namespace OrcamentoNanoCAD.Nucleo
             d.Set("outros", elementosOutros.Select(e =>
             {
                 JObj linha = LinhaAnotacao(e);
-                if (obra.LeituraCadSuite && e is Poste && e.Congelada && e.Operacao == "F") linha.Set("_congeladaPorF", true);
+                if ((obra.LeituraCadSuite || obra.RevisaoEmPontos) && e is Poste && e.Congelada && e.Operacao == "F") linha.Set("_congeladaPorF", true);
                 return (object)linha;
             }).ToList());
             // TASK-038: pontos e cabos montados no formato do mapa (vão depois das linhas lidas)
@@ -221,6 +226,7 @@ namespace OrcamentoNanoCAD.Nucleo
             if (obra.HashLeitor != null) c.Set("regras_leitor", obra.HashLeitor);
             c.Set("modo", obra.Modo);
             if (obra.LeituraCadSuite) c.Set("leituraCadSuite", true);
+            if (obra.LeituraCombinada) c.Set("leituraCombinada", true);
             c.Set("altura_texto", obra.AlturaTexto);
             if (obra.SalvoEm != null) c.Set("salvo_em", obra.SalvoEm);
             List<object> postes = new List<object>();
@@ -352,6 +358,7 @@ namespace OrcamentoNanoCAD.Nucleo
             obra.HashLeitor = cad.Str("regras_leitor");
             obra.Modo = cad.Str("modo") ?? "ler";
             obra.LeituraCadSuite = cad.Bool("leituraCadSuite", false);
+            obra.LeituraCombinada = cad.Bool("leituraCombinada", false);
             obra.PontosMapa = MapaManual.PontosDeJson(cad["pontosMapa"]);
             obra.CabosMapa = MapaManual.CabosDeJson(cad["cabosMapa"]);
             if (cad["semRegras"] is bool) obra.SemRegras = (bool)cad["semRegras"];

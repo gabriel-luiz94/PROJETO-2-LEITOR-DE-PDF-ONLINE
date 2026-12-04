@@ -391,6 +391,7 @@ namespace Teigha.DatabaseServices
         public global::Teigha.Colors.Color Color { get { throw null; } set { } }
         public global::Teigha.DatabaseServices.Extents3d GeometricExtents { get { throw null; }  }
         public string Layer { get { throw null; } set { } }
+        public bool Visible { get { throw null; } set { } }
         protected Entity() { }
     }
     public struct Extents3d
@@ -423,6 +424,8 @@ namespace Teigha.DatabaseServices
     {
         public LayerTableRecord() { }
         public global::Teigha.Colors.Color Color { get { throw null; } set { } }
+        public bool IsFrozen { get { throw null; } set { } }
+        public bool IsOff { get { throw null; } set { } }
     }
     public class Leader : global::Teigha.DatabaseServices.Curve
     {

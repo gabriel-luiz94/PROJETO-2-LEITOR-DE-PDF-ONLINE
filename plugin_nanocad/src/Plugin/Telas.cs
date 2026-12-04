@@ -18,7 +18,8 @@ namespace OrcamentoNanoCAD.UI
         public Escolha Escolha = Escolha.Nada;
         public RegrasProjeto Regras;
         public string Projeto;
-        public bool LerCadSuite { get { return _motor.SelectedIndex == 1; } }
+        public bool LerCadSuite { get { return _motor.SelectedIndex >= 1; } }
+        public bool LerCombinada { get { return _motor.SelectedIndex == 2; } }
         private readonly ComboBox _motor;
         private readonly ComboBox _regras;
         private readonly TextBox _projeto;
@@ -60,9 +61,9 @@ namespace OrcamentoNanoCAD.UI
             PreencherRegras(s.Regras);
             colRegras.Controls.Add(_regras);
             colRegras.Controls.Add(Visual.Rotulo("MOTOR DA LEITURA", Visual.Secao, Visual.Suave));
-            _motor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 290 };
-            _motor.Items.AddRange(new object[] { "Leitor DXF do OrçaCore", "CADSUITE + regras do projeto (fallback)" });
-            _motor.SelectedIndex = s.Obra != null && s.Obra.LeituraCadSuite ? 1 : 0;
+            _motor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 290, DropDownWidth = 385 };
+            _motor.Items.AddRange(new object[] { "Leitor DXF do OrçaCore", "CADSUITE + regras do projeto (fallback)", "Pernambuco (081) · CADSUITE + Leitor DXF do OrçaCore" });
+            _motor.SelectedIndex = s.Obra != null && s.Obra.LeituraCadSuite ? (s.Obra.LeituraCombinada ? 2 : 1) : 0;
             colRegras.Controls.Add(_motor);
             FlowLayoutPanel botoesRegras = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             botoesRegras.Controls.Add(Visual.Botao("⚙ Configurar leitura…", (o, e) => Escolher(Escolha.Leitura)));
@@ -170,6 +171,11 @@ namespace OrcamentoNanoCAD.UI
 
         private void Escolher(Escolha e)
         {
+            if (e == Escolha.Ler && LerCombinada && _projeto.Text.Trim() != "081")
+            {
+                MessageBox.Show(this, "Selecione Pernambuco (081) para usar a leitura combinada.", "OrçaCore");
+                return;
+            }
             if ((e == Escolha.Ler || e == Escolha.Construir || e == Escolha.Continuar) && _s.Obra != null && _s.Modificada
                 && MessageBox.Show(this, "A obra aberta tem mudanças não salvas. Começar outra e descartar essas mudanças?", "Orçamento",
                                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
