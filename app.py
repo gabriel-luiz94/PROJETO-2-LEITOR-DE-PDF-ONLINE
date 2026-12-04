@@ -603,7 +603,8 @@ def _limpar_residuos_da_atualizacao():
     try:
         from services import auto_updater
         auto_updater.sincronizar_versao_instalada()
-        auto_updater.limpar_residuos()
+        if os.environ.get("HEADLESS", "0") == "1":
+            auto_updater.limpar_residuos()
     except Exception as e:  # noqa: BLE001
         logger.warning(f"Limpeza da atualização anterior falhou: {e}")
 
@@ -691,10 +692,13 @@ def run_uvicorn(host: str, port: int):
     """Executa o servidor Uvicorn em uma thread separada."""
     global _servidor_uvicorn
     import uvicorn
-    config = uvicorn.Config(app, host=host, port=port, log_level="warning")
-    server = uvicorn.Server(config)
-    _servidor_uvicorn = server
-    server.run()
+    try:
+        config = uvicorn.Config(app, host=host, port=port, log_config=None, log_level="warning", access_log=False)
+        server = uvicorn.Server(config)
+        _servidor_uvicorn = server
+        server.run()
+    except (Exception, SystemExit):
+        logger.exception("O servidor local do OrçaCore falhou na porta %s.", port)
 
 
 if __name__ == "__main__":
@@ -733,7 +737,20 @@ if __name__ == "__main__":
         if _id_obra:
             inicio_url = app_url + programa_local.url_pendente(_id_obra)          # a tela da obra pede o login (com ?next=) se não houver sessão
 
-        from services.inicio_janela import TELA_ERRO, TELA_INICIAL, esperar_servidor
+        from services.inicio_janela import TELA_ERRO, TELA_INICIAL, esperar_servidor, status_tela_local
+
+        def _tela_inicial_disponivel():
+            if not esperar_servidor("127.0.0.1", port, em_execucao=server_thread.is_alive,
+                                   iniciou=lambda: _servidor_uvicorn is not None and _servidor_uvicorn.started):
+                logger.error("O servidor local do OrçaCore não respondeu na porta %s.", port)
+                return False
+            status = status_tela_local("127.0.0.1", port)
+            if status != 200:
+                logger.error("A tela inicial do OrçaCore falhou na porta %s (HTTP %s).", port, status)
+                return False
+            from services import auto_updater
+            auto_updater.limpar_residuos()
+            return True
 
         try:
             import webview
@@ -762,7 +779,7 @@ if __name__ == "__main__":
 
             def _abrir_quando_pronto(win):
                 threading.Thread(target=janela_desktop.ligar_senhas_salvas, args=(win,), daemon=True).start()      # TASK-133/151: login oferece as senhas salvas (espera o WebView2 ficar pronto, sem travar a abertura)
-                if esperar_servidor("127.0.0.1", port):
+                if _tela_inicial_disponivel():
                     win.load_url(inicio_url)
                 else:
                     win.load_html(TELA_ERRO)
@@ -774,6 +791,6 @@ if __name__ == "__main__":
             janela_desktop.encerrar_servidor(_servidor_uvicorn, server_thread)
         except Exception as e:
             logger.warning(f"Janela nativa indisponível ({e}). Abrindo no navegador...")
-            esperar_servidor("127.0.0.1", port)
-            webbrowser.open(inicio_url)
-            server_thread.join()
+            if _tela_inicial_disponivel():
+                webbrowser.open(inicio_url)
+                server_thread.join()

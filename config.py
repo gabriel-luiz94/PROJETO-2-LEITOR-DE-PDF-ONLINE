@@ -8,6 +8,7 @@ APP_VERSION = "3.3.0"
 import os
 import sys
 import logging
+from logging.handlers import RotatingFileHandler
 import secrets
 import tempfile
 from pathlib import Path
@@ -104,6 +105,21 @@ IS_FROZEN = getattr(sys, "frozen", False)
 # "desktop" = app local (.exe ou dev), "server" = deploy na nuvem
 APP_MODE = os.environ.get("APP_MODE", "desktop" if IS_FROZEN else "desktop")
 
+def _perfil_desktop() -> Path:
+    return Path(os.environ.get("APPDATA") or Path.home() / ".config") / "OrcaCore"
+
+
+if IS_FROZEN and APP_MODE == "desktop":
+    try:
+        perfil = _perfil_desktop()
+        perfil.mkdir(parents=True, exist_ok=True)
+        arquivo_log = RotatingFileHandler(perfil / "orcacore.log", maxBytes=1024 * 1024, backupCount=1, encoding="utf-8")
+        arquivo_log.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+        logger.addHandler(arquivo_log)
+        logging.getLogger("uvicorn.error").addHandler(arquivo_log)
+    except OSError:
+        logger.exception("Não foi possível abrir o log do OrçaCore.")
+
 # ── JWT ─────────────────────────────────────────────────────────────────────
 def _segredo_jwt() -> str:
     configurado = os.environ.get("JWT_SECRET", "").strip()
@@ -113,7 +129,7 @@ def _segredo_jwt() -> str:
         raise RuntimeError("Configure JWT_SECRET com um segredo aleatório de pelo menos 32 bytes.")
 
     # Fica no perfil local para que «Lembrar de mim» sobreviva a reinícios e atualizações.
-    perfil = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "OrcaCore"
+    perfil = _perfil_desktop()
     perfil.mkdir(mode=0o700, parents=True, exist_ok=True)
     destino = perfil / "jwt.key"
     if not destino.is_file():
