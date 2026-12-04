@@ -55,6 +55,48 @@ if (-not (Test-Path $atalho) -or $shell.CreateShortcut($atalho).TargetPath -ne $
     throw 'O atalho do menu Iniciar não aponta para o executável instalado.'
 }
 
+# Abre uma cópia do executável instalado no mesmo modo usado pelo atalho.
+$pastaAbertura = Join-Path $env:RUNNER_TEMP 'orcacore-teste-abertura'
+$perfilAbertura = Join-Path $pastaAbertura 'perfil'
+New-Item -ItemType Directory -Path $perfilAbertura -Force | Out-Null
+$exeAbertura = Join-Path $pastaAbertura 'OrcaCore.exe'
+Copy-Item -LiteralPath $exe -Destination $exeAbertura
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$listener.Start()
+$portaAbertura = $listener.LocalEndpoint.Port
+$listener.Stop()
+$processoAbertura = Start-Process -FilePath $exeAbertura -WorkingDirectory $pastaAbertura -PassThru -Environment @{
+    APPDATA = $perfilAbertura
+    PORT = [string]$portaAbertura
+    APP_MODE = 'desktop'
+    HEADLESS = '0'
+    ATUALIZADOR = '0'
+}
+try {
+    $prazo = [DateTime]::UtcNow.AddSeconds(90)
+    $pagina = $null
+    while ([DateTime]::UtcNow -lt $prazo -and -not $processoAbertura.HasExited) {
+        try {
+            $pagina = Invoke-WebRequest "http://127.0.0.1:$portaAbertura/" -NoProxy -TimeoutSec 3 -SkipHttpErrorCheck
+            break
+        } catch [System.Net.Http.HttpRequestException] {
+            Start-Sleep -Milliseconds 500
+        } catch [System.OperationCanceledException] {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    if ($null -eq $pagina -or $pagina.StatusCode -ne 200 -or $pagina.Content -notmatch 'Or.aCore') {
+        $logAbertura = Join-Path $perfilAbertura 'OrcaCore\orcacore.log'
+        if (Test-Path -LiteralPath $logAbertura) { Get-Content -LiteralPath $logAbertura -Encoding utf8 -Tail 40 }
+        throw "O executável Windows não serviu a tela inicial (HTTP $($pagina.StatusCode))."
+    }
+    Write-Host 'Executável Windows abriu e serviu a tela inicial (HTTP 200).'
+} finally {
+    if (-not $processoAbertura.HasExited) {
+        & taskkill.exe /PID $processoAbertura.Id /T /F | Out-Null
+    }
+}
+
 # Chama o trecho que roda na abertura do executável, com o registro real deste perfil.
 Set-ItemProperty -LiteralPath $chave -Name DisplayVersion -Value '0.0.0'
 $env:ORCACORE_INSTALADO_TESTE = $exe

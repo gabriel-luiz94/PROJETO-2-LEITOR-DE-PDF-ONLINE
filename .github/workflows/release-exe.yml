@@ -11,6 +11,8 @@ on:
       - '.github/workflows/release-exe.yml'
       - 'installer/**'
       - 'build.bat'
+      - 'requirements.txt'
+      - 'services/inicio_janela.py'
       - 'services/auto_updater.py'
 
 permissions:
