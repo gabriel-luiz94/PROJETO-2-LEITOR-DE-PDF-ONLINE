@@ -3,6 +3,10 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin 0.19.3
+
+Montagem manual com **Selecionar nota completa**. Usa a seleção prévia ou pede o conjunto, reconhece balão, divisória e X e abre a conferência do poste ou do trecho clicado. A interação com o CAD em Windows segue pendente de validação. [TASK-051](tasks/TASK-051-04-12-2026.md).
+
 ## Plugin 0.19.2
 
 Zoom do painel (clique/duplo clique em ponto ou cabo) enquadra o item: centro pelo Target da vista. ✅ DLLs 5 e 26 compiladas. 🟡 Validar no nanoCAD (com PAN/ZOOM feitos antes e vista girada).

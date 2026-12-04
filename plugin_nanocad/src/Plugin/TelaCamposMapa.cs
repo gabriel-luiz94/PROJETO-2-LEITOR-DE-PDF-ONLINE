@@ -178,7 +178,7 @@ namespace OrcamentoNanoCAD.UI
                 l.Painel.Controls.Add(l.M); l.Painel.Controls.Add(m);
                 x += 74;
             }
-            l.Origem = Visual.Rotulo(c.Origem == "regra" ? "regra" : c.Origem == "sem regra" ? "sem regra → F" : "", Visual.Normal, c.Origem == "sem regra" ? Visual.Conferir : Visual.Ok);
+            l.Origem = Visual.Rotulo(c.Origem == "regra" ? "regra" : c.Origem == "sem regra" ? "sem regra → F" : c.Origem == "nota" ? "nota" : "", Visual.Normal, c.Origem == "sem regra" ? Visual.Conferir : Visual.Ok);
             l.Origem.Tag = c.Origem ?? "manual"; l.Origem.Left = x + 4; l.Origem.Top = 8; l.Origem.AutoSize = true;
             Button tirar = Visual.Botao("×", (s, e) => { _lista.Controls.Remove(l.Painel); _linhas.Remove(l); AtualizarResumo(); });
             tirar.Width = 30; tirar.Left = 860; tirar.Top = 3; tirar.Padding = new Padding(0);

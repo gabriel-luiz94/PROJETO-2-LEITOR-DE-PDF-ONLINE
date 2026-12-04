@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-04 — 0.19.3
+
+`ORC_NOTA_COMPLETA` antecipa o preenchimento da montagem manual com reconhecimento de operações pelo balão, pela divisória e pelo X. Usa a pré-seleção do DWG e conserva a posição do objeto clicado e as opções de metragem. [TASK-051](tasks/TASK-051-04-12-2026.md).
+
 ## 2026-12-02 — 0.19.2
 
 Clicar num ponto/cabo do painel (ORC_MAPA_ZOOM, ORC_ZOOM…) agora enquadra o item: `ZoomVista` usava o centro do item como `CenterPoint` (coordenadas da vista, a partir do Target), o que levava a tela «para o meio do nada» depois de um PAN; passa a mover o Target e zerar o CenterPoint. [TASK-050](tasks/TASK-050-02-12-2026.md).

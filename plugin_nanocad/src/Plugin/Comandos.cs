@@ -1148,6 +1148,7 @@ namespace OrcamentoNanoCAD
                 + "  ORCACORE / OC início (Construir do zero / Ler projeto / Continuar obra salva)\n"
                 + "  ORC_LER  ORC_RELER  ORC_ATUALIZAR  ORC_CONTINUAR  ORC_CONSTRUIR\n"
                 + "  ORC_POSTE  ORC_VAO  ORC_VINCULAR  ORC_EDITAR  ORC_ZOOM\n"
+                + "  ORC_NOTA_COMPLETA   selecionar texto, balão, X e guia para cadastrar no poste ou cabo\n"
                 + "  ORC_VINCULOS  ORC_ATIVOS  ORC_SALVAR  ORC_PAINEL  ORC_MARCAS  ORC_REGRAS\n"
                 + "  ORC_CONECTAR   ligar à aplicação (localhost/online): regras e base de orçamento ao vivo\n"
                 + "  ORC_SINCRONIZAR baixar agora as regras da aplicação e conferir a obra com a base\n"

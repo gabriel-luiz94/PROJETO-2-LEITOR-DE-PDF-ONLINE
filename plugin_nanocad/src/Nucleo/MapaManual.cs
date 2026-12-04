@@ -84,12 +84,13 @@ namespace OrcamentoNanoCAD.Nucleo
         /// texto que é só metragem também não (é o comprimento); (2) no ponto, o parágrafo de continuação do MESMO MTEXT («FLABIM, IT-R» embaixo de
         /// «12600D, CEJ2, FLABIT, IT-R») entra no campo de cima, com a operação dele — antes virava um campo F e, trocado para I, dividia o ativo.
         /// </summary>
-        public static List<CampoMapa> CamposDosTextos(IEnumerable<TextoDesenho> textos, RegrasProjeto regras, string opPadrao, bool cabo)
+        public static List<CampoMapa> CamposDosTextos(IEnumerable<TextoDesenho> textos, RegrasProjeto regras, string opPadrao, bool cabo, DesenhoBruto nota = null)
         {
             List<TextoDesenho> ordem = OrdemDeLeitura(textos);
             var saida = new List<CampoMapa>();
             if (ordem.Count == 0) return saida;
             string padrao = NormalizarOperacao(opPadrao) ?? "I";
+            var operacoesGraficas = NotaCompleta.Operacoes(nota, ordem);
             var porTexto = new Dictionary<TextoDesenho, TextoLido>();
             var absorvidos = new HashSet<TextoDesenho>();
             if (regras != null)
@@ -117,10 +118,13 @@ namespace OrcamentoNanoCAD.Nucleo
                 }
                 bool temRegra = regras != null && !string.IsNullOrEmpty(ativo) && op != null && op != "F";
                 // (1) já está no ativo de outro texto, ou é só a metragem do cabo
-                if (!temRegra && (absorvidos.Contains(t) || (cabo && Construtor.EhComprimento(t.Texto)))) continue;
+                if ((cabo && Construtor.EhComprimento(t.Texto) && (nota != null || !temRegra)) || (!temRegra && absorvidos.Contains(t))) continue;
+                string grafica;
+                operacoesGraficas.TryGetValue(t, out grafica);
                 // (2) continuação do mesmo MTEXT no ponto: junta ao campo de cima
                 if (!cabo && !temRegra && anterior != null && textoAnterior != null && t.Parte > 0
-                    && !string.IsNullOrEmpty(t.Handle) && t.Handle == textoAnterior.Handle)
+                    && !string.IsNullOrEmpty(t.Handle) && t.Handle == textoAnterior.Handle
+                    && (grafica == null || anterior.Operacao.TrimStart('*') == grafica))
                 {
                     string resto = Limpar(t.Texto);
                     if (resto.Length > 0) anterior.Texto = anterior.Texto.TrimEnd(' ', ',', '/') + ", " + resto;
@@ -135,6 +139,11 @@ namespace OrcamentoNanoCAD.Nucleo
                 }
                 else if (regras != null) { campo.Texto = Limpar(t.Texto); campo.Operacao = "F"; campo.Origem = "sem regra"; }
                 else { campo.Texto = Limpar(t.Texto); campo.Operacao = padrao; campo.Origem = "manual"; }
+                if (grafica != null)
+                {
+                    campo.Operacao = (op != null && op.StartsWith("*", StringComparison.Ordinal) ? "*" : "") + grafica;
+                    campo.Origem = "nota";
+                }
                 if (cabo)
                 {
                     campo.Metros = MetrosDoTexto(campo.Texto) ?? MetrosDoTexto(Limpar(t.Texto));       // 0.16.4: cada linha guarda a sua metragem
@@ -143,6 +152,12 @@ namespace OrcamentoNanoCAD.Nucleo
                 if (campo.Texto.Length == 0) { linha--; continue; }
                 saida.Add(campo);
                 anterior = campo; textoAnterior = t;
+            }
+            if (nota != null && !cabo)
+            {
+                var reaplicados = new HashSet<string>(saida.Where(c => c.Origem == "nota" && c.Operacao.TrimStart('*') == "M")
+                    .Select(c => c.Texto), StringComparer.OrdinalIgnoreCase);
+                saida.RemoveAll(c => c.Origem == "nota" && c.Operacao.TrimStart('*') == "R" && reaplicados.Contains(c.Texto));
             }
             return saida;
         }

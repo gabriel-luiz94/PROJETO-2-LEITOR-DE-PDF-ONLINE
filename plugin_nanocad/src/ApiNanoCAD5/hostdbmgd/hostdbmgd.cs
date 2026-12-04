@@ -32,6 +32,7 @@ namespace Teigha.DatabaseServices
     {
         public global::Teigha.Geometry.Point2d CenterPoint { get { throw null; } set { } }
         public double Height { get { throw null; } set { } }
+        public global::Teigha.Geometry.Point3d Target { get { throw null; } set { } }
         public double Width { get { throw null; } set { } }
         protected AbstractViewTableRecord() { }
     }
