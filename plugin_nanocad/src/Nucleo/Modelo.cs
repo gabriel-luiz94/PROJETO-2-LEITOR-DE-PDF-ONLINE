@@ -108,6 +108,8 @@ namespace OrcamentoNanoCAD.Nucleo
         public double? TextoX, TextoY;
         public string Entidade = "0";
         public string AtivoLido = ""; // ativo como o motor do leitor montou
+        internal string MarcaOperacao;
+        internal bool ContraparteReaplicacao;
         public string OperacaoLida = "";
         public string Operacao = "";  // pode ser ajustada no pop-up
         public bool Manual;           // montado em "Construir do zero" ou com anotação trocada à mão

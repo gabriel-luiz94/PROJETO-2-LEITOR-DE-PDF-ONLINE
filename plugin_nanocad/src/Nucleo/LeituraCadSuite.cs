@@ -121,6 +121,10 @@ namespace OrcamentoNanoCAD.Nucleo
                 if (somenteVisivel) valor = LeituraPernambuco.SemMetadados(valor);
                 if (papel == "PONTO" || System.Text.RegularExpressions.Regex.IsMatch(valor, "^P[0-9]+$")) continue;
                 if (papel != "ANOTACAO" || valor.Length == 0) continue;
+                TextoLido confirmado = somenteVisivel ? conferidos[t.Handle].FirstOrDefault(x => x.T.Parte == t.Parte &&
+                    x.R.Entidade != "0" && x.R.Entidade != "CABO") : null;
+                if (!marcas.ContainsKey(t) && confirmado != null && confirmado.MarcaOperacao != null)
+                    marcas[t] = confirmado.MarcaOperacao;
                 string operacao;
                 string layer = OperacaoDaLayer(t.Layer);
                 if (marcas.TryGetValue(t, out operacao) && (!somenteVisivel || layer != "F" || operacao != "I"))
@@ -128,8 +132,6 @@ namespace OrcamentoNanoCAD.Nucleo
                     if (layer != null && layer.StartsWith("*", StringComparison.Ordinal)) operacao = "*" + operacao;
                 }
                 else operacao = layer;
-                TextoLido confirmado = somenteVisivel ? conferidos[t.Handle].FirstOrDefault(x => x.T.Parte == t.Parte &&
-                    x.R.Entidade != "0" && x.R.Entidade != "CABO") : null;
                 if (somenteVisivel && operacao == null && confirmado == null && !secao.StartsWith("TEXTO_", StringComparison.Ordinal)) continue;
                 if (operacao == null && confirmado != null) operacao = MapaManual.NormalizarOperacao(confirmado.R.Operacao);
                 if (operacao == null && secao.StartsWith("TEXTO_REMOVER", StringComparison.Ordinal)) operacao = "R";
@@ -171,23 +173,28 @@ namespace OrcamentoNanoCAD.Nucleo
             {
                 string valor;
                 if (!dados.TryGetValue(chave, out valor) || valor.Length == 0) continue;
-                LinhaPoste(obra, raiz, e, valor, chave, parteNumero++);
-                TextoDesenho anotacao;
-                if (fonte.TryGetValue(chave, out anotacao))
+                if (!somenteVisivel)
                 {
-                    Poste linha = parteNumero == 1 ? raiz : obra.Postes[obra.Postes.Count - 1];
-                    linha.TextoHandle = anotacao.Handle;
-                    linha.ParteTexto = anotacao.Parte;
-                    linha.TextoLayer = anotacao.Layer;
-                    linha.TextoX = anotacao.X;
-                    linha.TextoY = anotacao.Y;
-                    if (somenteVisivel)
-                    {
-                        linha.GuiaUsada = conferidos[anotacao.Handle].Where(l => l.T.Parte == anotacao.Parte)
-                            .Select(l => l.T.Guias.LastOrDefault()).FirstOrDefault(g => g != null);
-                        linha.FontesMontagem.AddRange(lidos.Where(x => x.Key == chave && x.Value != anotacao)
-                            .Select(x => x.Value.Handle + ":" + x.Value.Parte));
-                    }
+                    LinhaPoste(obra, raiz, e, valor, chave, parteNumero++);
+                    TextoDesenho anotacao;
+                    if (fonte.TryGetValue(chave, out anotacao))
+                        OrigemDoPoste(parteNumero == 1 ? raiz : obra.Postes.Last(), anotacao);
+                    continue;
+                }
+
+                // Só agrupa após parear as linhas riscadas. Neste ponto cada linha ainda tem sua própria layer.
+                foreach (TextoDesenho anotacao in lidos.Where(x => x.Key == chave).Select(x => x.Value))
+                {
+                    LinhaPoste(obra, raiz, e, LeituraPernambuco.SemMetadados(Limpo(anotacao.Texto)), chave, parteNumero++);
+                    Poste linha = parteNumero == 1 ? raiz : obra.Postes.Last();
+                    OrigemDoPoste(linha, anotacao);
+                    string marca;
+                    marcas.TryGetValue(anotacao, out marca);
+                    linha.MarcaOperacao = marca;
+                    linha.ContraparteReaplicacao = Campo(porHandle[anotacao.Handle].First(), "SECAO")
+                        .StartsWith("TEXTO_REALOCA_REM", StringComparison.Ordinal);
+                    linha.GuiaUsada = conferidos[anotacao.Handle].Where(l => l.T.Parte == anotacao.Parte)
+                        .Select(l => l.T.Guias.LastOrDefault()).FirstOrDefault(g => g != null);
                 }
             }
             if (divergente) raiz.MensagensFixas.Add("CADSUITE: a anotação visível prevaleceu sobre os dados gravados.");
@@ -200,6 +207,15 @@ namespace OrcamentoNanoCAD.Nucleo
                 Assinalar(linha, e, ramais, op, "RAMAIS");
                 obra.Avulsos.Add(linha);
             }
+        }
+
+        private static void OrigemDoPoste(Poste linha, TextoDesenho anotacao)
+        {
+            linha.TextoHandle = anotacao.Handle;
+            linha.ParteTexto = anotacao.Parte;
+            linha.TextoLayer = anotacao.Layer;
+            linha.TextoX = anotacao.X;
+            linha.TextoY = anotacao.Y;
         }
 
         internal static bool NotaComPadraoGrafico(EntidadeBruta vao, ICollection<EntidadeBruta> pecas)
@@ -366,14 +382,16 @@ namespace OrcamentoNanoCAD.Nucleo
                         // Em um grupo CADSUITE a guia remanescente permite distinguir ausência de marca de um rótulo sem geometria disponível.
                         string marca;
                         marcas.TryGetValue(t, out marca);
-                        if (marca == null && confirmado != null && confirmado.T.AlvoLeitura == e.Handle)
-                            marca = MapaManual.NormalizarOperacao(confirmado.R.Operacao);
+                        if (marca == null && confirmado != null)
+                            marca = confirmado.MarcaOperacao ?? (confirmado.T.AlvoLeitura == e.Handle
+                                ? MapaManual.NormalizarOperacao(confirmado.R.Operacao) : null);
                         string aviso;
                         string operacao = OperacaoDoVao(anterior, marca, NotaComPadraoGrafico(e, geometriaNota), out aviso);
-                        return new { Texto = t, Confirmado = confirmado, Operacao = operacao, Aviso = aviso };
+                        return new { Texto = t, Confirmado = confirmado, Operacao = operacao, Aviso = aviso, Marca = marca };
                     }).Where(x => x.Operacao != null).ToList();
                     var comprimentos = ComprimentosDosRotulos(visiveis, rotulosComOperacao.Select(x => x.Texto).ToList());
                     var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    int parte = 0;
                     foreach (var rotulado in rotulosComOperacao)
                     {
                         TextoDesenho t = rotulado.Texto;
@@ -382,11 +400,12 @@ namespace OrcamentoNanoCAD.Nucleo
                         double? metragem = MapaManual.MetrosDoTexto(t.Texto) ?? comprimentos(t);
                         if (!metragem.HasValue && rotulado.Confirmado != null)
                             metragem = Anotacoes.LerCabo(rotulado.Confirmado.R.Ativo).Comprimento;
-                        if (!vistos.Add(operacao + "|" + Limpo(rotuloVisivel) + "|" + metragem)) continue;
-                        LinhaCabo(obra, e, tipo, rotuloVisivel, operacao, metragem, vistos.Count - 1, idsOriginais, numeroRaiz);
+                        if (!vistos.Add(operacao + "|" + Limpo(rotuloVisivel) + "|" + metragem) && rotulado.Marca != "R") continue;
+                        LinhaCabo(obra, e, tipo, rotuloVisivel, operacao, metragem, parte++, idsOriginais, numeroRaiz);
                         Vao v = obra.Vaos.Last();
                         v.TextoHandle = t.Handle; v.ParteTexto = t.Parte; v.TextoX = t.X; v.TextoY = t.Y;
                         v.TextoLayer = t.Layer; v.TextoOriginal = t.Texto;
+                        v.MarcaOperacao = rotulado.Marca;
                         if (rotulado.Aviso != null) v.MensagensFixas.Add(rotulado.Aviso);
                         string gravado = operacao.TrimStart('*') == "R" && retirado.Length > 0 ? retirado : ativo;
                         double? metragemGravada = operacao.TrimStart('*') == "R" ? metrosR ?? metros : metros;
@@ -395,7 +414,7 @@ namespace OrcamentoNanoCAD.Nucleo
                             v.MensagensFixas.Add("CADSUITE: prevaleceu a anotação ou layer visível (código, operação ou metragem).");
                         if (!metragem.HasValue) v.MensagensFixas.Add("Conferir a metragem: não há comprimento indicado na nota visível.");
                     }
-                    if (vistos.Count > 0) usados.UnionWith(grupo.Select(x => x.Handle));
+                    if (parte > 0) usados.UnionWith(grupo.Select(x => x.Handle));
                     continue;
                 }
                 bool divergente = op != opGravada;

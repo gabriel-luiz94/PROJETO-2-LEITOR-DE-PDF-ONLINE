@@ -63,6 +63,8 @@ O painel mostra um ponto por poste com os campos agrupados por operação. **Aju
 
 Na revisão dos vãos, o X indica remoção. Dentro do retângulo, a parte inferior à divisória indica reaplicação e a área superior indica instalação. Em notas reconhecidas no padrão gráfico de Pernambuco, a falta das marcas indica **F (existente)**. Se a operação mudar, o aviso indica a evidência no desenho.
 
+Quando o mesmo ativo aparece no X e abaixo da divisória do mesmo poste ou vão, a leitura registra uma reaplicação (M). Texto riscado na layer 0, NEUTRA ou NEUTRO, sem par no mesmo ponto, entra como fictício (F) com aviso de possível reaplicação em outro local. O aviso informa um possível destino quando há uma única correspondência em outro ponto.
+
 Em **Ajustar → Ver vínculos**, escolha o poste e a estrutura de cada ponta ou volte à atribuição automática. O mesmo botão aparece nos pontos e nos cabos já cadastrados na montagem manual. **Abrir no OrçaCore** envia os vínculos com a obra completa.
 
 ### Montagem manual: Selecionar, atalhos e validação por cor

@@ -150,6 +150,7 @@ namespace OrcamentoNanoCAD.Nucleo
                         lido.R.Entidade = Anotacoes.LerPoste(lido.R.Ativo).CodigoPoste == null ? "ESTRUTURA" : "POSTE";
                         if (destinoPoste != null) Fixar(lido.T, destinoPoste.Poste.Handle, destinoPoste.Guia);
                     }
+                    lido.MarcaOperacao = op;
                     string camada = LeituraCadSuite.OperacaoDaLayer(t.Layer);
                     if (camada == "F" && op == "I") op = "F";
                     lido.R.Operacao = op != "F" && (camada ?? lido.R.Operacao ?? "").StartsWith("*", StringComparison.Ordinal) ? "*" + op : op;
@@ -158,9 +159,26 @@ namespace OrcamentoNanoCAD.Nucleo
             }
             if (oficiais != null && !exigirVisibilidade)
                 ConferirVaosDocumentados(bruto, nativos, lidos, posicao);
+            var diagonais = linhas.Where(e => e.Pontos.Count == 2 && e.NotaDaGuia == null &&
+                Math.Abs(e.Pontos[0].X - e.Pontos[1].X) > 1e-6 && Math.Abs(e.Pontos[0].Y - e.Pontos[1].Y) > 1e-6)
+                .Select(e => new { Linha = e, Caixa = Limites(e.Pontos) }).ToList();
             foreach (TextoLido l in lidos)
             {
                 l.R.Vizinhos.Clear();
+                string op = (l.R.Operacao ?? "").TrimStart('*');
+                bool neutra = ReaplicacoesPernambuco.LayerNeutra(l.T.Layer) && l.R.Entidade != "0";
+                if (l.MarcaOperacao == null && (op == "R" || op == "M" || neutra) && !Construtor.EhComprimento(l.T.Texto))
+                {
+                    Ponto p = posicao(l.T);
+                    double altura = Math.Max(l.T.Altura, 0.01);
+                    var pecas = diagonais.Where(e => Dentro(p, e.Caixa, altura) && e.Caixa[3] - e.Caixa[1] <= 6 * altura)
+                        .Select(e => e.Linha).ToList();
+                    if (pecas.Count >= 2 && NotaCompleta.Operacoes(new DesenhoBruto { Entidades = pecas }, new[] { l.T }, posicao).ContainsKey(l.T))
+                    {
+                        l.MarcaOperacao = "R";
+                        l.R.Operacao = ((l.R.Operacao ?? "").StartsWith("*", StringComparison.Ordinal) ? "*" : "") + "R";
+                    }
+                }
                 if (l.R.Entidade != "CABO")
                 {
                     l.R.Ativo = SemMetadados(l.R.Ativo);
@@ -215,6 +233,7 @@ namespace OrcamentoNanoCAD.Nucleo
                         lido.R.Entidade = "CABO";
                         lido.R.Ativo = metros.HasValue ? Anotacoes.ComMetros(t.Texto, metros.Value) : t.Texto;
                         lido.R.Operacao = operacao;
+                        lido.MarcaOperacao = marca;
                         lido.T.AlvoLeitura = vao.Handle;
                     }
                 }
@@ -290,6 +309,8 @@ namespace OrcamentoNanoCAD.Nucleo
 
         internal static void Consolidar(Obra obra, RegrasProjeto regras)
         {
+            ReaplicacoesPernambuco.Conferir(obra.Postes);
+            ReaplicacoesPernambuco.Conferir(obra.Vaos);
             // Um ponto físico pode ter várias operações, mas cada operação tem uma única linha editável.
             foreach (var g in obra.Postes.Where(p => p.TemAnotacao).GroupBy(p => new { Raiz = p.IrmaoDe ?? p.Numero, p.Operacao }).ToList())
             {
