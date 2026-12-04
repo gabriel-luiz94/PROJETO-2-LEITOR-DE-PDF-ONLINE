@@ -104,6 +104,7 @@ namespace OrcamentoNanoCAD.Nucleo
             if (t.Tipo == "BLOCO_DEF" || t.Tipo == "BLOCO" || string.IsNullOrEmpty(t.Texto) ||
                 (t.Motivo ?? "").StartsWith("placa do poste") || t.Motivo == "parte de outra anotação classificada" || (t.Motivo ?? "").StartsWith("ramal/IP") || (t.Layer ?? "").IndexOf("LEGENDA", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 (t.Layer ?? "").IndexOf("CARIMBO", StringComparison.OrdinalIgnoreCase) >= 0) return false;
+            if (t.Motivo == PostesCopiadosCadSuite.GuiaPendente) return true;
             string texto = t.Texto.Trim();
             if (!textosLidos.Contains(texto) && !Construtor.EhComprimento(texto) &&
                 !layers.ContainsKey(t.Layer ?? "")) return false;

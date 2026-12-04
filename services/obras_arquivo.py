@@ -65,6 +65,7 @@ CAMPOS_VINCULO = {
     "entidadeManual": lambda v: isinstance(v, bool), "_x": _num, "_y": _num, "_geoTipo": _texto, "_geo": lambda v: _lista_de(v, _ponto),
     "_mapaId": _id_ponto_mapa, "_mapaPosteRef": _id_ponto_mapa, "_mapaTopologia": lambda v: v is True,
     "_mapaPosteFicticio": lambda v: v is True,
+    "_mapaPontoAvulso": lambda v: v is True,
     "_mapaEstruturasFicticias": lambda v: _lista_de(v, _texto), "_mapaAncoras": _ancoras_mapa,
     "_mapaPoste": lambda v: _ponto(v) and all(0 <= n <= 1 for n in v),
     "_mapaCabo": lambda v: _ponto(v) and all(-1 <= n <= 1 for n in v),

@@ -828,6 +828,7 @@
     // ── ABA: CABOS ⇄ POSTES (TASK-185) ──
     // O usuário só diz a que poste(s) cada cabo chega; o algoritmo por poste (o mesmo da obra do plugin) escolhe a estrutura de cada poste que recebe o cabo.
     function atribuirPoste(ic, l) {
+        if (outros()[l]?._mapaPontoAvulso) return;
         ctx();
         const cb = cabos()[ic], info = infoCabo(ic), at = VR.postesAtribuidos(cb), ja = at.includes(l);
         if (!info.vincula) { toast(`O cabo ${info.codigo} não vincula (acompanha o cabo principal).`); return; }
@@ -1606,6 +1607,7 @@
             cabos()[ic]._mapaTopologia = true;
         }
         function alterarPontoDoCabo(ic, no, conectar) {
+            if (conectar && no.avulso) return 'Este ponto avulso não recebe cabos.';
             const pontos = pontosDoCabo(ic), ja = pontos.includes(no.id);
             if (conectar && ja) return 'Este cabo já chega a este ponto.';
             if (conectar && !livres(ic)) return 'O cabo já tem dois pontos. Solte uma ponta para mudar o traçado.';
@@ -1905,7 +1907,7 @@
             avisos.textContent = n + ' ponto(s) voltaram à posição do CAD (os sem coordenada ficam na coluna ao lado). Ctrl+Z desfaz.';
         }
         function pontosSemGrupo() {
-            return [...grafo.nos.values()].filter(no => !nomeGrupoDoNo(no) && no.linhas.some(l => outros()[l] && !outros()[l].grupoDe))
+            return [...grafo.nos.values()].filter(no => !no.avulso && !nomeGrupoDoNo(no) && no.linhas.some(l => outros()[l] && !outros()[l].grupoDe))
                 .sort((a, b) => linhaNo(a) - linhaNo(b));
         }
         function agruparPontos() {
@@ -1974,7 +1976,7 @@
             // TASK-233: fundo do CAD (rede e blocos de poste sem anotação) — só o que encosta na rede; o bloco que já é ponto não aparece
             const fundoBruto = temGeo && MM && host.fundoCad ? host.fundoCad() : null;
             const fundo = fundoBruto ? MM.recortarFundo(fundoBruto, [x0, y0, x1, y1]) : null;
-            fundoLivres = fundo ? MM.blocosLivres(fundo.postes, [...grafo.nos.values()].map(n => n.pos).filter(Boolean), 1) : [];       // as pendências usam mesmo com o fundo oculto
+            fundoLivres = fundo ? MM.blocosLivres(fundo.postes, [...grafo.nos.values()].filter(n => !n.avulso).map(n => n.pos).filter(Boolean), 1) : [];
             const svgFundo = !fundo || !fundoLigado ? '' : fundo.redes.map(r => `<polyline class="vz-fundo-rede ${r.t === 'MT' ? 'mt' : r.t === 'BT' ? 'bt' : ''}" points="${r.p.map(q => ponto(q).map(v => v.toFixed(1)).join(',')).join(' ')}"/>`).join('')
                 + fundoLivres.map(b => { const [bx, by] = ponto(b.p); return `<rect class="vz-fundo-bloco" data-bloco="${b.id}" x="${(bx - 4).toFixed(1)}" y="${(by - 4).toFixed(1)}" width="8" height="8"><title>Bloco de poste do CAD sem anotação · clique para transformar em ponto</title></rect>`; }).join('');
 
@@ -2027,9 +2029,9 @@
                 const denso = labels.some(([a, b, c]) => Math.abs(y - c) < 14 && x + 10 < b && direita > a);
                 if (!denso) labels.push([x + 10, direita, y]);
                 const completo = VR.posteCompletoNoGrafo(estruturas, a);
-                const classe = [denso ? 'vz-rotulo-denso' : '', completo ? 'completo' : 'pendente', avulsa ? 'avulsa' : '', linhaFicticia(n) || pontoSoFicticio(n) ? 'ficticio' : '',
+                const classe = [denso ? 'vz-rotulo-denso' : '', n.avulso ? '' : completo ? 'completo' : 'pendente', avulsa ? 'avulsa' : '', linhaFicticia(n) || pontoSoFicticio(n) ? 'ficticio' : '',
                     !n.pos && n.posAprox ? 'aproximada' : '', selecao.has(n.id) ? 'escolhido' : '', n.id === vaoOrigem ? 'origem-vao' : ''].join(' ');
-                const estado = (linhaFicticia(n) ? 'Âncora visual' : completo ? 'Vinculação completa' : 'Vinculação pendente')
+                const estado = (n.avulso ? 'Coordenada da anotação' : linhaFicticia(n) ? 'Âncora visual' : completo ? 'Vinculação completa' : 'Vinculação pendente')
                     + (!n.pos && n.posAprox ? ' · posição aproximada (anotação sem bloco de poste no CAD)' : '');
                 return `<g class="${classe}" data-no="${esc(n.id)}" data-arrastar="poste" tabindex="0" role="button" aria-label="${esc(rotulo)}"><title>${esc(rotulo)} · ${estado}</title><circle class="vz-alvo" r="19"/><circle class="vz-halo" r="10"/><circle class="vz-marcador" r="6"/><text x="14" y="-7">${esc(curto)}</text>${ficticios ? `<text class="vz-ficticio-rotulo" x="13" y="10">F × ${ficticios}</text>` : ''}</g>`;
             }).join('');
@@ -2040,7 +2042,7 @@
             svg.querySelectorAll('.vz-aresta').forEach((linha, i) => { desenhos[i].linha = linha; });
             // TASK-228: ponta de cabo sem poste (a mais de 5 m de qualquer um) segue visualmente o ponto mais perto (até 25 m) — assim o cabo anda junto quando o ponto é movido/rearranjado.
             // A ligação de verdade (d.v.ids) continua exigindo 5 m; isto só ancora o desenho.
-            const comPos = [...grafo.nos.values()].filter(posCad);                                       // TASK-233: o ponto de posição aproximada também ancora (costuma ser o poste certo da ponta solta)
+            const comPos = [...grafo.nos.values()].filter(n => !n.avulso && posCad(n));
             for (const d of desenhos) {
                 d.ancoras = [null, null];
                 if (!d.v.pontas) continue;
@@ -2214,6 +2216,7 @@
         function religarPonta(ic, i, no, silencioso) {
             const ids = idsDoCabo(ic), atual = ids[i] ? grafo.nos.get(ids[i]) : null;
             if (!no || (atual && atual.id === no.id)) return '';
+            if (no.avulso) return 'Este ponto avulso não recebe cabos.';
             if (ids[1 - i] === no.id) return 'As duas pontas do cabo não podem ficar no mesmo ponto.';
             if (cabos()[ic].bloqueada) return 'O cabo está bloqueado.';
             if (atual && jaLigadoNo(ic, atual)) return 'Remova primeiro o vínculo com a estrutura de ' + nomeDoNo(atual) + '.';
@@ -2290,6 +2293,7 @@
         function cliqueVao(id, rapido) {
             const no = grafo.nos.get(id);
             if (!no) return;
+            if (no.avulso) { avisos.textContent = 'Este ponto avulso não recebe cabos.'; return; }
             if (!vaoOrigem || !grafo.nos.has(vaoOrigem)) { marcarOrigemVao(id); avisos.textContent = 'Origem: ' + nomeDoNo(no) + '. Clique no ponto de destino.'; return; }
             if (vaoOrigem === id) { marcarOrigemVao(null); avisos.textContent = 'Origem desmarcada. Clique no ponto de origem.'; return; }
             const a = vaoOrigem, m = metrosEntre(a, id), modelo = st.modeloCabo;
@@ -2348,7 +2352,7 @@
         }
         function calcularPendencias(a, cabosVisiveis, nosVisiveis) {
             const itens = [];
-            const visiveis = [...nosVisiveis].map(id => grafo.nos.get(id)).filter(Boolean).filter(no => !linhaFicticia(no));
+            const visiveis = [...nosVisiveis].map(id => grafo.nos.get(id)).filter(no => no && !no.avulso && !linhaFicticia(no));
             const aprox = visiveis.filter(no => !no.pos && no.posAprox);
             const pares = new Map((MM ? MM.casar(aprox.map(no => ({ id: no.id, p: no.posAprox })), fundoLivres, RAIO_BLOCO_LIVRE) : []).map(p => [p.a, p]));
             for (const no of visiveis) {
@@ -3152,6 +3156,19 @@
             observadorNo?.disconnect();
             const no = grafo.nos.get(st.grafoNo);
             if (!no) { if (dialogo.open) dialogo.close(); return; }
+            if (no.avulso) {
+                const linha = linhaNo(no);
+                const fecharNo = botao('Fechar', () => dialogo.close());
+                fecharNo.setAttribute('autofocus', '');
+                dialogo.replaceChildren(
+                    el('header', { class: 'vz-no-topo' }, [el('h4', { id: 'vz-no-titulo', text: nomeDoNo(no) }), fecharNo]),
+                    el('div', { class: 'vz-no-conteudo' }, [
+                        el('p', { text: no.pos ? `Coordenada da anotação · X ${no.pos[0].toFixed(2)} · Y ${no.pos[1].toFixed(2)}` : 'Ponto sem coordenada no CAD' }),
+                        controleEdicao('estrutura', linha, 'cerca')
+                    ])
+                );
+                return;
+            }
             const a = analise();
             const estruturas = estruturasDoNo(no), ehFicticio = linhaFicticia(no);
             // TASK-238: as estruturas em retirada (R, *R) também aparecem na lista, apagadas e fora do vínculo

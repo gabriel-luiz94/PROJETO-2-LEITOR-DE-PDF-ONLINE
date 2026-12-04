@@ -258,7 +258,7 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         private static void LinhaCabo(Obra obra, EntidadeBruta e, string tipo, string ativo, string op, double? metros, int parte,
-            Dictionary<string, Poste> idsOriginais, string numeroRaiz = null)
+            Dictionary<string, List<Poste>> idsOriginais, string numeroRaiz = null)
         {
             if (string.IsNullOrEmpty(ativo)) return;
             var v = new Vao { Numero = numeroRaiz == null ? "V" + (obra.Vaos.Count + 1) : parte == 0 ? numeroRaiz : numeroRaiz + "." + parte,
@@ -272,9 +272,8 @@ namespace OrcamentoNanoCAD.Nucleo
             v.TextoX = meio.X; v.TextoY = meio.Y;
             var postes = obra.Postes.Where(p => p.IrmaoDe == null).ToList();
             Ponto inicio = v.Pontos[0], fim = v.Pontos[v.Pontos.Count - 1];
-            Poste a, b;
-            if (!idsOriginais.TryGetValue(v.PosteA, out a)) a = obra.PostePorNumero(v.PosteA);
-            if (!idsOriginais.TryGetValue(v.PosteB, out b)) b = obra.PostePorNumero(v.PosteB);
+            Poste a = PosteIndicado(obra, idsOriginais, v.PosteA, inicio, fim);
+            Poste b = PosteIndicado(obra, idsOriginais, v.PosteB, fim, inicio);
             if (a != null && b != null && inicio.Dist(a.Ponto) + fim.Dist(b.Ponto) > inicio.Dist(b.Ponto) + fim.Dist(a.Ponto))
             {
                 v.Pontos.Reverse();
@@ -293,6 +292,24 @@ namespace OrcamentoNanoCAD.Nucleo
             obra.Vaos.Add(v);
         }
 
+        private static Poste PosteIndicado(Obra obra, Dictionary<string, List<Poste>> ids, string id, Ponto ponta, Ponto oposta)
+        {
+            List<Poste> candidatos;
+            if (!ids.TryGetValue(id, out candidatos)) return obra.PostePorNumero(id);
+            if (candidatos.Count == 1) return candidatos[0];
+            // Um ID herdado pela cópia só vale quando a geometria confirma qual poste é.
+            var proximos = candidatos.Select(p => new { Poste = p, Distancia = p.Ponto.Dist(ponta) })
+                .Where(x => x.Distancia < x.Poste.Ponto.Dist(oposta)).OrderBy(x => x.Distancia).Take(2).ToList();
+            if (proximos.Count == 0 || proximos[0].Distancia > Math.Max(0.02, obra.AlturaTexto * 0.3) ||
+                (proximos.Count > 1 && proximos[1].Distancia - proximos[0].Distancia < 0.02)) return null;
+            return proximos[0].Poste;
+        }
+
+        private static bool EhNumeroPoste(string texto)
+        {
+            return System.Text.RegularExpressions.Regex.IsMatch(texto, "^P[0-9]+$");
+        }
+
         private static string Ponta(List<Poste> postes, Ponto ponta, Poste indicado, double altura)
         {
             double tolerancia = Math.Max(0.02, altura * 0.3);
@@ -304,49 +321,76 @@ namespace OrcamentoNanoCAD.Nucleo
             return indicado != null && candidatos.Any(c => c.Poste == indicado) ? indicado.Numero : null;
         }
 
-        public static Obra Ler(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, JObj associacoes, List<TextoLido> oficiais = null)
+        public static Obra Ler(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, JObj associacoes, List<TextoLido> oficiais = null, bool identificarCerca = false)
         {
             bool somenteVisivel = regras.Codigo == "081";
-            List<TextoLido> conferidos = somenteVisivel ? LeituraPernambuco.Preparar(bruto, desenho, regras, oficiais, oficiais != null) : null;
+            identificarCerca = somenteVisivel && identificarCerca;
+            List<TextoLido> conferidos = somenteVisivel
+                ? LeituraPernambuco.Preparar(bruto, desenho, regras, oficiais, oficiais != null, identificarCerca) : null;
             var porHandleConferido = (conferidos ?? new List<TextoLido>()).ToLookup(t => t.T.Handle, StringComparer.OrdinalIgnoreCase);
-            var obra = new Obra { LeituraCadSuite = true, LeituraCombinada = oficiais != null, Desenho = bruto.Arquivo, Nome = LeitorProjeto.NomeDaObra(bruto.Arquivo),
+            var obra = new Obra { LeituraCadSuite = true, LeituraCombinada = oficiais != null, IdentificarCerca = identificarCerca, Desenho = bruto.Arquivo, Nome = LeitorProjeto.NomeDaObra(bruto.Arquivo),
                 Projeto = regras.Codigo, NomeRegras = regras.Nome, Associacoes = associacoes ?? new JObj() };
             var alturas = desenho.Textos.Where(t => t.Altura > 0).Select(t => t.Altura).OrderBy(h => h).ToList();
             if (alturas.Count > 0) obra.AlturaTexto = alturas[alturas.Count / 2];
             var usados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var textos = desenho.Textos.Where(t => t.Tipo == "TEXT" || t.Tipo == "MTEXT")
                 .ToLookup(t => t.Handle, StringComparer.OrdinalIgnoreCase);
-            var idsOriginais = new Dictionary<string, Poste>(StringComparer.OrdinalIgnoreCase);
-            var grupos = bruto.Entidades.Where(e => Campo(e, "GUID").Length > 0)
+            var idsOriginais = new Dictionary<string, List<Poste>>(StringComparer.OrdinalIgnoreCase);
+            var grupos = bruto.Entidades.Where(e => Campo(e, "GUID").Length > 0 && !textos[e.Handle].Any(t => t.CercaIdentificada))
                 .GroupBy(e => Campo(e, "GUID"), StringComparer.OrdinalIgnoreCase).ToList();
-            foreach (var grupo in grupos)
+            var reservados = new HashSet<string>(desenho.Textos.Select(t => Limpo(t.Texto)).Where(EhNumeroPoste)
+                .Concat(grupos.SelectMany(g => g.Where(PostesCopiadosCadSuite.EhSimbolo)).Select(e => Campo(e, "ID"))), StringComparer.OrdinalIgnoreCase);
+            var pendentes = new List<TextoIgnorado>();
+            var ocultos = new HashSet<string>(bruto.Entidades.Where(e => e.Invisivel).Select(e => e.Handle), StringComparer.OrdinalIgnoreCase);
+            var linhasVisiveis = desenho.Linhas.Where(l => !ocultos.Contains(l.Handle)).ToList();
+            foreach (var grupo in grupos.Where(g => g.Any(PostesCopiadosCadSuite.EhSimbolo)))
             {
-                EntidadeBruta bloco = grupo.FirstOrDefault(e => e.Tipo == "INSERT" && Campo(e, "PAPEL") == "POSTE");
-                EntidadeBruta fonte = bloco ?? grupo.FirstOrDefault(e => e.Tipo == "CIRCLE" && Campo(e, "PAPEL") == "PONTO_POSTE");
-                if (fonte == null) continue;
-                string idOriginal = Campo(fonte, "ID");
-                string idVisivel = AnotacoesVisiveis(grupo.Where(e => Campo(e, "PAPEL") == "PONTO" ||
-                    Campo(e, "PAPEL") == "ANOTACAO"), textos).Select(t => Limpo(t.Texto))
-                    .FirstOrDefault(t => System.Text.RegularExpressions.Regex.IsMatch(t, "^P[0-9]+$"));
-                PosteDesenho identificado = desenho.Postes.FirstOrDefault(p => p.Handle == fonte.Handle);
-                string id = idVisivel ?? (identificado == null ? null : identificado.NomePonto) ?? idOriginal;
-                string operacao = Campo(fonte, "OPERACAO");
-                if (id.Length == 0 || (Operacao(operacao) == null && operacao != "SUBSTITUINDO")) continue;
-                if (obra.PostePorNumero(id) != null)
+                var partes = PostesCopiadosCadSuite.Separar(grupo.ToList(), textos, linhasVisiveis, regras.Leitura, obra.AlturaTexto, pendentes);
+                if (partes.Count > 1)
+                    usados.UnionWith(grupo.Where(e => e.Pontos.Count >= 2 && Campo(e, "ELEMENTO") != "VAO").Select(e => e.Handle));
+                foreach (var parte in partes)
                 {
-                    obra.PostePorNumero(id).MensagensFixas.Add("CADSUITE: ID de poste repetido; confira o grupo " + grupo.Key + ".");
-                    continue;
+                    EntidadeBruta bloco = parte.FirstOrDefault(e => e.Tipo == "INSERT" && Campo(e, "PAPEL") == "POSTE");
+                    EntidadeBruta fonte = bloco ?? parte.First(PostesCopiadosCadSuite.EhSimbolo);
+                    string idOriginal = Campo(fonte, "ID");
+                    string idVisivel = AnotacoesVisiveis(parte.Where(e => Campo(e, "PAPEL") == "PONTO" ||
+                        Campo(e, "PAPEL") == "ANOTACAO"), textos).Select(t => Limpo(t.Texto)).FirstOrDefault(EhNumeroPoste);
+                    PosteDesenho identificado = desenho.Postes.FirstOrDefault(p => p.Handle == fonte.Handle);
+                    string id = idVisivel ?? (identificado == null ? null : identificado.NomePonto) ?? idOriginal;
+                    string idLido = id;
+                    if (id.Length == 0 && partes.Count > 1) id = MapaManual.ProximoNumero(reservados, "P");
+                    string operacao = Campo(fonte, "OPERACAO");
+                    if (id.Length == 0 || (Operacao(operacao) == null && operacao != "SUBSTITUINDO")) continue;
+                    if (obra.PostePorNumero(id) != null)
+                    {
+                        if (partes.Count == 1)
+                        {
+                            obra.PostePorNumero(id).MensagensFixas.Add("CADSUITE: ID de poste repetido; confira o grupo " + grupo.Key + ".");
+                            continue;
+                        }
+                        id = MapaManual.ProximoNumero(reservados, "P");
+                    }
+                    reservados.Add(id);
+                    bool apenasVisivel = somenteVisivel || partes.Count > 1;
+                    var raiz = new Poste { Numero = id, X = fonte.X, Y = fonte.Y, Handle = fonte.Handle,
+                        Placa = apenasVisivel ? null : Campo(fonte, "BARRAMENTO"), Bloco = Campo(fonte, "BLOCO") };
+                    raiz.OutrosHandles.AddRange(parte.Where(e => e != fonte && e.Tipo == "INSERT").Select(e => e.Handle));
+                    if (bloco == null) raiz.MensagensFixas.Add("CADSUITE: posição recuperada pelo círculo do poste.");
+                    if (partes.Count > 1) raiz.MensagensFixas.Add("CADSUITE: poste separado de uma cópia com o mesmo GUID. Confira o número e as anotações pela guia.");
+                    if (id == idLido && id != idOriginal)
+                        raiz.MensagensFixas.Add("CADSUITE: prevaleceu a identificação visível " + id + " sobre " + idOriginal + ".");
+                    if (idOriginal.Length > 0)
+                    {
+                        List<Poste> originais;
+                        if (!idsOriginais.TryGetValue(idOriginal, out originais)) idsOriginais.Add(idOriginal, originais = new List<Poste>());
+                        originais.Add(raiz);
+                    }
+                    obra.Postes.Add(raiz);
+                    CarregarPoste(obra, raiz, fonte, parte, textos, apenasVisivel, porHandleConferido);
+                    usados.UnionWith(parte.Select(e => e.Handle));
                 }
-                var raiz = new Poste { Numero = id, X = fonte.X, Y = fonte.Y, Handle = fonte.Handle,
-                    Placa = somenteVisivel ? null : Campo(fonte, "BARRAMENTO"), Bloco = Campo(fonte, "BLOCO") };
-                raiz.OutrosHandles.AddRange(grupo.Where(e => e != fonte && e.Tipo == "INSERT").Select(e => e.Handle));
-                if (bloco == null) raiz.MensagensFixas.Add("CADSUITE: posição recuperada pelo círculo do poste.");
-                if (id != idOriginal) raiz.MensagensFixas.Add("CADSUITE: prevaleceu a identificação visível " + id + " sobre " + idOriginal + ".");
-                if (idOriginal.Length > 0 && !idsOriginais.ContainsKey(idOriginal)) idsOriginais.Add(idOriginal, raiz);
-                obra.Postes.Add(raiz);
-                CarregarPoste(obra, raiz, fonte, grupo, textos, somenteVisivel, porHandleConferido);
-                usados.UnionWith(grupo.Select(e => e.Handle));
             }
+            usados.UnionWith(pendentes.Select(p => p.Handle));
             int numeroVao = 0;
             foreach (var grupo in grupos)
             {
@@ -453,6 +497,7 @@ namespace OrcamentoNanoCAD.Nucleo
             }
 
             Complementar(obra, desenho, regras, usados, conferidos);
+            obra.Ignorados.AddRange(pendentes);
             if (somenteVisivel) LeituraPernambuco.Consolidar(obra, regras);
             else Construtor.Recalcular(obra, regras);
             return obra;
@@ -465,7 +510,7 @@ namespace OrcamentoNanoCAD.Nucleo
                 Textos = desenho.Textos.Where(t => !usados.Contains(t.Handle)).ToList(),
                 Linhas = desenho.Linhas.Where(l => !usados.Contains(l.Handle)).ToList() };
             var anchors = obra.Postes.Where(p => p.IrmaoDe == null).ToDictionary(p => p.Handle, StringComparer.OrdinalIgnoreCase);
-            resto.Postes.AddRange(anchors.Values.Select(p => new PosteDesenho { Handle = p.Handle, Bloco = p.Bloco, X = p.X, Y = p.Y, NomePonto = obra.RevisaoEmPontos ? p.Numero : null }));
+            resto.Postes.AddRange(anchors.Values.Select(p => new PosteDesenho { Handle = p.Handle, Bloco = p.Bloco, X = p.X, Y = p.Y, AncoraCadSuite = true, NomePonto = p.Numero }));
             Obra fallback = LeitorProjeto.Ler(resto, regras, obra.Associacoes,
                 conferidos == null ? null : conferidos.Where(t => !usados.Contains(t.T.Handle)).ToList());
             var numeros = new Dictionary<string, Poste>();

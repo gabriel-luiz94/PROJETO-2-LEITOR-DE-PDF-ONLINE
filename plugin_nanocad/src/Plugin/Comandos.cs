@@ -94,7 +94,7 @@ namespace OrcamentoNanoCAD
                     RegrasProjeto regras = RegrasFrescas(t.Regras, t.Projeto);
                     if (regras == null) return;
                     if (t.Escolha == Escolha.Leitura) { ConfigurarLeitura(s, regras); return; }
-                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras, t.LerCadSuite, t.LerCombinada);
+                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras, t.LerCadSuite, t.LerCombinada, t.IdentificarCerca);
                     else if (t.Escolha == Escolha.Construir) { s.Regras = regras; Construir(s, regras.Codigo); }
                 }
             });
@@ -159,7 +159,7 @@ namespace OrcamentoNanoCAD
         }
 
         private static Obra MontarLeituraDxf(Sessao s, RegrasProjeto regras, JObj leitura, JObj associacoes,
-            out DesenhoBruto bruto, out Desenho desenho, out List<TextoLido> textos)
+            out DesenhoBruto bruto, out Desenho desenho, out List<TextoLido> textos, bool identificarCerca = false)
         {
             bruto = new DesenhoBruto { Arquivo = s.Arquivo };
             try
@@ -167,8 +167,9 @@ namespace OrcamentoNanoCAD
                 bruto = ExtratorDesenho.Ler(s.Doc, cadsuite: regras.Codigo == "081", conferirVisibilidade: regras.Codigo == "081");
                 desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
                 textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
-                if (regras.Codigo == "081") textos = LeituraPernambuco.Preparar(bruto, desenho, regras, textos);
+                if (regras.Codigo == "081") textos = LeituraPernambuco.Preparar(bruto, desenho, regras, textos, identificarCerca: identificarCerca);
                 Obra resultado = LeitorProjeto.Ler(desenho, regras, associacoes, textos);
+                resultado.IdentificarCerca = regras.Codigo == "081" && identificarCerca;
                 if (regras.Codigo == "081") LeituraPernambuco.Consolidar(resultado, regras);
                 return resultado;
             }
@@ -179,20 +180,22 @@ namespace OrcamentoNanoCAD
                 bruto.Avisos.Add("Geometria não associada: " + erro.Message);
                 desenho = new Desenho { Arquivo = s.Arquivo };
                 textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
-                if (regras.Codigo == "081") textos = LeituraPernambuco.Preparar(bruto, desenho, regras, textos);
+                if (regras.Codigo == "081") textos = LeituraPernambuco.Preparar(bruto, desenho, regras, textos, identificarCerca: identificarCerca);
                 Obra resultado = LeitorProjeto.Ler(desenho, regras, associacoes, textos);
+                resultado.IdentificarCerca = regras.Codigo == "081" && identificarCerca;
                 if (regras.Codigo == "081") LeituraPernambuco.Consolidar(resultado, regras);
                 return resultado;
             }
         }
 
-        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null, bool? cadsuite = null, bool? combinado = null)
+        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null, bool? cadsuite = null, bool? combinado = null, bool? identificarCerca = null)
         {
             string codigo = projeto ?? (s.Obra != null && !string.IsNullOrEmpty(s.Obra.Projeto) ? s.Obra.Projeto : s.Regras.Codigo);
             RegrasProjeto regras = selecionadas ?? s.Regras;
             if (regras.Codigo != codigo) regras = RegrasFrescas(regras, codigo);
             if (regras == null) return;
             Obra antiga = s.Obra;
+            bool normalizarCercas = codigo == "081" && (identificarCerca ?? (antiga != null && antiga.IdentificarCerca));
             bool estruturada = cadsuite ?? (antiga != null && antiga.LeituraCadSuite);
             bool hibrida = estruturada && codigo == "081" && (combinado ?? (antiga != null && antiga.LeituraCombinada));
             JObj associacoes = escolhas ?? (manterAjustes && antiga != null ? antiga.Associacoes : null);
@@ -208,7 +211,7 @@ namespace OrcamentoNanoCAD
                 JObj leitura = hibrida ? LerComMotorDxf(s, codigo, out fonte) : null;
                 if (hibrida && leitura == null) return;
                 textos = hibrida ? LeitorProjeto.TextosDoDxf(leitura, d) : null;
-                nova = LeituraCadSuite.Ler(bruto, d, regras, associacoes, textos);
+                nova = LeituraCadSuite.Ler(bruto, d, regras, associacoes, textos, normalizarCercas);
                 if (hibrida)
                 {
                     nova.FonteDxf = fonte;
@@ -225,7 +228,7 @@ namespace OrcamentoNanoCAD
                 string fonte;
                 JObj leitura = LerComMotorDxf(s, codigo, out fonte);
                 if (leitura == null) return;
-                nova = MontarLeituraDxf(s, regras, leitura, associacoes, out bruto, out d, out textos);
+                nova = MontarLeituraDxf(s, regras, leitura, associacoes, out bruto, out d, out textos, normalizarCercas);
                 nova.FonteDxf = fonte;
                 nova.HashLeitor = leitura.Str("regras_leitor");
                 Aplicacao.Msg("Leitura DXF do OrçaCore · projeto " + codigo + " · regras " + nova.HashLeitor
@@ -446,7 +449,7 @@ namespace OrcamentoNanoCAD
                     Desenho desenho = MontadorDesenho.Montar(bruto, s.Regras.Leitura);
                     MontagemManual.Recortar(desenho, vertices, s.Regras.Leitura);
                     List<TextoLido> textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
-                    if (s.Obra.RevisaoEmPontos) textos = LeituraPernambuco.Preparar(bruto, desenho, s.Regras, textos);
+                    if (s.Obra.RevisaoEmPontos) textos = LeituraPernambuco.Preparar(bruto, desenho, s.Regras, textos, identificarCerca: s.Obra.IdentificarCerca);
                     Obra lote = LeitorProjeto.Ler(desenho, s.Regras, null, textos, true);
                     if (s.Obra.RevisaoEmPontos) LeituraPernambuco.Consolidar(lote, s.Regras);
                     MontagemManual.Incorporar(s.Obra, lote, s.Regras);
@@ -471,6 +474,7 @@ namespace OrcamentoNanoCAD
                 s.Obra.Nome = anterior.Nome;
                 s.Obra.NumeroObra = anterior.NumeroObra;
                 s.Obra.SemRegras = anterior.SemRegras;
+                s.Obra.IdentificarCerca = anterior.IdentificarCerca;
                 s.Obra.Modo = anterior.Modo;
                 s.Obra.LeituraCadSuite = anterior.LeituraCadSuite;
                 s.Obra.LeituraCombinada = anterior.LeituraCombinada;
@@ -1279,7 +1283,7 @@ namespace OrcamentoNanoCAD
                 DesenhoBruto b;
                 Desenho d;
                 List<TextoLido> textos;
-                Obra o = MontarLeituraDxf(s, s.Regras, leitura, null, out b, out d, out textos);
+                Obra o = MontarLeituraDxf(s, s.Regras, leitura, null, out b, out d, out textos, s.Obra != null && s.Obra.IdentificarCerca);
                 JObj diag = Diagnostico.Gerar(b, d, o, s.Regras, DateTime.Now, textos)
                     .Set("projeto", codigo).Set("motor_leitor", "OrçaCore DXF")
                     .Set("fonte_dxf", fonte).Set("regras_leitor", leitura.Str("regras_leitor"));

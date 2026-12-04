@@ -197,9 +197,11 @@ namespace OrcamentoNanoCAD.Nucleo
         /// <summary>Blocos de poste no MESMO lugar (ex.: troca de poste: o que sai + o que entra) viram um poste só.</summary>
         private static void AgruparPostes(List<PosteDesenho> postes, Contexto ctx, double tol)
         {
-            foreach (PosteDesenho pd in postes)
+            var ancoras = new HashSet<string>(postes.Where(p => p.AncoraCadSuite).Select(p => p.Handle), StringComparer.OrdinalIgnoreCase);
+            foreach (PosteDesenho pd in postes.OrderByDescending(p => p.AncoraCadSuite))
             {
-                Poste junto = ctx.Postes.FirstOrDefault(x => x.Ponto.Dist(new Ponto(pd.X, pd.Y)) <= tol);
+                Poste junto = ctx.Postes.FirstOrDefault(x => (!pd.AncoraCadSuite || !ancoras.Contains(x.Handle)) &&
+                    x.Ponto.Dist(new Ponto(pd.X, pd.Y)) <= tol);
                 if (junto != null)
                 {
                     junto.OutrosHandles.Add(pd.Handle);
@@ -480,6 +482,14 @@ namespace OrcamentoNanoCAD.Nucleo
             foreach (TextoLido tl in lidos)
             {
                 if (tl.T.Tipo == "BLOCO") continue;
+                if (tl.T.CercaIdentificada)
+                {
+                    Avulso cerca = NovoAvulso(tl, null);
+                    cerca.PontoDaAnotacao = true;
+                    cerca.Congelada = cerca.Operacao == "F";
+                    avulsos.Add(cerca);
+                    continue;
+                }
                 string ent = tl.R.Entidade ?? "0";
                 if (ent == "0")
                 {

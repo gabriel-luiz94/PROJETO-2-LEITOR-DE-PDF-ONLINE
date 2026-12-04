@@ -3336,6 +3336,7 @@ document.addEventListener('DOMContentLoaded', () => {
         for (const campo of ['_mapaId', '_mapaPosteRef']) if (idPontoValido(obj[campo])) c[campo] = obj[campo];
         if (Array.isArray(obj.vinculoEstruturas)) c.vinculoEstruturas = obj.vinculoEstruturas.slice();
         if (obj._mapaTopologia === true) c._mapaTopologia = true;
+        if (obj._mapaPontoAvulso === true) c._mapaPontoAvulso = true;
         if (obj._mapaPosteFicticio === true) {
             c._mapaPosteFicticio = c.congelada = c.bloqueada = true;
             if (Array.isArray(obj._mapaEstruturasFicticias)) c._mapaEstruturasFicticias = obj._mapaEstruturasFicticias.slice();

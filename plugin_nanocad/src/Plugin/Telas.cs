@@ -20,6 +20,8 @@ namespace OrcamentoNanoCAD.UI
         public string Projeto;
         public bool LerCadSuite { get { return _motor.SelectedIndex >= 1; } }
         public bool LerCombinada { get { return _motor.SelectedIndex == 2; } }
+        public bool IdentificarCerca { get { return _cerca.Enabled && _cerca.Checked; } }
+        private readonly CheckBox _cerca = new CheckBox { Text = "Identificar cerca", AutoSize = true };
         private readonly ComboBox _motor;
         private readonly ComboBox _regras;
         private readonly TextBox _projeto;
@@ -65,6 +67,8 @@ namespace OrcamentoNanoCAD.UI
             _motor.Items.AddRange(new object[] { "Leitor DXF do OrçaCore", "CADSUITE + regras do projeto (fallback)", "Pernambuco (081) · CADSUITE + Leitor DXF do OrçaCore" });
             _motor.SelectedIndex = s.Obra != null && s.Obra.LeituraCadSuite ? (s.Obra.LeituraCombinada ? 2 : 1) : 0;
             colRegras.Controls.Add(_motor);
+            _cerca.Checked = s.Obra != null && s.Obra.IdentificarCerca;
+            colRegras.Controls.Add(_cerca);
             FlowLayoutPanel botoesRegras = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
             botoesRegras.Controls.Add(Visual.Botao("⚙ Configurar leitura…", (o, e) => Escolher(Escolha.Leitura)));
             botoesRegras.Controls.Add(Visual.Botao("🔗 Aplicação…", (o, e) =>
@@ -85,7 +89,12 @@ namespace OrcamentoNanoCAD.UI
                 RegrasProjeto r = _regras.SelectedItem as RegrasProjeto;
                 if (r != null) _projeto.Text = r.Codigo;
             };
-            _projeto.TextChanged += (o, e) => SelecionarProjeto();
+            _cerca.Enabled = _projeto.Text.Trim() == "081";
+            _projeto.TextChanged += (o, e) =>
+            {
+                _cerca.Enabled = _projeto.Text.Trim() == "081";
+                SelecionarProjeto();
+            };
             SelecionarProjeto();
             if (Conexao.Logado) AtualizarProjetos();
             FlowLayoutPanel colSalva = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(12, 0, 0, 0) };

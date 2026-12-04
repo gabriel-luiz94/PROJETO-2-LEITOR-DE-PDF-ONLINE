@@ -19,7 +19,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public const string Formato = "leitor-obra";
         public const int Versao = 1;
         public const int VersaoCad = 1;
-        public const string VersaoPlugin = "0.19.10";
+        public const string VersaoPlugin = "0.19.11";
         private const int MaxPontosGeo = 60;
 
         public static string NomeDoArquivo(string desenho)
@@ -91,6 +91,13 @@ namespace OrcamentoNanoCAD.Nucleo
             linha.Set("ativo", v == null ? e.AtivoLido : v.Ativo);
             linha.Set("textoOriginal", e.TextoOriginal);
             Coordenadas(linha, e);
+            Avulso avulso = e as Avulso;
+            if (avulso != null && avulso.PontoDaAnotacao)
+            {
+                linha.Set("_mapaPontoAvulso", true);
+                linha.Set("entidadeManual", true);
+                if (e.Congelada && e.Operacao == "F") linha.Set("_congeladaPorF", true);
+            }
             Poste p = e as Poste;
             if (p != null && !string.IsNullOrEmpty(p.Handle)) linha.Set("_poste", Ponto(p.X, p.Y));
             else if (p != null && (p.X != 0 || p.Y != 0)) linha.Set("_posteAprox", Ponto(p.X, p.Y));     // sem bloco: a posição da anotação, só para o mapa da aplicação
@@ -277,6 +284,7 @@ namespace OrcamentoNanoCAD.Nucleo
             c.Set("modo", obra.Modo);
             if (obra.LeituraCadSuite) c.Set("leituraCadSuite", true);
             if (obra.LeituraCombinada) c.Set("leituraCombinada", true);
+            if (obra.IdentificarCerca) c.Set("identificarCerca", true);
             c.Set("altura_texto", obra.AlturaTexto);
             if (obra.SalvoEm != null) c.Set("salvo_em", obra.SalvoEm);
             List<object> postes = new List<object>();
@@ -332,6 +340,7 @@ namespace OrcamentoNanoCAD.Nucleo
             {
                 JObj o = ElementoParaJson(a);
                 if (a.PertoDe != null) o.Set("pertoDe", a.PertoDe.Numero);
+                if (a.PontoDaAnotacao) o.Set("pontoDaAnotacao", true);
                 return (object)o;
             }).ToList();
             c.Set("postes", postes);
@@ -411,6 +420,7 @@ namespace OrcamentoNanoCAD.Nucleo
             obra.Modo = cad.Str("modo") ?? "ler";
             obra.LeituraCadSuite = cad.Bool("leituraCadSuite", false);
             obra.LeituraCombinada = cad.Bool("leituraCombinada", false);
+            obra.IdentificarCerca = cad.Bool("identificarCerca", false);
             obra.PontosMapa = MapaManual.PontosDeJson(cad["pontosMapa"]);
             obra.CabosMapa = MapaManual.CabosDeJson(cad["cabosMapa"]);
             if (cad["semRegras"] is bool) obra.SemRegras = (bool)cad["semRegras"];
@@ -458,6 +468,7 @@ namespace OrcamentoNanoCAD.Nucleo
                 Avulso a = new Avulso();
                 ElementoDeJson(a, o);
                 a.PertoDe = obra.PorNumero(o.Str("pertoDe"));
+                a.PontoDaAnotacao = o.Bool("pontoDaAnotacao", false);
                 obra.Avulsos.Add(a);
             }
             Vinculador.AtualizarParametros(obra, regras);
