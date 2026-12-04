@@ -49,7 +49,9 @@ namespace OrcamentoNanoCAD.UI
                 opcoes.Items.Add(new Destino { Nome = "Atual · " + atual });
                 opcoes.Items.Add(new Destino { Nome = "Automático", Ajuste = new JObj().Set("auto", true) });
                 opcoes.Items.Add(new Destino { Nome = "Sem poste", Ajuste = new JObj() });
-                foreach (Poste p in raizes.Where(p => !poste || p.Numero == ponta.Poste).OrderByDescending(p => p.Numero == ponta.Poste).ThenBy(p => revisao.Nomes[p.Numero]))
+                foreach (Poste p in raizes.Where(p => !poste || p.Numero == ponta.Poste)
+                    .OrderBy(p => !OrdemIdentificadores.EhPosteNumerado(revisao.Nomes[p.Numero]))
+                    .ThenBy(p => revisao.Nomes[p.Numero], OrdemIdentificadores.Natural))
                 {
                     string ponto = revisao.Nomes[p.Numero];
                     opcoes.Items.Add(new Destino { Nome = ponto + " · só poste", Ajuste = new JObj().Set("poste", p.Numero) });

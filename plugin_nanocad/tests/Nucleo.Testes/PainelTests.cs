@@ -11,6 +11,16 @@ namespace OrcamentoNanoCAD.Testes
         private static Obra Ler() { return LeitorProjeto.Ler(DesenhoExemplo.Montar(), Apoio.Pernambuco); }
 
         [Fact]
+        public void Ordem_dos_postes_considera_os_numeros_e_os_sufixos()
+        {
+            string[] pontos = { "P20", "P2.10", "P2b", "P1", "P2", "P2.2", "P10000000000000000000", "L1" };
+            string[] esperados = { "P1", "P2", "P2.2", "P2.10", "P2b", "P20", "P10000000000000000000" };
+            var numerados = pontos.Where(OrdemIdentificadores.EhPosteNumerado);
+            Assert.Equal(esperados, numerados.OrderBy(x => x, OrdemIdentificadores.Natural));
+            Assert.Equal(esperados.Reverse(), numerados.OrderByDescending(x => x, OrdemIdentificadores.Natural));
+        }
+
+        [Fact]
         public void Cabos_e_outros_ficam_em_listas_separadas_como_no_resumo_da_aplicacao()
         {
             Obra o = Ler();
