@@ -1111,7 +1111,7 @@
                     <span id="rel-colar-aviso" style="font-size:0.76rem; color:#d29922;"></span>
                 </div>
                 <div id="rel-campos" style="display:grid; grid-template-columns:1fr 1fr; gap:10px 14px;"></div>
-                <p style="margin:12px 0 0; font-size:0.76rem; color:var(--text-secondary);">Gera um PDF só, <b>NOTA_&lt;nº&gt;_ODI_ODD.pdf</b> (o ODI e depois o ODD, cada um começando em página nova), com os itens visíveis da visão SAP. Os dados do projetista, UTD, UTEP e município ficam lembrados para a próxima vez.</p>
+                <p style="margin:12px 0 0; font-size:0.76rem; color:var(--text-secondary);">Gera um PDF só, <b>NOTA_&lt;nº&gt;_ORÇAMENTO.pdf</b> (o ODI e depois o ODD, cada um começando em página nova), com os itens visíveis da visão SAP. Os dados do projetista, UTD, UTEP e município ficam lembrados para a próxima vez.</p>
             </div>
             <div class="modal-footer">
                 <button onclick="fecharRelatorioPdf()" class="btn-action">Cancelar</button>
@@ -1135,7 +1135,7 @@
                 <label id="xl-parametros-rotulo" style="display:flex; gap:8px; align-items:center; margin-left:26px; font-size:0.85rem; cursor:pointer;"><input type="checkbox" id="xl-parametros">
                     Mostrar os parâmetros no Relatório ODI (em coluna própria, sem os parênteses)</label>
                 <label style="display:flex; gap:8px; align-items:flex-start; cursor:pointer;"><input type="radio" name="xl-formato" value="icp" onchange="atualizarExportarExcel()">
-                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera encaixado numa estrutura da obra ou numa aba-catálogo e, só se não couber, lançado como avulso no fim da ODI e da ODD. Sai num .zip junto com o relatório detalhado, que traz a aba «Mudanças ICP» (o que foi mudado e o motivo). As macros continuam funcionando.</span></span></label>
+                    <span><b>Planilha ICP preenchida (.xlsb)</b><br><span style="font-size:0.78rem; color:var(--text-secondary);">Escolha a sua ICP: sai como se uma pessoa tivesse preenchido — LIMPAR TUDO, local na PESQUISA (contratos e serviços), título, componentes, GERAR LISTA e ENVIAR ODI, DESAT2 e Gerar Material — com o que a ICP não gera encaixado numa estrutura da obra ou numa aba-catálogo e, só se não couber, lançado como avulso no fim da ODI e da ODD. A planilha e o relatório detalhado são salvos separadamente. O relatório traz a aba «Mudanças ICP» (o que foi mudado e o motivo). As macros continuam funcionando.</span></span></label>
                 <div id="xl-icp-campos" style="display:none; margin-left:26px; flex-direction:column; gap:6px; font-size:0.85rem;">
                     <label>Planilha ICP (.xlsb): <input type="file" id="xl-icp-arquivo" accept=".xlsb" class="form-file-input"></label>
                     <div id="xl-icp-guardada" style="font-size:0.8rem; color:var(--text-secondary);"></div>
@@ -1170,6 +1170,7 @@
                     <button class="btn-action" id="cf-icp-trocar" onclick="trocarIcpGuardada()">Trocar ICP</button>
                     <input type="file" id="cf-icp-arquivo" accept=".xlsb" style="display:none">
                 </div>
+                <div id="cf-arquivos-exportados" style="display:none; gap:8px; flex-wrap:wrap;"></div>
                 <div id="cf-resumo" role="status" style="font-weight:600;"></div>
                 <div id="cf-filtro" style="font-size:0.78rem; color:var(--text-secondary);"></div>
                 <div id="cf-tabela" style="overflow:auto; max-height:56vh; border:1px solid var(--border-default,#30363d); border-radius:6px;"></div>
@@ -2836,42 +2837,62 @@
             await exportarExcel(formato, parametros);
         }
 
-        /* TASK-266: a ICP do usuário volta preenchida (.xlsb editado no próprio arquivo: macros, botões e Power Pivot continuam lá) */
+        function limparDownloadsIcp() {
+            const caixa = document.getElementById('cf-arquivos-exportados');
+            for (const link of caixa.querySelectorAll('a')) setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+            caixa.replaceChildren();
+            caixa.style.display = 'none';
+        }
+
+        async function salvarArquivosIcp(arquivos) {
+            if (window.__salvarComoDesktop) {
+                for (const arquivo of arquivos) {
+                    try {
+                        const resultado = await DesktopArquivos.salvarBlob(arquivo, arquivo.name);
+                        log(resultado.ok ? `Salvo ${arquivo.name}.` : resultado.cancelado
+                            ? `Salvamento cancelado para ${arquivo.name}.` : `Não foi possível salvar ${arquivo.name}.`);
+                    } catch (err) { log(`Não foi possível salvar ${arquivo.name}: ${err.message}`); }
+                }
+                return;
+            }
+
+            // Alguns navegadores bloqueiam o segundo download automático; os links continuam na conferência.
+            const caixa = document.getElementById('cf-arquivos-exportados');
+            const links = arquivos.map(arquivo => Object.assign(document.createElement('a'), {
+                href: URL.createObjectURL(arquivo), download: arquivo.name, textContent: arquivo.name, className: 'btn-action',
+            }));
+            caixa.replaceChildren(...links);
+            caixa.style.display = 'flex';
+            links[0].click();
+            await new Promise(resolve => setTimeout(resolve, 300));
+            links[1].click();
+            log('Downloads solicitados. Os arquivos estão disponíveis também na conferência.');
+        }
+
         async function exportarIcp(arquivo, icp) {
             const odi = linhasTodasSap('odi'), odd = linhasTodasSap('odd');
-            const numObra = document.getElementById('obra-numero').value.trim() || 'EXPORT';
-            const selectUf = document.getElementById('obra-uf');
-            const prefix = selectUf.options[selectUf.selectedIndex]?.dataset.codigo || '000';
-            const filename = `${prefix}_${numObra}_ICP.zip`;                             // TASK-281: a ICP + o relatório detalhado (aba «Mudanças ICP»)
+            limparDownloadsIcp();
             try {
                 log('Preenchendo a planilha ICP...', true);
-                const dados = { odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '',
-                                cabecalho: Object.assign(cabecalhoDoExcel(), icp), pedido: pedidoDoResultado, nome_arquivo: `${prefix}_${numObra}` };
+                const dados = { odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: projetoDaTela(),
+                                cabecalho: Object.assign(cabecalhoDoExcel(), icp), pedido: pedidoDoResultado };
                 const fd = new FormData();
                 fd.append('file', arquivo, arquivo.name);
                 fd.append('dados', JSON.stringify(dados));
-                const res = await fetch('/api/orcamento/exportar-icp', { method: 'POST', body: fd });
+                const res = await fetch('/api/orcamento/exportar-icp?formato=arquivos', { method: 'POST', body: fd });
                 if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || ('HTTP ' + res.status)); }
                 let info = { avisos: [], resumo: {} };
                 try { info = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(res.headers.get('X-ICP-Avisos') || ''), c => c.charCodeAt(0)))); } catch (e) { /* sem avisos */ }
-                const blob = await res.blob();
-                if (window.showSaveFilePicker) {
-                    const handle = await window.showSaveFilePicker({ suggestedName: filename, types: [{ description: 'ICP + relatório detalhado (*.zip)', accept: { 'application/zip': ['.zip'] } }] });
-                    const w = await handle.createWritable(); await w.write(blob); await w.close();
-                } else {
-                    const url = URL.createObjectURL(blob), a = document.createElement('a');
-                    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
-                }
+                const partes = await res.formData();
+                const arquivos = [partes.get('icp'), partes.get('relatorio')];
+                if (!arquivos.every(f => f instanceof File && f.size > 0)) throw new Error('O servidor não retornou os dois arquivos.');
                 const r = info.resumo || {}, odiR = r.odi || {}, oddR = r.odd || {};
                 log(`ICP preenchida: ${r.blocos || 0} bloco(s), ${r.desat2 || 0} linha(s) na DESAT2; ODI ${odiR.gerados || 0} + ${odiR.avulsos || 0} avulso(s); ODD ${oddR.gerados || 0} + ${oddR.avulsos || 0} avulso(s); ${r.encaixados || 0} encaixado(s).`);
-                log(`Salvo ${filename}: a ICP (.xlsb) e o relatório detalhado (.xlsx) com a aba «Mudanças ICP» (${info.mudancas || 0} mudança(s), com o motivo de cada uma).`);
                 (info.passos || []).forEach(p => log('ICP › ' + p));
                 (info.avisos || []).forEach(a => log('ICP: ' + a));
-                conferirComIcp(arquivo, { icp, aposExportar: true });                      // TASK-273: a mesma tabela da conferência, em vez do alert com 12 linhas
-            } catch (err) {
-                if (err.name !== 'AbortError') { console.error(err); log('Erro ao preencher a ICP.'); alert('Erro ao preencher a ICP: ' + err.message); }
-                else log('Exportação cancelada.');
-            }
+                await salvarArquivosIcp(arquivos);
+                conferirComIcp(arquivo, { icp, aposExportar: true });
+            } catch (err) { console.error(err); log('Erro ao exportar a ICP.'); alert('Erro ao exportar a ICP: ' + err.message); }
         }
         /* ─── TASK-273: Conferir com a ICP ─────────────────────────────────────────────────────────
            A ICP escolhida fica guardada NESTE navegador, por projeto (IndexedDB; nada vai para o servidor), com nome e data à vista. */
@@ -2910,6 +2931,7 @@
             document.getElementById('cf-icp-nome').textContent = arquivo ? `ICP guardada: ${arquivo.name}${arquivo.guardadaEm ? ' · ' + dataBr(arquivo.guardadaEm) : ''}` : 'Nenhuma ICP guardada para este projeto: escolha o arquivo (.xlsb).';
         }
         async function conferirComIcp(arquivoNovo, opcoes) {
+            if (!(opcoes && opcoes.aposExportar)) limparDownloadsIcp();
             if (!pedidoDoResultado) return alert('Este resultado não tem o pedido do cálculo: faça um Montar Orçamento no Resumo e confira de novo.');
             const proj = projetoDaTela();
             let arq = arquivoNovo instanceof File ? arquivoNovo : null;
@@ -3015,7 +3037,7 @@
             fecharConferirIcp();
             await definirReferenciaItens(CMP.itensDeLinhas(linhas), `ICP (V1.62 · ${c.arquivo ? c.arquivo.name : 'ICP.xlsb'})`, 'A ICP não gerou itens nas listas ODI/ODD.', { tolerancia: 'icp', origem });
         }
-        function fecharConferirIcp() { document.getElementById('modal-conferir-icp').style.display = 'none'; }
+        function fecharConferirIcp() { document.getElementById('modal-conferir-icp').style.display = 'none'; limparDownloadsIcp(); }
         function trocarIcpGuardada() {
             const entrada = document.getElementById('cf-icp-arquivo');
             entrada.onchange = () => { const f = entrada.files[0]; entrada.value = ''; if (f) conferirComIcp(f); };
@@ -3099,7 +3121,6 @@
             if (!cab.nota) { alert('Informe o número da nota.'); return; }
             const lembrar = {}; relLembrar().forEach(k => { lembrar[k] = cab[k]; }); relGravar(lembrar);
             if (window.GridRProjeto && GridRProjeto.ativo()) GridRProjeto.salvarSap(cab);              // TASK-154: o cabeçalho fica no projeto
-            const nota = cab.nota.replace(/[^A-Za-z0-9_.-]+/g, '_');
             const btn = document.getElementById('rel-gerar'); btn.disabled = true;
             try {
                 // TASK-161: ODI e ODD saem num PDF só (ODI primeiro); sem itens num deles, só o outro
@@ -3110,12 +3131,13 @@
                 const res = await fetch('/api/orcamento/exportar-sap-pdf', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ cabecalho: cab, odi: SAP.paraExcel(odi), odd: SAP.paraExcel(odd), projeto: localStorage.getItem('projeto_selecionado_codigo') || '' }) });
                 if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.detail || ('HTTP ' + res.status)); }
-                const sufixo = odi.length && odd.length ? 'ODI_ODD' : (odi.length ? 'ODI' : 'ODD');
+                const nomeCodificado = (res.headers.get('Content-Disposition') || '').split("filename*=UTF-8''")[1];
+                const filename = nomeCodificado ? decodeURIComponent(nomeCodificado) : 'NOTA_EXPORT_ORÇAMENTO.pdf';
                 const blob = await res.blob(), url = URL.createObjectURL(blob), a = document.createElement('a');
-                a.href = url; a.download = `NOTA_${nota}_${sufixo}.pdf`; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                a.href = url; a.download = filename; document.body.appendChild(a); a.click(); document.body.removeChild(a);
                 setTimeout(() => URL.revokeObjectURL(url), 10000);
                 fecharRelatorioPdf();
-                log(`Relatório PDF gerado: NOTA_${nota}_${sufixo}.pdf`);
+                log(`Relatório PDF gerado: ${filename}`);
             } catch (err) { console.error(err); log('Erro ao gerar o PDF.'); alert('Erro ao gerar o PDF: ' + err.message); }
             finally { btn.disabled = false; }
         }

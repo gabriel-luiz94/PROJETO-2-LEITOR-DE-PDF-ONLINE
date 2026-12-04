@@ -401,3 +401,29 @@ def test_rota_exportar_icp(client):
     assert sem_pedido.status_code == 400 and "Montar Orçamento" in sem_pedido.json()["detail"]
     xlsx = client.post("/api/orcamento/exportar-icp", headers=h, files={"file": ("ICP.xlsx", b"x")}, data={"dados": json.dumps(dados)})
     assert xlsx.status_code == 400
+
+
+def test_rota_icp_envia_arquivos_separados_com_nomes_da_nota(client):
+    import io
+    from email import policy
+    from email.parser import BytesParser
+    from openpyxl import load_workbook
+
+    h = {"Authorization": f"Bearer {create_jwt_token('u', 'u@x.com', 'operador')}"}
+    dados = {"odi": ODI, "odd": ODD, "projeto": "081", "cabecalho": {"nota": "NOTA 9101568525"},
+             "pedido": {"cabos": [], "outros": []}}
+    r = client.post("/api/orcamento/exportar-icp?formato=arquivos", headers=h,
+                    files={"file": ("ICP.xlsb", mini_icp())}, data={"dados": json.dumps(dados)})
+    assert r.status_code == 200
+    tipo = r.headers["content-type"]
+    assert tipo.startswith("multipart/form-data; boundary=")
+    partes = list(BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {tipo}\r\n\r\n".encode() + r.content).iter_parts())
+    assert [parte.get_param("name", header="Content-Disposition") for parte in partes] == ["icp", "relatorio"]
+    assert [parte.get_filename() for parte in partes] == [
+        "NOTA_9101568525_ICP.xlsb", "NOTA_9101568525_RELATORIO_ORÇAMENTO.xlsx",
+    ]
+    assert XlsbEditor(partes[0].get_payload(decode=True)).ler("DASHBORD", ["C4"]) is not None
+    wb = load_workbook(io.BytesIO(partes[1].get_payload(decode=True)))
+    assert "Mudanças ICP" in wb.sheetnames
+    assert "X-ICP-Avisos" in r.headers

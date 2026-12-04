@@ -3,9 +3,12 @@ routers/orcamento.py — Rotas para gerenciamento e cálculo do orçamento.
 """
 import io
 import csv
+import re
+from urllib.parse import quote
+from uuid import uuid4
 import sqlite3
 from fastapi import APIRouter, UploadFile, File, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from database import get_connection, get_row_connection
 from models import SalvarOrcamentoRequest, OrcamentoRequest, DetalhesRequest
 from services.orcamento_calc import processar_calculo
@@ -408,11 +411,17 @@ def _resumo_icp(resumo: dict) -> dict:
     return {k: ({kk: vv for kk, vv in v.items() if kk != "lista_avulsos"} if isinstance(v, dict) else v) for k, v in resumo.items()}
 
 
+def _base_nota_exportacao(nota) -> str:
+    numero = re.sub(r"^NOTA[ _-]+", "", str(nota or "").strip(), flags=re.IGNORECASE)
+    numero = re.sub(r"[^A-Za-z0-9_.-]+", "_", numero).strip("._-")[:80]
+    return f"NOTA_{numero or 'EXPORT'}"
+
+
 @router.post("/exportar-icp")
-async def exportar_icp(request: Request):
+async def exportar_icp(request: Request, formato: str = ""):
     """TASK-266: devolve a planilha ICP (.xlsb) enviada, preenchida com o orçamento: título, abas de estrutura e de cabo, DESAT2 e as listas ODI e ODD
     (com os itens avulsos no fim). Formulário: `file` (a ICP .xlsb) e `dados` (JSON: {odi, odd, projeto, cabecalho, pedido}). Os avisos vão no cabeçalho
-    X-ICP-Avisos (JSON em base64)."""
+    X-ICP-Avisos (JSON em base64). O Resultado pede `formato=arquivos` para receber as duas planilhas separadamente."""
     import base64
     import json as _json
     from services.icp_preencher import ErroICP, preencher_icp
@@ -423,7 +432,7 @@ async def exportar_icp(request: Request):
         raise HTTPException(status_code=400, detail=str(e))
     avisos = r["avisos"][:80] + ([f"… e mais {len(r['avisos']) - 80} aviso(s)"] if len(r["avisos"]) > 80 else [])
     info = {"avisos": avisos, "resumo": _resumo_icp(r["resumo"]), "passos": r.get("passos", []), "mudancas": len(r.get("mudancas") or [])}
-    # TASK-281: a ICP sai JUNTO com o relatório detalhado (com a aba «Mudanças ICP»): um .zip com os dois arquivos
+    # O relatório detalhado inclui os ajustes registrados na mesma execução da ICP.
     pedido = corpo.get("pedido") or {}
     proj_conv = pedido.get("projeto") or corpo.get("projeto")
     try:
@@ -434,6 +443,28 @@ async def exportar_icp(request: Request):
                                          projeto=proj_conv or "", nomes=nomes_relatorio_do_projeto(proj_conv), mudancas_icp=r.get("mudancas") or [])
     except ErroExportacao as e:
         raise HTTPException(status_code=400, detail=str(e))
+    headers = {
+        "Access-Control-Expose-Headers": "X-ICP-Avisos",
+        "X-ICP-Avisos": base64.b64encode(_json.dumps(info, ensure_ascii=False).encode("utf-8")).decode("ascii"),
+    }
+    if formato == "arquivos":
+        base_nota = _base_nota_exportacao(cab.get("nota"))
+        arquivos = (
+            ("icp", f"{base_nota}_ICP.xlsb", "application/vnd.ms-excel.sheet.binary.macroEnabled.12", r["arquivo"]),
+            ("relatorio", f"{base_nota}_RELATORIO_ORÇAMENTO.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", relatorio),
+        )
+        limite = uuid4().hex
+
+        async def partes():
+            for campo, nome, tipo, arquivo in arquivos:
+                yield (f'--{limite}\r\nContent-Disposition: form-data; name="{campo}"; filename="{nome}"\r\n'
+                       f'Content-Type: {tipo}\r\n\r\n').encode("utf-8")
+                yield arquivo
+                yield b"\r\n"
+            yield f"--{limite}--\r\n".encode("ascii")
+
+        return StreamingResponse(partes(), media_type=f"multipart/form-data; boundary={limite}", headers=headers)
+
     nome = str(corpo.get("nome_arquivo") or "ORCAMENTO").strip() or "ORCAMENTO"
     nome = "".join(ch for ch in nome if ch.isalnum() or ch in "-_ .")[:80] or "ORCAMENTO"
     import zipfile
@@ -441,9 +472,8 @@ async def exportar_icp(request: Request):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(f"{nome}_ICP.xlsb", r["arquivo"])
         z.writestr(f"{nome}_ORCAMENTO.xlsx", relatorio)
-    return Response(content=buf.getvalue(), media_type="application/zip",
-                    headers={"Content-Disposition": f'attachment; filename="{nome}_ICP.zip"', "Access-Control-Expose-Headers": "X-ICP-Avisos",
-                             "X-ICP-Avisos": base64.b64encode(_json.dumps(info, ensure_ascii=False).encode("utf-8")).decode("ascii")})
+    headers["Content-Disposition"] = f'attachment; filename="{nome}_ICP.zip"'
+    return Response(content=buf.getvalue(), media_type="application/zip", headers=headers)
 
 
 @router.post("/conferir-icp")
@@ -483,7 +513,11 @@ async def exportar_sap_pdf(request: Request):
             conteudo = gerar_pdf(corpo.get("cabecalho") or {}, corpo.get("tipo", ""), corpo.get("linhas", []), _perfil_do_corpo(corpo))
     except ErroPdf as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return Response(content=conteudo, media_type="application/pdf", headers={"Content-Disposition": 'attachment; filename="SAP.pdf"'})
+    cabecalho = corpo.get("cabecalho")
+    nota = cabecalho.get("nota") if isinstance(cabecalho, dict) else None
+    nome = f"{_base_nota_exportacao(nota)}_ORÇAMENTO.pdf"
+    return Response(content=conteudo, media_type="application/pdf",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}"})
 
 
 @router.post("/rascunho")

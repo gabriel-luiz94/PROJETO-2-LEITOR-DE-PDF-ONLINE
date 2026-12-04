@@ -73,6 +73,8 @@ def test_rota_pdf_unico(client):
     corpo = {"cabecalho": CAB, "odi": LINHAS, "odd": LINHAS[:1]}
     r = client.post("/api/orcamento/exportar-sap-pdf", json=corpo, headers=adm())
     assert r.status_code == 200 and r.content[:4] == b"%PDF" and fitz.open(stream=r.content, filetype="pdf").page_count == 2
+    from urllib.parse import unquote
+    assert unquote(r.headers["content-disposition"]).endswith(f"NOTA_{CAB['nota']}_ORÇAMENTO.pdf")
     assert client.post("/api/orcamento/exportar-sap-pdf", json={"cabecalho": CAB, "odi": [], "odd": []}, headers=adm()).status_code == 400
     assert client.post("/api/orcamento/exportar-sap-pdf", json=corpo).status_code in (401, 403)
 

@@ -16,6 +16,10 @@ Dentro de cada seção, LM vem antes de LV. Os parâmetros (entre parênteses) s
 
 **Problema conhecido:** `static/vinculacao_regras.js` `normalizarConfig` não preserva `exportacao` (o Python preserva). Salvar a Vinculação pode descartar o perfil de exportação do projeto. [TASK-257](tasks/TASK-257-30-11-2026.md).
 
+## Nomes dos arquivos exportados no Resultado · TASK-295
+
+O PDF do SAP usa `NOTA_<número>_ORÇAMENTO.pdf`. A exportação da ICP baixa a planilha preenchida e o relatório detalhado separadamente, com o número da nota em ambos. [TASK-295](tasks/TASK-295-04-12-2026.md).
+
 ## Exportar Excel com relatório completo e preenchimento da ICP · TASK-256
 
 O Exportar Excel do Resultado tem dois formatos. O Simples gera só ODI e ODD. O Detalhado gera Título (só o cabeçalho), ODI e ODD (SAP), Relatório ODI (total das tabelas Cabos e Demais Ativos como digitadas, LM/LV, reaplicados marcados), Relatório ODD (DESAT2) e Relatório unificado. O servidor refaz o cálculo do pedido da tela para saber de qual ativo veio cada código e diz onde cada ativo entra na ICP V1.62: bloco, célula, fatores da coluna G e lista da DESAT2. Conferido aplicando o relatório na ICP pelo LibreOffice. Falta validar a tela no navegador e o arquivo no Excel do Windows. A ICP ainda soma sozinha alguns itens fora dos blocos (cartucho, transporte). [TASK-256](tasks/TASK-256-30-11-2026.md).
