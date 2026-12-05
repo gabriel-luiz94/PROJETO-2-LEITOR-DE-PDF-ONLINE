@@ -6,6 +6,10 @@
 
 ---
 
+## Abertura de obras do nanoCAD · TASK-297
+
+Ao usar **Abrir no OrçaCore** no plugin com o aplicativo na página inicial, a janela abre o Resumo com a obra pendente. Se o Resumo já estiver aberto, o aplicativo tenta entregar a obra à página sem recarregá-la. O fluxo tem testes automatizados. A validação no WebView2 com o nanoCAD fica pendente.
+
 ## Relatório ODI por seções, parâmetros e nomes · TASK-257
 
 O Relatório ODI sai em seções:
@@ -922,6 +926,10 @@ Próximo passo natural, se o usuário quiser mais cobertura: as regras RN-03 a R
 ---
 
 ## Última atualização
+
+**Data:** 2026-12-05
+
+**Motivo:** Abertura de obras pela janela inicial e distribuição do plugin 0.19.13.
 
 **Data:** 2026-11-24
 

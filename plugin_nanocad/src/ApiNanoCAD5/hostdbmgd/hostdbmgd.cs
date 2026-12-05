@@ -25,6 +25,10 @@ namespace Teigha.Colors
         LayerFrozen = unchecked((int)(199)),
         None = unchecked((int)(200)),
     }
+    public struct Transparency
+    {
+        public Transparency(byte alpha) { }
+    }
 }
 namespace Teigha.DatabaseServices
 {
@@ -391,6 +395,8 @@ namespace Teigha.DatabaseServices
         public global::Teigha.Colors.Color Color { get { throw null; } set { } }
         public global::Teigha.DatabaseServices.Extents3d GeometricExtents { get { throw null; }  }
         public string Layer { get { throw null; } set { } }
+        public string Linetype { get { throw null; } set { } }
+        public virtual global::Teigha.Colors.Transparency Transparency { get { throw null; } set { } }
         public bool Visible { get { throw null; } set { } }
         protected Entity() { }
     }
@@ -426,6 +432,7 @@ namespace Teigha.DatabaseServices
         public global::Teigha.Colors.Color Color { get { throw null; } set { } }
         public bool IsFrozen { get { throw null; } set { } }
         public bool IsOff { get { throw null; } set { } }
+        public global::Teigha.DatabaseServices.ObjectId LinetypeObjectId { get { throw null; } set { } }
     }
     public class Leader : global::Teigha.DatabaseServices.Curve
     {
@@ -439,6 +446,10 @@ namespace Teigha.DatabaseServices
         public virtual global::Teigha.Geometry.Point3d EndPoint { get { throw null; } set { } }
         public virtual global::Teigha.Geometry.Point3d StartPoint { get { throw null; } set { } }
         protected Line() { }
+    }
+    public class LinetypeTableRecord : global::Teigha.DatabaseServices.SymbolTableRecord
+    {
+        protected LinetypeTableRecord() { }
     }
     public class MLeader : global::Teigha.DatabaseServices.Entity
     {
@@ -538,6 +549,11 @@ namespace Teigha.DatabaseServices
         public global::Teigha.DatabaseServices.TypedValue Current { get { throw null; }  }
         protected ResultBufferEnumerator() { }
     }
+    public class Solid : global::Teigha.DatabaseServices.Entity
+    {
+        public Solid(global::Teigha.Geometry.Point3d point1, global::Teigha.Geometry.Point3d point2, global::Teigha.Geometry.Point3d point3, global::Teigha.Geometry.Point3d point4) { }
+        protected Solid() { }
+    }
     public abstract class SymbolTable : global::Teigha.DatabaseServices.DBObject, System.Collections.IEnumerable
     {
         public global::Teigha.DatabaseServices.ObjectId Add(global::Teigha.DatabaseServices.SymbolTableRecord value) { throw null; }
@@ -615,6 +631,7 @@ namespace Teigha.Geometry
         public double DistanceTo(global::Teigha.Geometry.Point3d point) { throw null; }
         public static global::Teigha.Geometry.Point3d operator +(global::Teigha.Geometry.Point3d a, global::Teigha.Geometry.Vector3d vector) { throw null; }
         public static global::Teigha.Geometry.Vector3d operator -(global::Teigha.Geometry.Point3d a, global::Teigha.Geometry.Point3d b) { throw null; }
+        public static global::Teigha.Geometry.Point3d operator -(global::Teigha.Geometry.Point3d a, global::Teigha.Geometry.Vector3d b) { throw null; }
         public global::Teigha.Geometry.Point3d TransformBy(global::Teigha.Geometry.Matrix3d leftSide) { throw null; }
         public double X { get { throw null; }  }
         public double Y { get { throw null; }  }
@@ -625,6 +642,8 @@ namespace Teigha.Geometry
         public Vector3d(double x, double y, double z) { }
         public static global::Teigha.Geometry.Vector3d operator /(global::Teigha.Geometry.Vector3d a, double factor) { throw null; }
         public static global::Teigha.Geometry.Vector3d operator *(global::Teigha.Geometry.Vector3d a, double factor) { throw null; }
+        public double Length { get { throw null; }  }
+        public double X { get { throw null; }  }
         public double Y { get { throw null; }  }
         public static global::Teigha.Geometry.Vector3d ZAxis { get { throw null; }  }
     }

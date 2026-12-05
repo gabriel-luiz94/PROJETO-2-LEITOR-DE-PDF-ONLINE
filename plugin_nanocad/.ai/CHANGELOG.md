@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-05 — 0.19.13
+
+O quarto motor de Pernambuco combina CADSuite, Leitor DXF e o traçado dos cabos para conferir MT/BT e a operação dos vãos. A opção **Faixas por operação** envolve a nota e destaca a guia e o alvo. A marcação padrão continua selecionada inicialmente. As marcas de revisão saem ao fechar o painel, e as observações aparecem ao selecionar uma única linha.
+
 ## 2026-12-04 — 0.19.6
 
 Validação gráfica dos vãos em Pernambuco com aviso de divergência. Editor compartilhado de campos para vãos lidos e revisão de pontas e estruturas nos editores de leitura e montagem. A obra exporta os vínculos resolvidos no plugin.

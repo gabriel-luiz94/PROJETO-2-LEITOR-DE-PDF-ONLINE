@@ -107,6 +107,8 @@ Na leitura automática do nanoCAD, `POST /api/plugin/ler-dxf` usa o extrator de 
 
 No desktop, `POST /api/plugin/receber` valida o caminho da obra do nanoCAD e cria um identificador pendente. O Resumo autenticado carrega o arquivo com `GET /api/plugin/pendente/{id}/projeto`, que reutiliza a leitura de `services/projeto_desktop.py`. `GridRProjeto.abrirDoPlugin` aplica os dados e usa os diálogos do projeto. A vinculação por poste consulta um índice espacial local à rede. [TASK-209](tasks/TASK-209-20-11-2026.md).
 
+`services/janela_desktop.py` usa a URL atual da janela para decidir como entregar o identificador pendente. Fora do Resumo, carrega a URL do Resumo diretamente. No Resumo local, tenta usar a ponte JavaScript da página.
+
 O Assistente usa um prazo comum para o contexto, chamadas de IA e as ferramentas. A Totalizadora, o orçamento, o catálogo e o analisador de vínculos consultam o prazo em cálculos longos. Uma chamada de I/O já iniciada segue o limite da biblioteca até o próximo ponto de checagem. O DeepSeek direto desativa o modo de raciocínio para o ciclo de ferramentas. [TASK-217](tasks/TASK-217-21-11-2026.md).
 
 ---

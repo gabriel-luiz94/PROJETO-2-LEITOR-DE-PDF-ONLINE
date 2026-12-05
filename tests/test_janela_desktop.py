@@ -1,6 +1,7 @@
 """TASK-133 — fechar a janela pede confirmação e encerra o servidor; login aceita as senhas salvas."""
 import threading
 from pathlib import Path
+from unittest.mock import Mock
 
 from services import janela_desktop as jd
 
@@ -72,9 +73,8 @@ def test_perfil_do_gridreader_vira_gridr(tmp_path, monkeypatch):
 
 
 def test_entrega_no_resumo_e_navega_quando_a_pagina_nao_recebe(monkeypatch):
-    from unittest.mock import Mock
-
     janela = Mock()
+    janela.get_current_url.return_value = "http://127.0.0.1:9123/resumo"
     monkeypatch.setattr(jd, "_janela", janela)
     pedido = "/resumo?plugin_pendente=abc"
     janela.evaluate_js.return_value = True
@@ -84,3 +84,23 @@ def test_entrega_no_resumo_e_navega_quando_a_pagina_nao_recebe(monkeypatch):
     janela.evaluate_js.return_value = False
     assert jd.mostrar(pedido, 9123)
     janela.load_url.assert_called_once_with("http://127.0.0.1:9123" + pedido)
+
+
+def test_abre_obra_direto_da_tela_inicial_sem_consultar_javascript(monkeypatch):
+    janela = Mock()
+    janela.get_current_url.return_value = "http://127.0.0.1:9123/"
+    monkeypatch.setattr(jd, "_janela", janela)
+
+    assert jd.mostrar("/resumo?plugin_pendente=abc", 9123)
+    janela.load_url.assert_called_once_with("http://127.0.0.1:9123/resumo?plugin_pendente=abc")
+    janela.evaluate_js.assert_not_called()
+
+
+def test_entrega_restrita_ao_resumo_nao_tira_usuario_da_tela_inicial(monkeypatch):
+    janela = Mock()
+    janela.get_current_url.return_value = "http://127.0.0.1:9123/"
+    monkeypatch.setattr(jd, "_janela", janela)
+
+    assert not jd.mostrar("/resumo?plugin_pendente=abc", 9123, somente_resumo=True)
+    janela.load_url.assert_not_called()
+    janela.evaluate_js.assert_not_called()

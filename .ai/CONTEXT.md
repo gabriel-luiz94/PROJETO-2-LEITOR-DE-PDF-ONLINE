@@ -120,6 +120,8 @@ O DeepSeek pode ser configurado como reserva do Assistente. O botão **Testar** 
 
 A montagem manual do nanoCAD também pode acrescentar anotações revisadas à obra aberta. Cabos e Demais Ativos recebem as novas linhas e preservam os vínculos já existentes. [TASK-218](tasks/TASK-218-22-11-2026.md).
 
+Ao usar **Abrir no OrçaCore** no plugin com o aplicativo na página inicial, a janela abre o Resumo com a obra pendente. Se o Resumo já estiver aberto, o aplicativo tenta entregar a obra à página sem recarregá-la.
+
 O nanoCAD entrega ao OrçaCore o caminho do `.obra` local. A janela autenticada carrega as tabelas e a geometria pela API local e usa as regras do projeto para vincular cabos e estruturas por poste. [TASK-209](tasks/TASK-209-20-11-2026.md).
 
 No Resumo, a ação **Comparar** de Ler Projeto, Carregar Obra e Importar JSON usa a obra aberta como referência e apresenta as diferenças no preenchimento de Cabos e Outros. [TASK-211](tasks/TASK-211-20-11-2026.md).

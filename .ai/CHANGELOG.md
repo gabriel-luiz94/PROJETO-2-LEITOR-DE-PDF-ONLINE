@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-05 — OrçaCore 3.3.7
+
+Ao usar **Abrir no OrçaCore** no plugin com o aplicativo na página inicial, a janela abre o Resumo com a obra pendente. Se o Resumo já estiver aberto, o aplicativo tenta entregar a obra à página sem recarregá-la. A release também inclui o [plugin 0.19.13](../plugin_nanocad/.ai/tasks/TASK-055-05-12-2026.md).
+
 ## 2026-12-02 — Conferir com a ICP no modo comparação do Resultado (TASK-279)
 
 `/conferir-icp` devolve `listas` (ODI/ODD como a ICP gerou). Botão «Comparar no Resultado» → referência «ICP (V1.62 · arquivo)» no ⇄ Comparar, com a tolerância da conferência (`comparar(..., {tolerancia:'icp'})`) e os ativos de origem no tooltip das linhas. [TASK-279](tasks/TASK-279-02-12-2026.md).

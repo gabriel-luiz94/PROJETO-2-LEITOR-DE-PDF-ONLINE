@@ -19,7 +19,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public const string Formato = "leitor-obra";
         public const int Versao = 1;
         public const int VersaoCad = 1;
-        public const string VersaoPlugin = "0.19.12";
+        public const string VersaoPlugin = "0.19.13";
         private const int MaxPontosGeo = 60;
 
         public static string NomeDoArquivo(string desenho)
@@ -284,6 +284,7 @@ namespace OrcamentoNanoCAD.Nucleo
             c.Set("modo", obra.Modo);
             if (obra.LeituraCadSuite) c.Set("leituraCadSuite", true);
             if (obra.LeituraCombinada) c.Set("leituraCombinada", true);
+            if (obra.LeituraPorTracado) c.Set("leituraPorTracado", true);
             if (obra.IdentificarCerca) c.Set("identificarCerca", true);
             c.Set("altura_texto", obra.AlturaTexto);
             if (obra.SalvoEm != null) c.Set("salvo_em", obra.SalvoEm);
@@ -420,6 +421,7 @@ namespace OrcamentoNanoCAD.Nucleo
             obra.Modo = cad.Str("modo") ?? "ler";
             obra.LeituraCadSuite = cad.Bool("leituraCadSuite", false);
             obra.LeituraCombinada = cad.Bool("leituraCombinada", false);
+            obra.LeituraPorTracado = obra.LeituraCombinada && obra.Projeto == "081" && cad.Bool("leituraPorTracado", false);
             obra.IdentificarCerca = cad.Bool("identificarCerca", false);
             obra.PontosMapa = MapaManual.PontosDeJson(cad["pontosMapa"]);
             obra.CabosMapa = MapaManual.CabosDeJson(cad["cabosMapa"]);

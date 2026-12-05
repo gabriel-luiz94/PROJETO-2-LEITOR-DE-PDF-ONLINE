@@ -206,6 +206,7 @@ namespace OrcamentoNanoCAD
         public bool EnviandoAnotacoes;
         public string LoteAnotacoes, ConteudoAnotacoes;
         public bool MarcasVisiveis = true;
+        public bool FaixasPorOperacao;
         public readonly Marcas Marcas = new Marcas();
         public bool AnaliseCores;
         /// <summary>0.19.0: validação por cor dos textos (opção do painel; só visual, nada é gravado no DWG).</summary>
@@ -230,7 +231,17 @@ namespace OrcamentoNanoCAD
         }
         public void DestacarMapa(string numero)
         {
-            try { _destaque.Limpar(); if (Obra != null && !string.IsNullOrEmpty(numero)) _destaque.DestacarMapa(Obra, numero); }
+            try
+            {
+                _destaque.Limpar();
+                if (Obra == null || string.IsNullOrEmpty(numero) || (FaixasPorOperacao && !MarcasVisiveis)) return;
+                if (FaixasPorOperacao)
+                {
+                    PrepararFaixas();
+                    if (_destaque.FaixasDoMapa(Obra, numero, UltimoDesenho, UltimoBruto)) return;
+                }
+                _destaque.DestacarMapa(Obra, numero);
+            }
             catch (System.Exception ex) { Aplicacao.Log("Destaque do mapa: " + ex.Message); }
         }
         public void Destacar(Elemento e, TextoIgnorado t)
@@ -238,8 +249,14 @@ namespace OrcamentoNanoCAD
             try
             {
                 _destaque.Limpar();
+                if (FaixasPorOperacao && !MarcasVisiveis) return;
                 if (t != null) _destaque.MarcarTexto(new Ponto(t.X,t.Y), Obra.AlturaTexto,"Fora",2);
                 if (e == null) return;
+                if (FaixasPorOperacao)
+                {
+                    PrepararFaixas();
+                    if (_destaque.FaixasDaLeitura(Obra, e, UltimoDesenho, UltimoBruto)) return;
+                }
                 _destaque.Destacar(Obra,e);
                 foreach (Elemento outro in Obra.Elementos.Where(x => x != e && x.IrmaoDe == null && e.Candidatos.Contains(Auditoria.Alvo(x))))
                     _destaque.Destacar(Obra,outro);
@@ -253,6 +270,13 @@ namespace OrcamentoNanoCAD
         }
         public DesenhoBruto UltimoBruto;       // o último DWG lido, cru (refaz a obra quando regras/configuração mudam, sem reler o DWG)
         public Desenho UltimoDesenho;
+
+        private void PrepararFaixas()
+        {
+            if (UltimoBruto != null && UltimoDesenho != null) return;
+            UltimoBruto = ExtratorDesenho.Ler(Doc, cadsuite: true, conferirVisibilidade: true);
+            UltimoDesenho = MontadorDesenho.Montar(UltimoBruto, Regras.Leitura);
+        }
         // ligação com a aplicação (Sincronizador): cada mudança na obra sobe a revisão; a conferência com a base vale para uma revisão
         public int Revisao;
         public int RevisaoConferida = -1;
@@ -283,18 +307,29 @@ namespace OrcamentoNanoCAD
         /// <summary>O arquivo das versões anteriores ("<desenho>.obra.json"): ainda é lido no Continuar.</summary>
         public string ArquivoObraAntigo { get { return DesenhoSalvo ? ObraArquivo.NomeDoArquivo(Arquivo) : null; } }
 
+        internal void LimparMarcasDaRevisao()
+        {
+            foreach (Marcas marcas in new[] { _destaque, MarcasMapa, Marcas })
+            {
+                try { marcas.Limpar(Doc.Editor); }
+                catch (System.Exception e) { Aplicacao.Log("Limpar marcas da revisão: " + e.Message); }
+            }
+            try { Comandos.DesligarValidacaoCor(this); }
+            catch (System.Exception e) { Aplicacao.Log("Restaurar cores da revisão: " + e.Message); }
+        }
+
         /// <summary>Depois de qualquer mudança: marcas e painel em dia.</summary>
         public void Atualizar()
         {
             if (Obra != null) Obra.RegrasDaRede = Regras;
-            if (Obra == null) return;
-            try { if (MarcasVisiveis)
+            if (Obra == null || !UI.PainelObra.VisivelPara(this)) return;
+            try { if (MarcasVisiveis && (!FaixasPorOperacao || AnaliseCores))
                 {
                     Marcas.Mostrar(Obra, Regras, AnaliseCores);
                     if (Obra.Modo == "construir" || Obra.RevisaoEmPontos) Marcas.RegiaoFechada(UltimaRegiao, Math.Max(0.01, Obra.AlturaTexto / 4.0));
                 }
                 else Marcas.Limpar();
-                if (MarcasVisiveis && (Obra.Modo == "construir" || Obra.RevisaoEmPontos) && UI.PainelObra.VisivelPara(this) && (Obra.PontosMapa.Count + Obra.CabosMapa.Count) > 0) MarcasMapa.MostrarMapa(Obra);
+                if (MarcasVisiveis && !FaixasPorOperacao && (Obra.Modo == "construir" || Obra.RevisaoEmPontos) && (Obra.PontosMapa.Count + Obra.CabosMapa.Count) > 0) MarcasMapa.MostrarMapa(Obra);
                 else MarcasMapa.Limpar(); }
             catch (System.Exception e) { Aplicacao.Msg("Marcas na tela indisponíveis: " + e.Message); }
             Comandos.AplicarValidacaoCor(this);
