@@ -46,8 +46,24 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Equal("M", destino.Operacao);
             Assert.Equal("R", retirada.Operacao);
             Assert.Equal("R", semX.Operacao);
-            Assert.Equal("F", semDestino.Operacao);
-            Assert.Contains(semDestino.Mensagens, m => m.Contains("outro local a conferir") && !m.Contains("Possível destino"));
+            Assert.Equal("R", semDestino.Operacao);
+            Assert.DoesNotContain(semDestino.Mensagens, m => m.Contains("Possível destino"));
+        }
+
+        [Fact]
+        public void Nota_com_reaplicacao_mista_preserva_o_par_e_separa_o_item_sem_contraparte()
+        {
+            var obra = new Obra();
+            obra.Postes.Add(Linha("P1", null, "R", "LD", "0"));
+            obra.Postes.Add(Linha("P2", null, "M", "LD, CFU", "ESTRUTURA_REAPLICANDO"));
+
+            LeituraPernambuco.Consolidar(obra, Apoio.Pernambuco);
+
+            Assert.Equal("F", obra.PostePorNumero("P1").Operacao);
+            Assert.Equal("LD", Assert.Single(obra.Postes, p => p.Operacao == "M").AtivoLido);
+            Poste retirada = Assert.Single(obra.Postes, p => p.Operacao == "R");
+            Assert.Equal("CFU", retirada.AtivoLido);
+            Assert.Equal("P2", retirada.IrmaoDe);
         }
 
         [Theory]

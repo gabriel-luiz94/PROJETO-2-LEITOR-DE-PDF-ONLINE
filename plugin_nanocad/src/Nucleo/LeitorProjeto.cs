@@ -128,7 +128,7 @@ namespace OrcamentoNanoCAD.Nucleo
             foreach (LinhaDesenho l in d.Linhas)
             {
                 if (l.Pontos.Count < 2) continue;
-                string tipo = l.Leader ? null : cfg.ClassificarRede(l.Layer, l.Cor);
+                string tipo = l.Leader ? null : l.RedeDaAnotacao ?? cfg.ClassificarRede(l.Layer, l.Cor);
                 if (tipo != null) { Rede r = new Rede(); r.L = l; r.Tipo = tipo; redes.Add(r); }
                 else if (l.Leader) { ctx.Guias.Add(l.Pontos); _layerDaGuia[l.Pontos] = l.Layer; }      // LEADER/MLEADER: sempre guia, de qualquer tamanho
                 else if (cfg.PodeSerGuia(l.Layer) && !Fechada(l.Pontos) && Geometria.Comprimento(l.Pontos) <= cfg.GuiaMaxAlturas * ctx.H)
@@ -142,7 +142,7 @@ namespace OrcamentoNanoCAD.Nucleo
             if (!linhasInteiras) redes = JuntarRedes(redes, ctx, tol);
             foreach (Rede r in redes)
             {
-                if (!linhasInteiras) { CortarEmVaos(r, ctx, tol); continue; }
+                if (!linhasInteiras && r.L.RedeDaAnotacao == null) { CortarEmVaos(r, ctx, tol); continue; }
                 Poste a, b;
                 Construtor.SugerirPostes(new Obra { Postes = ctx.Postes }, r.L.Pontos, tol, out a, out b);
                 ctx.Vaos.Add(new Vao { LinhaHandle = r.L.Handle, Pontos = r.L.Pontos, Tipo = r.Tipo,
@@ -224,8 +224,9 @@ namespace OrcamentoNanoCAD.Nucleo
         /// <summary>Redes do mesmo tipo desenhadas em pedaços (pontas que se encontram FORA de poste, só duas no nó) viram uma linha só.</summary>
         private static List<Rede> JuntarRedes(List<Rede> redes, Contexto ctx, double tol)
         {
+            var documentadas = redes.Where(r => r.L.RedeDaAnotacao != null).ToList();
             double junta = Math.Max(ctx.H, 1e-6);
-            List<Rede> l = redes.Select(r => new Rede { L = new LinhaDesenho { Handle = r.L.Handle, Layer = r.L.Layer, Cor = r.L.Cor, Pontos = new List<Ponto>(r.L.Pontos) }, Tipo = r.Tipo }).ToList();
+            List<Rede> l = redes.Where(r => r.L.RedeDaAnotacao == null).Select(r => new Rede { L = new LinhaDesenho { Handle = r.L.Handle, Layer = r.L.Layer, Cor = r.L.Cor, Pontos = new List<Ponto>(r.L.Pontos) }, Tipo = r.Tipo }).ToList();
             bool mudou = true;
             while (mudou)
             {
@@ -257,6 +258,7 @@ namespace OrcamentoNanoCAD.Nucleo
                         mudou = true;
                     }
             }
+            l.AddRange(documentadas);
             return l;
         }
 

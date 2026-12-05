@@ -456,8 +456,7 @@ namespace OrcamentoNanoCAD.Nucleo
                         string marca;
                         marcas.TryGetValue(t, out marca);
                         if (marca == null && confirmado != null)
-                            marca = confirmado.MarcaOperacao ?? (confirmado.T.AlvoLeitura == e.Handle
-                                ? MapaManual.NormalizarOperacao(confirmado.R.Operacao) : null);
+                            marca = confirmado.MarcaOperacao;
                         string aviso;
                         string operacao = OperacaoDoVao(anterior, marca, NotaComPadraoGrafico(e, geometriaNota), out aviso);
                         return new { Texto = t, Confirmado = confirmado, Operacao = operacao, Aviso = aviso, Marca = marca };

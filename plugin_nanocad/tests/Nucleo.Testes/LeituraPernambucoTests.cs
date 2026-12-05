@@ -19,6 +19,56 @@ namespace OrcamentoNanoCAD.Testes
         }
 
         [Theory]
+        [InlineData(true, false, "F")]
+        [InlineData(true, true, "I")]
+        [InlineData(false, false, null)]
+        public void Nota_de_cabo_referenciada_por_handle_usa_guia_metragem_e_marca_visivel(bool guiaValida, bool temBalao, string operacao)
+        {
+            var regras = Apoio.Pernambuco;
+            JObj Dados(string alvo, string papel) => new JObj().Set("PROGRAMA", "CADSUITE NEOENERGIA").Set("HANDLE", alvo).Set("PAPEL", papel);
+            var trecho = Linha("10", new Ponto(0, 0), new Ponto(73, 0));
+            trecho.Layer = "0";
+            var rotulo = Texto("11", "3xS04-13,8kV", 30, 7);
+            rotulo.CadSuite = Dados("10", "ANOTACAO");
+            var medida = Texto("12", "73 m", 30, 5, "0");
+            medida.CadSuite = Dados("10", "ANOTACAO");
+            var guia = Linha("13", new Ponto(30, 6.5), new Ponto(29, guiaValida ? 0 : 3));
+            guia.CadSuite = Dados("10", "LINHA");
+            var bruto = new DesenhoBruto { Entidades = { trecho, rotulo, medida, guia } };
+            if (temBalao)
+            {
+                var balao = Linha("14", new Ponto(27, 6), new Ponto(43, 6), new Ponto(43, 10), new Ponto(27, 10), new Ponto(27, 6));
+                balao.CadSuite = Dados("10", "ANOTACAO");
+                bruto.Entidades.Add(balao);
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                string handle = "A" + i;
+                double x = i * 73;
+                bruto.Entidades.Add(new EntidadeBruta { Tipo = "INSERT", Handle = handle, X = x, Layer = "0", Bloco = "pg.Concreto.Duplo_T.INSTALACAO" });
+                var nota = Texto("B" + i, "12600D, N3", x, 6);
+                nota.CadSuite = Dados(handle, "ANOTACAO");
+                var chamada = Linha("C" + i, new Ponto(x, 5.5), new Ponto(x, 0));
+                chamada.CadSuite = Dados(handle, "LINHA");
+                bruto.Entidades.AddRange(new[] { nota, chamada });
+            }
+            var desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
+            Obra obra = LeituraCadSuite.Ler(bruto, desenho, regras, null, LeitorProjeto.ClassificarTextos(desenho.Textos, regras));
+            if (operacao == null)
+            {
+                Assert.DoesNotContain(obra.Vaos, v => v.LinhaHandle == "10");
+                return;
+            }
+            Vao vao = Assert.Single(obra.Vaos, v => v.LinhaHandle == "10");
+            Assert.Equal("MT", vao.Tipo);
+            Assert.Equal(operacao, vao.Operacao);
+            Assert.Equal(73, vao.Metros);
+            Assert.Equal("A0", obra.PostePorNumero(vao.PosteA).Handle);
+            Assert.Equal("A1", obra.PostePorNumero(vao.PosteB).Handle);
+            if (operacao == "F") Assert.Contains(vao.Mensagens, m => m.Contains("ausência do retângulo"));
+        }
+
+        [Theory]
         [InlineData("existente", "F")]
         [InlineData("retângulo", "I")]
         [InlineData("retângulo oculto", "F")]
@@ -75,7 +125,7 @@ namespace OrcamentoNanoCAD.Testes
         [InlineData("DXF")]
         [InlineData("CADSUITE")]
         [InlineData("combinada")]
-        public void P6_agrupa_instalacao_e_reaplicacao_no_bloco_ao_fim_da_guia(string motor)
+        public void P6_agrupa_instalacao_e_retirada_sem_contraparte_no_bloco_ao_fim_da_guia(string motor)
         {
             var regras = Apoio.Pernambuco;
             var bloco = new EntidadeBruta { Tipo = "INSERT", Handle = "A", Bloco = "POSTE_DT_E" };
@@ -121,7 +171,7 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Equal(new Ponto(0, 0), p6.Ponto);
             var grupo = obra.GrupoDoPoste(p6);
             Assert.Equal("121000R, CE2, N3, ATRINT-PR, PR", Assert.Single(grupo, p => p.Operacao == "I").AtivoLido);
-            Assert.Equal("CFU", Assert.Single(grupo, p => p.Operacao == "M").AtivoLido);
+            Assert.Equal("CFU", Assert.Single(grupo, p => p.Operacao == "R").AtivoLido);
             List<object> outros = ObraArquivo.Dados(obra).Lista("outros");
             Assert.Equal(2, outros.Count);
             foreach (JObj linha in outros)
@@ -170,6 +220,28 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Equal(new object[] { 1d, 4d }, cabo.Lista("vinculoPostes"));
             Assert.Equal(new object[] { 2.01d, 4d }, cabo.Lista("vinculoEstruturas"));
             Assert.Equal("manual", cabo.Str("vinculoOrigem"));
+        }
+
+        [Fact]
+        public void Cor_preta_sem_bolha_na_layer_neutra_mantem_o_vao_existente()
+        {
+            var regras = Apoio.Pernambuco;
+            var trecho = Linha("21", new Ponto(0, 0), new Ponto(23, 0));
+            trecho.Layer = "REDE_MT";
+            trecho.Cor = new CorBruta { Metodo = "aci", Aci = 1 };
+            var nota = Texto("22", "3xA185P(7,94)-13,8kV 23 m", 10, 3, "0");
+            var bruto = new DesenhoBruto { Entidades = { trecho, nota } };
+            var desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
+            desenho.Postes.AddRange(new[] { new PosteDesenho { Handle = "A" }, new PosteDesenho { Handle = "B", X = 23 } });
+            var oficiais = LeitorProjeto.ClassificarTextos(desenho.Textos, regras);
+            Assert.Equal("I", Assert.Single(oficiais).R.Operacao);
+
+            Obra obra = LeituraCadSuite.Ler(bruto, desenho, regras, null, oficiais);
+
+            Vao vao = Assert.Single(obra.Vaos, v => v.TemAnotacao);
+            Assert.Equal("F", vao.Operacao);
+            Assert.Equal(23, vao.Metros);
+            Assert.Contains(vao.Mensagens, m => m.Contains("ausência do retângulo"));
         }
 
         [Fact]
