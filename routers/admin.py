@@ -665,10 +665,10 @@ def _erro_pub(e: "pub.ErroPublicacao"):
 
 
 @router.get("/ativo/versao")
-def ativo_versao(request: Request, projeto: str, nome: str):
+def ativo_versao(request: Request, projeto: str, nome: str, local: bool = False):
     """(Admin) Linhas atuais do ativo no projeto + assinatura (para detectar edição simultânea) + se há um passo anterior para desfazer."""
     _require_admin(request)
-    return pub.versao(projeto, nome, get_supabase())
+    return pub.versao(projeto, nome, None if local else get_supabase())
 
 
 @router.post("/ativo/previa")
@@ -677,7 +677,7 @@ async def ativo_previa(request: Request):
     _require_admin(request)
     corpo = await request.json()
     try:
-        return pub.previa(corpo.get("projeto", ""), corpo.get("nome", ""), corpo.get("linhas") or [], get_supabase(), renomear_de=corpo.get("renomear_de"))
+        return pub.previa(corpo.get("projeto", ""), corpo.get("nome", ""), corpo.get("linhas") or [], renomear_de=corpo.get("renomear_de"))
     except pub.ErroPublicacao as e:
         return _erro_pub(e)
 

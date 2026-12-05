@@ -37,7 +37,7 @@
             })
         };
     }
-    const opcoes = p => { if (p.local) return p.local.valores.map(o => ({ v: o.valor, detalhe: o.detalhe })); const l = p.valores.map(v => ({ v, padrao: p.padrao != null && String(p.padrao).toUpperCase() === String(v).toUpperCase() })); l.push({ custom: true }); return l; };          // a última linha é sempre «✎ digitar outro valor…»
+    const opcoes = p => [...raiz.AtivoDica.opcoesParametro(p), { custom: true }];
     /** Ao chegar num parâmetro: realça o valor atual (ou o padrão); se o valor atual não está na lista, ele vem escrito na linha «digitar». */
     function posicionar(p) {
         const k = valorInicial(p);
@@ -98,7 +98,10 @@
                         h += p.local ? '<div class="ab-vals ab-vals-poste">' : '<div class="ab-vals">';
                         if (p.local?.titulo && p.local.valores.length) h += `<div class="ab-h">${esc(p.local.titulo)}</div>`;
                         if (p.local && !p.local.valores.length) h += `<div class="ab-vazio">${esc(p.local.mensagem)}</div>`;
-                        opcoes(p).forEach((o, j) => {
+                        const lista = opcoes(p);
+                        const primeiraDaBase = p.local ? lista.findIndex(o => !o.doPoste) : -1;
+                        lista.forEach((o, j) => {
+                            if (j === primeiraDaBase) h += '<div class="ab-h ab-lista-base">Opções da base</div>';
                             if (o.custom) h += `<div class="ab-v${j === S.v ? ' on' : ''}" data-v="${j}">✎ <input class="ab-in" type="text" placeholder="digitar outro valor…" value="${esc(S.livre || '')}" autocomplete="off" spellcheck="false"></div>`;
                             else h += `<div class="ab-v${j === S.v ? ' on' : ''}" data-v="${j}">${esc(o.v)}${o.padrao ? '<span class="m"> padrão</span>' : ''}${o.detalhe ? `<span class="ab-r m"> ${esc(o.detalhe)}</span>` : ''}</div>`;
                         });
@@ -167,7 +170,7 @@
     }
     function aceitarValor() {
         const pd = paramsDe(S.i);
-        if (!pd.params || !pd.params.length) { S.modo = 'ativos'; desenhar(); return; }
+        if (!pd.params || !pd.params.length) { S.modo = 'ativos'; desenharComFocoNoAtivo(); return; }
         const p = pd.params[S.p], op = opcoes(p)[S.v];
         let valor = null;
         if (op && op.custom) { const inp = balao && balao.querySelector('.ab-in'); valor = inp ? inp.value.trim() : ''; if (valor === '') valor = null; }
@@ -175,9 +178,9 @@
         if (valor != null && (String(valor) !== String(p.atual == null ? '' : p.atual) || !p.manual)) cfg.gravar(S.input, S.i, p.nome, valor);
         S.livre = '';
         const novo = paramsDe(S.i);
-        if (novo.params && S.p < novo.params.length - 1) { S.p++; posicionar(novo.params[S.p]); desenhar(); return; }
+        if (novo.params && S.p < novo.params.length - 1) { moverParametro(1, novo); return; }
         const prox = irParaProximoComPendencia(S.i);                                                // acabou os parâmetros: próximo ativo com pendência; sem pendência, fecha
-        if (prox >= 0) { S.i = prox; iniciarParams(); desenhar(); } else fechar(true);
+        if (prox >= 0) { S.i = prox; iniciarParams(); desenharComFocoNoAtivo(); } else fechar(true);
     }
     function limparValor() {
         const pd = paramsDe(S.i);
@@ -195,12 +198,14 @@
         desenhar();
         if (!S.focoLivre && S.input) S.input.focus();
     }
-    function moverParametro(passo) {
-        const pd = paramsDe(S.i);
+    function desenharComFocoNoAtivo() {
+        desenhar();
+        S.input.focus({ preventScroll: true });
+    }
+    function moverParametro(passo, pd = paramsDe(S.i)) {
         if (!pd.params || !pd.params.length) return;
         S.p = (S.p + passo + pd.params.length) % pd.params.length; posicionar(pd.params[S.p]);
-        desenhar();
-        if (S.input) S.input.focus();
+        desenharComFocoNoAtivo();
     }
 
     function aoClicar(e) {
@@ -238,7 +243,7 @@
         if (k.length === 1) {                                                                              // escrever direto: o caractere vai para a linha «✎ digitar outro valor…» do parâmetro
             consumir();
             const pd = paramsDe(S.i);
-            if (pd.params && pd.params.length && !pd.params[S.p].local) { const l = opcoes(pd.params[S.p]); S.v = l.findIndex(o => o.custom); S.livre = k; S.focoLivre = true; desenhar(); }
+            if (pd.params && pd.params.length) { const l = opcoes(pd.params[S.p]); S.v = l.findIndex(o => o.custom); S.livre = k; S.focoLivre = true; desenhar(); }
         }
     }
 

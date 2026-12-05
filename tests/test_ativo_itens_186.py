@@ -98,7 +98,7 @@ def test_sintaxe(arq):
 def test_balao_sempre_tem_a_linha_digitar_e_escrever_direto_vai_para_ela():
     """Regressão: a linha «✎ digitar outro valor…» só existia em parâmetros 'abertos'; agora está em todos, e uma letra digitada com o parâmetro marcado cai nela."""
     b = _ler("ativo_balao.js")
-    assert "l.push({ custom: true }); return l; };" in b and "p.aberto || !l.length" not in b
+    assert "[...raiz.AtivoDica.opcoesParametro(p), { custom: true }]" in b
     assert "S.livre = k; S.focoLivre = true; desenhar();" in b                       # escrever direto
     assert "function posicionar(p)" in b and "o.custom && p.atual != null" in b      # valor atual fora da lista já vem escrito na linha «digitar»
 

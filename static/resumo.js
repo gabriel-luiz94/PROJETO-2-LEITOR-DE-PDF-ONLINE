@@ -84,6 +84,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let _listaOp = null;
     /** TASK-235: troca a operação da linha. F congela a linha (fora do orçamento); sair de F descongela o que o F congelou. */
     function aplicarOperacaoNaLinha(row, v) {
+        if (row.grupoDecl) return;
         const eraF = String(row.operacao || '').trim().toUpperCase() === 'F';
         row.operacao = v;
         if (v === 'F') { if (!row.congelada) row._congeladaPorF = true; row.congelada = true; }
@@ -490,6 +491,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const avulsoVelho = type === 'outros' ? _indicesAvulsoVelho() : new Set();      // TASK-171
 
         state.data.forEach((row, idx) => {
+            if (row.grupoDecl) row.operacao = 'F';
             const tr = document.createElement('tr');
             tr.dataset.index = idx;
             tr.dataset.type = type;
@@ -570,7 +572,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 atualizarResumoRedeUI();
             });
             selOp.dataset.field = 'operacao';
-            if (!row.grupoDecl && !row.comentario) selOp.dataset.aceitaF = '1';
+            if (row.grupoDecl) { selOp.readOnly = true; selOp.title = 'F — cabeçalho do grupo'; selOp.setAttribute('aria-label', selOp.title); }
+            else if (!row.comentario) selOp.dataset.aceitaF = '1';
             if (type === 'outros') selOp.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && idx > 0) { e.preventDefault(); irParaCelula(type, idx - 1, 1, -1); } });
             tdOp.appendChild(selOp);
             tdOp.dataset.col = '0';
@@ -822,8 +825,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     frag.appendChild(sep);
                 }
             }
-            if (row.grupoDecl) { tr.classList.add('linha-grupo-decl'); tr.dataset.grupo = row.gid; tr.dataset.gcor = String(Math.max(0, window.GruposLinhas.ordemDoGrupo(state.data, row.gid)) % 6); }      // TASK-195
-            else if (row.grupoDe) { tr.classList.add('linha-grupo-membro'); tr.dataset.grupo = row.grupoDe; tr.dataset.gcor = String(Math.max(0, window.GruposLinhas.ordemDoGrupo(state.data, row.grupoDe)) % 6); }
+            if (row.grupoDecl) { tr.classList.add('linha-grupo-decl'); tr.dataset.grupo = row.gid; }      // TASK-195
+            else if (row.grupoDe) { tr.classList.add('linha-grupo-membro'); tr.dataset.grupo = row.grupoDe; }
             if (row.comentario) tr.classList.add('linha-comentario');
             else if (row.congelada && !row.grupoDecl) tr.classList.add('linha-congelada');
             if (row.bloqueada) tr.classList.add('linha-bloqueada');
@@ -1868,7 +1871,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function ehCampoDeTexto(el) {
         return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|)$/.test(el.type)));
     }
-    function dentroDaGrade(el) { return !!(el && el.closest && el.closest('#body-cabos, #body-outros')); }
+    function dentroDaGrade(el) { return !!(el && el.closest && el.closest('#body-cabos, #body-outros, [data-selecionar-tabela]')); }
 
     function focarCelula(tipo, r, c) {
         const body = bodyDe(tipo), n = tableStates[tipo].data.length;
@@ -1897,9 +1900,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const iv = intervaloGrade();
         if (!iv) return '';
         const body = bodyDe(iv.tipo), partes = [];
+        const linhas = new Map(Array.from(body.querySelectorAll('tr[data-index]'), tr => [Number(tr.dataset.index), tr]));
+        const tabelaToda = linhas.size > 0 && linhas.size === body.querySelectorAll('tr.row-selected').length;
         for (let r = iv.r1; r <= iv.r2; r++) {
-            const tr = Array.from(body.children).find(x => parseInt(x.dataset.index) === r);
-            if (tr && !linhaVisivel(tr)) continue;
+            const tr = linhas.get(r);
+            if (!tabelaToda && tr && !linhaVisivel(tr)) continue;
             partes.push(G.textoDoIntervalo(tableStates[iv.tipo].data, iv.tipo, r, iv.c1, r, iv.c2));
         }
         return partes.join('\n');
@@ -1937,6 +1942,10 @@ document.addEventListener('DOMContentLoaded', () => {
         pushHistory();
         const alt = G.limparIntervalo(tableStates[iv.tipo].data, iv.tipo, iv.r1, iv.c1, iv.r2, iv.c2);
         if (!alt.length) { showToast('Nada para limpar (só o Ativo é esvaziado).'); return; }
+        for (const i of alt) {
+            const row = tableStates[iv.tipo].data[i];
+            if (row.grupoDecl) sincronizarHash(row, '');
+        }
         finalizarEdicaoEmLote(iv.tipo);
         pintarGrade();
     }
@@ -1949,6 +1958,17 @@ document.addEventListener('DOMContentLoaded', () => {
         grade.foco = { r: n - 1, c: colunasGrade(tipo).length - 1 };
         pintarGrade();
     }
+
+    document.querySelectorAll('[data-selecionar-tabela]').forEach(botao => {
+        botao.addEventListener('click', () => {
+            const tipo = botao.dataset.selecionarTabela;
+            document.querySelectorAll('tr.row-selected').forEach(tr => tr.classList.remove('row-selected'));
+            if (!tableStates[tipo].data.length) { limparGrade(); return; }
+            bodyDe(tipo).querySelectorAll('tr[data-index]').forEach(tr => tr.classList.add('row-selected'));
+            grade.ultimaLinha = null;
+            selecionarTudoGrade(tipo);
+        });
+    });
 
     // Nº da linha: seleciona a linha toda (Ctrl alterna, Shift estende) e marca para o botão Excluir
     function clicarNumeroLinha(td, e) {
@@ -2075,7 +2095,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (ativo && ativo.blur && dentroDaGrade(ativo)) ativo.blur();
             return;
         }
-        if (e.key === 'Escape' && iv) { limparGrade(); return; }
+        if (e.key === 'Escape' && iv) {
+            bodyDe(iv.tipo).querySelectorAll('tr.row-selected').forEach(tr => tr.classList.remove('row-selected'));
+            limparGrade();
+            return;
+        }
 
         if ((e.key === 'Delete' || e.key === 'Backspace') && iv && (multiCelulas(iv) || !noCampo) && !(ativo && ativo.tagName === 'SELECT')) {
             e.preventDefault();
@@ -3301,7 +3325,7 @@ document.addEventListener('DOMContentLoaded', () => {
        UTILS
     ═══════════════════════════════════════ */
     function deepClone(obj) {
-        const c = { entidade: obj.entidade || '0', operacao: obj.operacao || 'M', ativo: obj.ativo || '' };
+        const c = { entidade: obj.entidade || '0', operacao: obj.grupoDecl ? 'F' : (obj.operacao || 'M'), ativo: obj.ativo || '' };
         if (obj.qtdAtivos !== undefined) c.qtdAtivos = obj.qtdAtivos;
         // TASK-092: texto original do cabo ("3xA35P(7,94)-13,8kV 45 m") e Fases/Tensão/Nível editados — as regras de vínculo usam
         const txtOrig = obj.textoOriginal || (obj._raw && obj.entidade === 'CABO' ? obj._raw.texto : '');
@@ -7779,7 +7803,7 @@ function sugestoesParametrosDoPoste(input, ativo) {
             else if (fonte === 'ativo') incluir([info.codigo], detalhe);
             else incluir(p.valores.includes(info.codigo) ? [info.codigo, info.descricao] : [info.descricao, info.codigo], detalhe);
         }
-        return { valores, mensagem, titulo: no ? (/^POSTE/.test(nome) ? 'Poste de ' : 'Cabos de ') + nomePonto(no) : null };
+        return { valores, mensagem, titulo: no ? (/^POSTE/.test(nome) ? 'Poste de ' : 'Cabos compatíveis no ') + nomePonto(no) : null };
     };
 }
 

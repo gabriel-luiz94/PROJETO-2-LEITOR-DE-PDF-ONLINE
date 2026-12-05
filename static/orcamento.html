@@ -606,9 +606,8 @@
         /** Texto seguro para dentro de value="…" (aspas e & no ATIVO/DESCRIÇÃO quebravam a linha e perdiam o valor ao salvar). */
         const escAttr = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-        function criarLinhaExistente(r) {
-            const tr = document.createElement('tr');
-            tr.innerHTML =
+        function celulasDaLinha(r) {
+            return (
                 `<td><input type="text" class="cell-input" value="${escAttr(r.ativo)}"></td>` +
                 `<td><input type="text" class="cell-input" value="${escAttr(r.desc_ativo)}"></td>` +
                 `<td><input type="text" class="cell-input" value="${escAttr(r.componente)}"></td>` +
@@ -622,7 +621,12 @@
                 `<td><input type="text" class="cell-input" value="${escAttr(r.filtro)}"></td>` +
                 lvHTML(r.lv) +
                 arredHTML(r.arred) +
-                '<td style="text-align:center;"><button class="btn-del" onclick="this.closest(\'tr\').remove()" title="Excluir">Excluir</button></td>';
+                '<td style="text-align:center;"><button class="btn-del" onclick="this.closest(\'tr\').remove()" title="Excluir">Excluir</button></td>');
+        }
+
+        function criarLinhaExistente(r) {
+            const tr = document.createElement('tr');
+            tr.innerHTML = celulasDaLinha(r);
             return tr;
         }
 
@@ -634,7 +638,7 @@
         }
 
         let cargaSeq = 0;
-        async function carregarDados() {
+        async function carregarDados(cacheLocal = false) {
             const url = urlDados();
             if (!url) {
                 cargaSeq++;
@@ -644,36 +648,42 @@
             }
             const op = BaseStatus.iniciar('Carregando a base…'), minhaCarga = ++cargaSeq;
             try {
-                const res = await fetch(url);
+                const res = await fetch(cacheLocal ? url + '&cache_local=true' : url);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
-                if (minhaCarga !== cargaSeq) { op.ok(''); return; }
+                if (minhaCarga !== cargaSeq) return;
                 op.etapa(`Montando ${(data.dados || []).length} linha(s) na tela…`);
                 await new Promise(r => setTimeout(r, 0));                           // deixa a barra aparecer antes do trabalho pesado de montar a tabela
+                if (minhaCarga !== cargaSeq) return;
                 tbody.innerHTML = '';
                 if (data.dados && data.dados.length > 0) {
                     // monta em lotes: a tela responde (e a barra de status anda) mesmo com milhares de linhas
-                    const LOTE = 300, total = data.dados.length;
+                    const LOTE = 500, total = data.dados.length;
+                    const linhas = document.createElement('tbody');
                     for (let i = 0; i < total; i += LOTE) {
                         if (minhaCarga !== cargaSeq) return;                        // outra carga (troca de projeto/aba) começou: esta para
-                        const frag = document.createDocumentFragment();
-                        data.dados.slice(i, i + LOTE).forEach(r => frag.appendChild(criarLinhaExistente(r)));
-                        tbody.appendChild(frag);
+                        const html = data.dados.slice(i, i + LOTE).map(r => '<tr>' + celulasDaLinha(r) + '</tr>').join('');
+                        linhas.insertAdjacentHTML('beforeend', html);
                         if (i + LOTE < total) { op.etapa(`Montando linhas… ${Math.min(i + LOTE, total)} de ${total}`); await new Promise(r => setTimeout(r, 0)); }
                     }
+                    tbody.replaceChildren(...linhas.children);
                 } else {
                     const msg = visaoAtual === 'genericas'
                         ? 'Nenhuma linha comum a todos os projetos.'
                         : visaoAtual === 'nao_reconhecido'
                         ? 'Nenhuma linha com projeto não reconhecido — tudo certo.'
-                        : `Nenhuma linha cadastrada para "${projetoAtual}" ainda.`;
+                        : `Nenhuma linha cadastrada para "${escAttr(projetoAtual)}" ainda.`;
                     tbody.innerHTML = `<tr><td colspan="13" style="text-align:center; padding:35px; color:var(--text-secondary);">${msg}</td></tr>`;
                 }
                 referenciaLinhas = JSON.stringify(linhasEditaveis());
                 op.ok(data.dados && data.dados.length ? `${data.dados.length} linha(s) carregada(s)` : 'Pronto');
             } catch(e) {
+                if (minhaCarga !== cargaSeq) return;
                 op.erro('Erro ao carregar a base.');
                 console.error(e);
                 tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:35px; color:#f87171;">Erro ao carregar dados da base.</td></tr>';
+            } finally {
+                if (minhaCarga !== cargaSeq) op.ok('');
             }
         }
 
@@ -1067,7 +1077,7 @@
         });
         BaseGrade.iniciar({ tbody });
         const ehAdmin = () => localStorage.getItem('is_admin') === 'true';
-        const recarregarBase = async () => { BaseFicha.invalidar(); await carregarDados(); };
+        const recarregarBase = async () => { BaseFicha.invalidar(); await carregarDados(true); };
         BaseFicha.iniciar({ tbody, barra: document.getElementById('barra-pesquisa'), projeto: () => projetoAtual, visao: () => visaoAtual, admin: ehAdmin, recarregar: recarregarBase });
         // TASK-147: cadastro rápido — as linhas geradas entram no fim da tabela do projeto (depois: Salvar Alterações / Sincronizar)
         BaseCadastro.iniciar({

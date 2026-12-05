@@ -109,10 +109,18 @@ def _virgulas_de_topo(texto):
     return pos
 
 
+_DECIMAL_COMPOSTO = re.compile(r"[0-9]+\s*\*")
+
+
 def separar_apelidos(texto):
     """"DT11/300, 11300D" → ("DT11/300", ["11300D"]). A vírgula DENTRO de parênteses continua separando parâmetros."""
     t = str(texto if texto is not None else "")
     cortes = _virgulas_de_topo(t)
+    if cortes and ":=" in t:
+        composto = _achar_composto(t)
+        if composto != -1:
+            cortes = [i for i in cortes if not (i > composto and t[i - 1].isascii() and t[i - 1].isdigit()
+                                                and _DECIMAL_COMPOSTO.match(t, i + 1))]
     if not cortes:
         return t.strip(), []
     partes, ini = [], 0
@@ -1196,6 +1204,7 @@ def _validar_compostos(linhas, analises, erros):
         for ap in a["apelidos"]:
             existentes.setdefault(ap, True)
     declaradas = {(_escopo(l), a["base"]) for n, l, a in analises if a["tipo"] != "composto"}
+    nomes_declarados = {base for _, base in declaradas}
     nomes_comp, grafo = {}, {}
     for n, l, a in compostos:
         existentes[a["base"]] = True
@@ -1206,7 +1215,7 @@ def _validar_compostos(linhas, analises, erros):
         if a.get("cabecalho") is None:
             return False
         esc = _escopo(l)
-        return (esc, a["base"]) in declaradas or ("", a["base"]) in declaradas or (esc == "" and any(b == a["base"] for _, b in declaradas))
+        return (esc, a["base"]) in declaradas or ("", a["base"]) in declaradas or (esc == "" and a["base"] in nomes_declarados)
 
     for n, l, a in compostos:
         cel = (l.get("ativo") or "").strip()
@@ -1217,7 +1226,7 @@ def _validar_compostos(linhas, analises, erros):
         if chave in nomes_comp:
             erros.append(f"Linha {n}: ativo composto '{a['base']}{'(' + a['cabecalho'] + ')' if grupo else ''}' já foi definido na linha {nomes_comp[chave]}.")
         nomes_comp.setdefault(chave, n)
-        if not grupo and any(x["tipo"] != "composto" and x["base"] == a["base"] and _escopo(xl) == _escopo(l) for _, xl, x in analises):
+        if not grupo and (_escopo(l), a["base"]) in declaradas:
             erros.append(f"Linha {n}: '{a['base']}' já existe como ativo da base; o composto precisa de outro nome.")
         if a.get("cabecalho") is not None:
             if grupo and not a["condicoes"]:

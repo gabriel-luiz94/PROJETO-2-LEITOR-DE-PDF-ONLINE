@@ -242,3 +242,25 @@ def test_publicacao_comum_continua_guardando_lista_simples(db):
     pub.publicar(ADMIN, "PE", "OUTRO", [L("OUTRO", "O", "9", "x", 5)], sb=None)
     ant = pub._anterior("PE", "OUTRO")
     assert ant[3] == [] and ant[0][0]["fator_i"] == 1
+
+
+def test_publicacao_consulta_indice_remoto_so_uma_vez_e_devolve_versao(db, monkeypatch):
+    nuvem = Nuvem(BASE)
+    original = pub._da_nuvem
+    indices = []
+
+    def observar(sb, projeto, colunas="*"):
+        indices.append(colunas)
+        return original(sb, projeto, colunas)
+
+    monkeypatch.setattr(pub, "_da_nuvem", observar)
+    novas = [L("OUTRO", "O", "9", "x", 4)]
+    inicial = pub.versao("PE", "OUTRO")["assinatura"]
+    p = pub.previa("PE", "OUTRO", novas)
+    assert not p["erros"] and p["linhas"][0]["fator_i"] == 4 and not indices
+    publicado = pub.publicar(ADMIN, "PE", "OUTRO", novas, esperada=inicial, sb=nuvem)
+    assert indices == ["id,ativo,projeto"]
+    assert publicado["assinatura"] == pub.versao("PE", "OUTRO", sb=nuvem)["assinatura"]
+    with pytest.raises(pub.ErroPublicacao) as e:
+        pub.publicar(ADMIN, "PE", "OUTRO", novas, esperada=inicial, sb=nuvem)
+    assert e.value.status == 409

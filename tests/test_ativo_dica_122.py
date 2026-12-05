@@ -78,3 +78,16 @@ def test_ligacao_na_tela():
     assert "window.AtivoDica.iniciar" in js and "carregarBase" in js
     dica = open(MODULO, encoding="utf-8").read()
     assert "#body-outros .inp-ativo, #body-outros-vazio .inp-ativo-vazio" in dica          # só a tabela Outros
+
+
+def test_opcoes_priorizam_ponto_e_mantem_padrao_sem_repetir():
+    opcoes = _js(
+        "D.opcoesParametro(e)",
+        {"valores": ["A70P", "A185P"], "padrao": "S04",
+         "local": {"valores": [{"valor": "a70p", "detalhe": "MT"}]}},
+    )
+    assert [o["v"] for o in opcoes] == ["a70p", "A185P", "S04"]
+    assert opcoes[0]["doPoste"] and opcoes[0]["detalhe"] == "MT"
+    assert opcoes[-1]["padrao"]
+    sem_cabos = _js("D.opcoesParametro(e)", {"valores": ["A185P"], "padrao": "S04", "local": {"valores": []}})
+    assert [o["v"] for o in sem_cabos] == ["A185P", "S04"]

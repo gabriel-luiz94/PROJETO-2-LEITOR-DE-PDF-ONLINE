@@ -6,6 +6,10 @@
 
 ---
 
+## Edição de ativos em bases grandes · TASK-298
+
+A edição de ativos preserva as vírgulas das chamadas a outros ativos e distingue a vírgula decimal do apelido. A revisão usa uma única avaliação. Simular o cálculo é uma ação opcional. A publicação compara a versão com o Supabase e consulta uma vez o índice do projeto. O recarregamento após publicar usa o banco local atualizado. [TASK-298](tasks/TASK-298-05-12-2026.md).
+
 ## Abertura de obras do nanoCAD · TASK-297
 
 Ao usar **Abrir no OrçaCore** no plugin com o aplicativo na página inicial, a janela abre o Resumo com a obra pendente. Se o Resumo já estiver aberto, o aplicativo tenta entregar a obra à página sem recarregá-la. O fluxo tem testes automatizados. A validação no WebView2 com o nanoCAD fica pendente.
@@ -22,7 +26,11 @@ Dentro de cada seção, LM vem antes de LV. Os parâmetros (entre parênteses) s
 
 ## Sugestões de parâmetros pelo poste · TASK-296
 
-A opção global **Usar dados do poste** no Resumo limita as sugestões de parâmetros de rede ao ponto da linha, inclusive cabos fictícios. Funciona no balão e na dica ao digitar. [TASK-296](tasks/TASK-296-04-12-2026.md).
+A opção global **Usar dados do poste** no Resumo mostra primeiro os valores compatíveis do ponto, inclusive cabos fictícios, e depois as opções da base. Funciona no balão e na dica ao digitar. [TASK-296](tasks/TASK-296-04-12-2026.md).
+
+Os cabeçalhos `@P…` do Resumo usam azul e operação `F`. O botão no primeiro cabeçalho de cada grade seleciona todas as suas linhas, incluindo as ocultas.
+
+Em 2026-12-05, a confirmação com **Enter** passou a devolver o foco ao avançar no balão de parâmetros. As setas e a digitação ficam disponíveis no próximo parâmetro, como ao navegar com **Tab**.
 
 ## Nomes dos arquivos exportados no Resultado · TASK-295
 
@@ -929,7 +937,7 @@ Próximo passo natural, se o usuário quiser mais cobertura: as regras RN-03 a R
 
 **Data:** 2026-12-05
 
-**Motivo:** Abertura de obras pela janela inicial e distribuição do plugin 0.19.13.
+**Motivo:** Edição e publicação de ativos em bases grandes e abertura de obras pela janela inicial.
 
 **Data:** 2026-11-24
 

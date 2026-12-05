@@ -19,9 +19,9 @@
 
     /** Texto dentro dos parênteses do ATIVO (a condição do grupo / os parâmetros), sem apelidos; '' se não houver. */
     function condicaoDe(celula) {
-        const principal = AP.separarApelidos(String(celula || ''))[0];
-        const comp = principal.indexOf(':=');
-        const cab = comp === -1 ? principal : principal.slice(0, comp);
+        const texto = T(celula), comp = AP.acharComposto(texto);
+        const cab = comp === -1 ? AP.separarApelidos(texto)[0] : texto.slice(0, comp).trim();
+        if (AP.literalDe(cab) !== null) return '';
         const a = cab.indexOf('('), b = cab.lastIndexOf(')');
         return a !== -1 && b > a ? cab.slice(a + 1, b).trim() : '';
     }

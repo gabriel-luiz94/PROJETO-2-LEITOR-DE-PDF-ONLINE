@@ -255,7 +255,21 @@
         return String(texto == null ? '' : texto).replace(/([^\s,(])\(\s*\)/g, '$1');
     }
 
-    const api = { contextoDoParentese, construirContexto, dica, completarParenteses, parametroAtual, valoresDoAtual, planoDeInsercao,
+    /** Sugestões compatíveis do ponto, seguidas pelos valores da base, sem repetir. */
+    function opcoesParametro(p) {
+        const opcoes = (p.local?.valores || []).map(o => ({ v: o.valor, doPoste: true, detalhe: o.detalhe }));
+        const vistos = new Set(opcoes.map(o => String(o.v).toUpperCase()));
+        const valores = p.padrao == null ? p.valores : [...p.valores, p.padrao];
+        for (const v of valores) {
+            const chave = String(v).toUpperCase();
+            if (!vistos.has(chave)) { vistos.add(chave); opcoes.push({ v }); }
+        }
+        const padrao = p.padrao == null ? null : String(p.padrao).toUpperCase();
+        for (const o of opcoes) o.padrao = String(o.v).toUpperCase() === padrao;
+        return opcoes;
+    }
+
+    const api = { opcoesParametro, contextoDoParentese, construirContexto, dica, completarParenteses, parametroAtual, valoresDoAtual, planoDeInsercao,
         grupoDoCursor, partesDoConteudo, lerPedido, parametrosEditaveis, parametroSobOCursor, valoresEscritos, aplicarValor, fecharParenteseRecemAberto, limparParentesesVazios };
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
@@ -315,10 +329,14 @@
         const p = parametrosEditaveis(d).find(x => x.nome.toUpperCase() === N);
         if (!p) return [];
         const digitado = String((valoresEscritos(input.value, input.selectionStart, d) || {})[N] || '').trim().toUpperCase();
-        const todos = p.local ? p.local.valores.map(o => o.valor) : p.valores.slice();
+        const opcoes = opcoesParametro(p), todos = opcoes.map(o => o.v);
         if (!digitado || todos.some(v => String(v).toUpperCase() === digitado)) return todos;
-        const ini = todos.filter(v => String(v).toUpperCase().startsWith(digitado)), inc = todos.filter(v => !String(v).toUpperCase().startsWith(digitado) && String(v).toUpperCase().includes(digitado));
-        return ini.concat(inc);
+        const filtrar = valores => {
+            const ini = valores.filter(v => String(v).toUpperCase().startsWith(digitado));
+            const inc = valores.filter(v => !String(v).toUpperCase().startsWith(digitado) && String(v).toUpperCase().includes(digitado));
+            return ini.concat(inc);
+        };
+        return filtrar(opcoes.filter(o => o.doPoste).map(o => o.v)).concat(filtrar(opcoes.filter(o => !o.doPoste).map(o => o.v)));
     }
 
     /** Grava (ou tira) o valor de um parâmetro pelo nome e deixa o cursor no fim dele. Devolve o plano (ou null). */
@@ -410,24 +428,27 @@
                         st.valorI = igual >= 0 ? igual : (vis.length ? 0 : vis.length);                  // sem valor que case: a linha "digitar" (a última)
                     }
                     if (st && st.valorI !== null && st.valorI > vis.length) st.valorI = null;
+                    const opcoes = new Map(opcoesParametro(p).map(o => [o.v, o]));
+                    const tituloLista = texto => {
+                        const el = doc.createElement('div'); el.className = 'dp-mask'; el.textContent = texto; caixa.appendChild(el);
+                    };
+                    if (p.local && !p.local.valores.length) tituloLista(p.local.mensagem);
+                    let grupo;
                     vis.forEach((v, k) => {
+                        const opcao = opcoes.get(v);
+                        const titulo = opcao.doPoste ? p.local.titulo : 'Opções da base';
+                        if (p.local && grupo !== titulo) { tituloLista(titulo); grupo = titulo; }
                         const it = doc.createElement('div'); it.className = 'dp-item' + (st && st.valorI === k ? ' sel' : '');
                         const vs = doc.createElement('span'); vs.className = 'dp-v'; vs.textContent = v; it.appendChild(vs);
                         const det = [];
-                        const doPoste = p.local?.valores.find(o => o.valor === v);
-                        if (doPoste?.detalhe) det.push(doPoste.detalhe);
-                        if (!p.local && p.padrao != null && String(p.padrao).toUpperCase() === String(v).toUpperCase()) det.push('padrão');
+                        if (opcao.detalhe) det.push(opcao.detalhe);
+                        if (opcao.padrao) det.push('padrão');
                         if (String(escritos[N] || '').toUpperCase() === String(v).toUpperCase()) det.push('escrito');
                         if (det.length) { const ds = doc.createElement('span'); ds.className = 'dp-d'; ds.textContent = det.join(' · '); it.appendChild(ds); }
                         it.addEventListener('click', () => { if (st) st.valorI = k; aceitar(input); });
                         caixa.appendChild(it);
                     });
-                    if (p.local) {
-                        if (vis.length === 0) {
-                            const vazio = doc.createElement('div'); vazio.className = 'dp-mask'; vazio.textContent = p.local.mensagem; caixa.appendChild(vazio);
-                        }
-                        return;
-                    }
+                    if (p.local && grupo !== 'Opções da base') tituloLista('Opções da base');
                     const dig = doc.createElement('div'); dig.className = 'dp-item dp-digitar' + (st && st.valorI === vis.length ? ' sel' : '');
                     const txtDigitado = String(escritos[N] || '').trim();
                     const dv = doc.createElement('span'); dv.className = 'dp-v'; dv.textContent = txtDigitado && !vis.some(v => String(v).toUpperCase() === txtDigitado.toUpperCase()) ? `✎ usar "${txtDigitado}"` : '✎ digitar outro valor…'; dig.appendChild(dv);
@@ -492,13 +513,13 @@
             if (!dentro(e) || e.ctrlKey || e.metaKey || e.altKey) return;
             const input = e.target;
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                const N = nomeAtual(input, dicaVez), local = parametrosEditaveis(dicaVez).find(p => p.nome.toUpperCase() === N)?.local;
-                const n = valoresVisiveis(input, dicaVez, N).length + (local ? 0 : 1);
+                const N = nomeAtual(input, dicaVez);
+                const n = valoresVisiveis(input, dicaVez, N).length + 1;
                 if (!N || !n) return;
                 e.preventDefault(); e.stopImmediatePropagation(); tocouTeclas = true;
                 st.auto = false;
                 st.valorI = st.valorI === null ? (e.key === 'ArrowDown' ? 0 : n - 1) : (st.valorI + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
-                if (!local && st.valorI === n - 1) { st.nome = N; st.manual = true; irParaParametro(input, dicaVez, N); }       // chegou na linha "digitar": o cursor vai para o fim do valor, é só escrever
+                if (st.valorI === n - 1) { st.nome = N; st.manual = true; irParaParametro(input, dicaVez, N); }       // chegou na linha "digitar": o cursor vai para o fim do valor, é só escrever
                 desenhar(input, dicaVez);
             } else if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault(); e.stopImmediatePropagation(); tocouTeclas = true;

@@ -128,6 +128,8 @@ No Resumo, a ação **Comparar** de Ler Projeto, Carregar Obra e Importar JSON u
 
 Ao receber uma obra do nanoCAD, o Resumo mostra Cabos e Outros. Localizar uma linha preserva a comparação. A Vinculação pode flutuar dentro do Resumo. [TASK-213](tasks/TASK-213-20-11-2026.md).
 
+Na Base de Orçamento, **Revisar** valida a edição e, para administradores, mostra o que muda na publicação. **Simular** executa um orçamento com o rascunho. A publicação consulta a versão na nuvem antes de substituir as linhas do ativo.
+
 Resultado e Base de Orçamento abrem em tela inteira e minimizam em abas no rodapé. No desktop, podem ser movidos para uma janela nativa dedicada. Montar Orçamento atualiza a visualização do Resultado na mesma sessão. [TASK-215](tasks/TASK-215-21-11-2026.md).
 
 Para garantir o mesmo preenchimento, **Ler projeto** no nanoCAD envia o mesmo DXF ao OrçaCore conectado. O motor do Leitor determina as linhas. O plugin acrescenta a associação com o desenho e os vínculos. [TASK-212](tasks/TASK-212-20-11-2026.md).
