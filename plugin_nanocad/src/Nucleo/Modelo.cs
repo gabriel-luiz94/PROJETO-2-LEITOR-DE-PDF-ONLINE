@@ -56,6 +56,7 @@ namespace OrcamentoNanoCAD.Nucleo
     public class LinhaDesenho
     {
         internal string RedeDaAnotacao;
+        internal string RedePeloTracado;
         public string Handle;
         public string Layer = "";
         public string Cor = "#000000";
@@ -221,6 +222,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public string FonteDxf, HashLeitor;
         public bool LeituraCadSuite;
         public bool LeituraCombinada;
+        public bool LeituraPorTracado;
         public bool IdentificarCerca;
         public bool RevisaoEmPontos { get { return Projeto == "081" && Modo == "ler"; } }
         public string Desenho = "";

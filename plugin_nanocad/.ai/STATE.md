@@ -3,6 +3,10 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin 0.19.13
+
+O quarto motor de Pernambuco combina CADSuite, Leitor DXF e o traçado dos cabos para conferir MT/BT e a operação dos vãos. A opção **Faixas por operação** envolve a nota e destaca a guia e o alvo. A marcação padrão continua selecionada inicialmente. As marcas de revisão saem ao fechar o painel, e as observações aparecem ao selecionar uma única linha. 🟡 Validar a interação no nanoCAD com o DWG aberto. [TASK-055](tasks/TASK-055-05-12-2026.md).
+
 ## Plugin 0.19.6
 
 A leitura dos vãos de Pernambuco compara a operação com o retângulo, a divisória e o X da anotação. Postes e cabos têm o editor de campos e um botão **Ver vínculos**. [TASK-054](tasks/TASK-054-04-12-2026.md).

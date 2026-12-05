@@ -128,7 +128,7 @@ namespace OrcamentoNanoCAD.Nucleo
             foreach (LinhaDesenho l in d.Linhas)
             {
                 if (l.Pontos.Count < 2) continue;
-                string tipo = l.Leader ? null : l.RedeDaAnotacao ?? cfg.ClassificarRede(l.Layer, l.Cor);
+                string tipo = l.Leader ? null : l.RedeDaAnotacao ?? l.RedePeloTracado ?? cfg.ClassificarRede(l.Layer, l.Cor);
                 if (tipo != null) { Rede r = new Rede(); r.L = l; r.Tipo = tipo; redes.Add(r); }
                 else if (l.Leader) { ctx.Guias.Add(l.Pontos); _layerDaGuia[l.Pontos] = l.Layer; }      // LEADER/MLEADER: sempre guia, de qualquer tamanho
                 else if (cfg.PodeSerGuia(l.Layer) && !Fechada(l.Pontos) && Geometria.Comprimento(l.Pontos) <= cfg.GuiaMaxAlturas * ctx.H)

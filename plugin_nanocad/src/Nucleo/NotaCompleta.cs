@@ -45,7 +45,8 @@ namespace OrcamentoNanoCAD.Nucleo
             return t >= 0.15 && t <= 0.85 && u >= 0.15 && u <= 0.85;
         }
 
-        public static Dictionary<TextoDesenho, string> Operacoes(DesenhoBruto nota, IList<TextoDesenho> textos, Func<TextoDesenho, Ponto> posicao = null)
+        public static Dictionary<TextoDesenho, string> Operacoes(DesenhoBruto nota, IList<TextoDesenho> textos,
+            Func<TextoDesenho, Ponto> posicao = null, HashSet<TextoDesenho> bolaoSimples = null)
         {
             var saida = new Dictionary<TextoDesenho, string>();
             if (nota == null || textos.Count == 0) return saida;
@@ -88,6 +89,7 @@ namespace OrcamentoNanoCAD.Nucleo
                     Math.Min(l[0].X, l[1].X) >= balao[0] - h &&
                     Math.Max(l[0].X, l[1].X) <= balao[2] + h);
                 saida[texto] = divisoria != null && p.Y < divisoria[0].Y ? "M" : "I";
+                if (divisoria == null && bolaoSimples != null) bolaoSimples.Add(texto);
             }
 
             return saida;

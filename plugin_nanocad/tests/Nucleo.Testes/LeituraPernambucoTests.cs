@@ -222,26 +222,105 @@ namespace OrcamentoNanoCAD.Testes
             Assert.Equal("manual", cabo.Str("vinculoOrigem"));
         }
 
-        [Fact]
-        public void Cor_preta_sem_bolha_na_layer_neutra_mantem_o_vao_existente()
+        [Theory]
+        [InlineData("0")]
+        [InlineData("POSTE_EXISTENTE")]
+        public void Cor_preta_sem_bolha_mantem_o_vao_existente(string layer)
         {
             var regras = Apoio.Pernambuco;
             var trecho = Linha("21", new Ponto(0, 0), new Ponto(23, 0));
             trecho.Layer = "REDE_MT";
             trecho.Cor = new CorBruta { Metodo = "aci", Aci = 1 };
-            var nota = Texto("22", "3xA185P(7,94)-13,8kV 23 m", 10, 3, "0");
+            var nota = Texto("22", "3xA185P(7,94)-13,8kV 23 m", 10, 3, layer);
             var bruto = new DesenhoBruto { Entidades = { trecho, nota } };
             var desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
             desenho.Postes.AddRange(new[] { new PosteDesenho { Handle = "A" }, new PosteDesenho { Handle = "B", X = 23 } });
             var oficiais = LeitorProjeto.ClassificarTextos(desenho.Textos, regras);
             Assert.Equal("I", Assert.Single(oficiais).R.Operacao);
 
-            Obra obra = LeituraCadSuite.Ler(bruto, desenho, regras, null, oficiais);
+            Obra obra = LeituraCadSuite.Ler(bruto, desenho, regras, null, oficiais, porTracado: true);
 
             Vao vao = Assert.Single(obra.Vaos, v => v.TemAnotacao);
             Assert.Equal("F", vao.Operacao);
             Assert.Equal(23, vao.Metros);
             Assert.Contains(vao.Mensagens, m => m.Contains("ausência do retângulo"));
+            Assert.True(ObraArquivo.Ler(ObraArquivo.Gerar(obra, DateTime.UnixEpoch), regras).LeituraPorTracado);
+        }
+
+        [Theory]
+        [InlineData(false, 26, true)]
+        [InlineData(true, 26, false)]
+        [InlineData(false, 42, false)]
+        public void Handle_antigo_recupera_a_nota_inteira_apenas_com_tracado_compativel_unico(bool ambiguo, double comprimento, bool recuperado)
+        {
+            var regras = Apoio.Pernambuco;
+            var mt = Linha("10", new Ponto(0, 0), new Ponto(comprimento, 0));
+            mt.Layer = "CABO_MT";
+            var bt = Linha("20", new Ponto(0, 0.2), new Ponto(26, 0.2));
+            bt.Layer = "REDE_BT";
+            bt.Cor = new CorBruta { Metodo = "aci", Aci = 3 };
+            var retirar = Texto("11", "3xC25-13,8kV", 12, 5, "0");
+            var reaplicar = Texto("12", "3xC25-13,8kV", 12, 8, "POSTE_REAPLICANDO");
+            var metros = Texto("13", "26 m", 12, 3, "0");
+            var balao = Linha("14", new Ponto(10, 7), new Ponto(24, 7), new Ponto(24, 11), new Ponto(10, 11), new Ponto(10, 7));
+            var divisoria = Linha("15", new Ponto(10, 9), new Ponto(24, 9));
+            var x1 = Linha("16", new Ponto(10, 4), new Ponto(21, 6));
+            var x2 = Linha("17", new Ponto(10, 6), new Ponto(21, 4));
+            var guia = Linha("18", new Ponto(12, 5), new Ponto(11, 0));
+            foreach (EntidadeBruta e in new[] { retirar, reaplicar, metros, balao, divisoria, x1, x2, guia })
+                e.CadSuite = new JObj().Set("PROGRAMA", "CADSUITE NEOENERGIA").Set("HANDLE", "ANTIGO")
+                    .Set("PAPEL", e == guia ? "LINHA" : "ANOTACAO");
+            var bruto = new DesenhoBruto { Entidades = { mt, bt, retirar, reaplicar, metros, balao, divisoria, x1, x2, guia } };
+            if (ambiguo)
+            {
+                var outro = Linha("30", new Ponto(0, -0.2), new Ponto(26, -0.2));
+                outro.Layer = "CABO_MT";
+                bruto.Entidades.Add(outro);
+            }
+            var desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
+            var obra = LeituraCadSuite.Ler(bruto, desenho, regras, null, LeitorProjeto.ClassificarTextos(desenho.Textos, regras), porTracado: true);
+            if (!recuperado)
+            {
+                Assert.DoesNotContain(obra.Vaos, v => v.LinhaHandle == "10" || v.LinhaHandle == "30");
+                return;
+            }
+            Vao vao = Assert.Single(obra.Vaos, v => v.TemAnotacao);
+            Assert.Equal("10", vao.LinhaHandle);
+            Assert.Equal("M", vao.Operacao);
+            Assert.Equal(26, vao.Metros);
+            Assert.Contains("11:0", vao.FontesMontagem);
+            Assert.Contains(vao.Mensagens, m => m.Contains("A guia confirmou o traçado 10"));
+        }
+
+        [Fact]
+        public void Leitura_por_tracado_distingue_substituicao_e_preserva_as_duas_operacoes()
+        {
+            var rede = Linha("10", new Ponto(0, 0), new Ponto(26, 0));
+            rede.Layer = "CABO_MT";
+            rede.Cor = new CorBruta { Metodo = "aci", Aci = 1 };
+            rede.TipoLinha = "TRACEJADA";
+            var bal = Linha("11", new Ponto(9, 5), new Ponto(23, 5), new Ponto(23, 9),
+                new Ponto(9, 9), new Ponto(9, 5));
+            var nota = Texto("12", "3xC25-13,8kV", 12, 7);
+            var bruto = new DesenhoBruto { Entidades = { rede, bal, nota } };
+            var desenho = MontadorDesenho.Montar(bruto, Apoio.Pernambuco.Leitura);
+            LeituraTracadoPernambuco.ConfigurarRede(desenho, Apoio.Pernambuco.Leitura);
+            Assert.Equal("MT", Assert.Single(desenho.Linhas, l => l.Handle == "10").RedePeloTracado);
+            Assert.Null(Assert.Single(desenho.Linhas, l => l.Handle == "11").RedePeloTracado);
+
+            var instalar = new Vao { Numero = "V1", LinhaHandle = "10", TextoHandle = "12", MarcaOperacao = "I", Operacao = "I",
+                Tipo = "MT", AtivoLido = "3xC25-13,8kV 26 m" };
+            var remover = new Vao { Numero = "V1.1", IrmaoDe = "V1", LinhaHandle = "10", MarcaOperacao = "R", Operacao = "R",
+                Tipo = "MT", AtivoLido = "3xS04-13,8kV 26 m" };
+            var obra = new Obra { Vaos = { instalar, remover } };
+            LeituraTracadoPernambuco.Conferir(obra, bruto, desenho);
+            Assert.All(obra.Vaos, v => Assert.Contains(v.MensagensFixas, m => m.Contains("substituição no vão")));
+            Assert.Equal(new[] { "I", "R" }, obra.Vaos.Select(v => v.Operacao));
+
+            bruto.Entidades.Add(Linha("13", new Ponto(9, 6), new Ponto(23, 6)));
+            foreach (Vao v in obra.Vaos) v.MensagensFixas.Clear();
+            LeituraTracadoPernambuco.Conferir(obra, bruto, desenho);
+            Assert.All(obra.Vaos, v => Assert.DoesNotContain(v.MensagensFixas, m => m.Contains("substituição no vão")));
         }
 
         [Fact]

@@ -53,7 +53,8 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         /// <summary>Registra o alvo da guia antes da associação por raio e aplica o padrão gráfico da nota às linhas reconhecidas.</summary>
-        internal static List<TextoLido> Preparar(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, List<TextoLido> oficiais, bool exigirVisibilidade = false, bool identificarCerca = false)
+        internal static List<TextoLido> Preparar(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, List<TextoLido> oficiais,
+            bool exigirVisibilidade = false, bool identificarCerca = false, bool porTracado = false)
         {
             if (identificarCerca) CercasLeitura.Juntar(desenho, oficiais);
             var ocultos = bruto.Entidades.Where(e => e.Invisivel).ToList();
@@ -140,8 +141,8 @@ namespace OrcamentoNanoCAD.Nucleo
                     {
                         string nivel = LeitorProjeto.NivelDoTexto(t.Texto);
                         var alvo = guias.SelectMany(g => desenho.Linhas.Where(l => l.Pontos.Count >= 2 && l.Handle != balao.Handle &&
-                                !l.Leader && regras.Leitura.ClassificarRede(l.Layer, l.Cor) != null &&
-                                (nivel == null || regras.Leitura.ClassificarRede(l.Layer, l.Cor) == nivel))
+                                !l.Leader && (l.RedePeloTracado ?? regras.Leitura.ClassificarRede(l.Layer, l.Cor)) != null &&
+                                (nivel == null || (l.RedePeloTracado ?? regras.Leitura.ClassificarRede(l.Layer, l.Cor)) == nivel))
                             .Select(l => new { Guia = g, Linha = l, Dist = Geometria.Projetar(g.Last(), l.Pontos).Distancia }))
                             .Where(x => x.Dist <= h).OrderBy(x => x.Dist).FirstOrDefault();
                         if (alvo != null) Fixar(lido.T, alvo.Linha.Handle, alvo.Guia);
@@ -167,7 +168,7 @@ namespace OrcamentoNanoCAD.Nucleo
             }
             if (oficiais != null && !exigirVisibilidade)
                 ConferirVaosDocumentados(bruto, nativos, lidos, posicao);
-            LerVinculosPorHandle(bruto, desenho, regras, nativos, lidos, posicao);
+            LerVinculosPorHandle(bruto, desenho, regras, nativos, lidos, posicao, porTracado);
             var diagonais = linhas.Where(e => e.Pontos.Count == 2 && e.NotaDaGuia == null &&
                 Math.Abs(e.Pontos[0].X - e.Pontos[1].X) > 1e-6 && Math.Abs(e.Pontos[0].Y - e.Pontos[1].Y) > 1e-6)
                 .Select(e => new { Linha = e, Caixa = Limites(e.Pontos) }).ToList();
@@ -188,28 +189,34 @@ namespace OrcamentoNanoCAD.Nucleo
                         l.R.Operacao = ((l.R.Operacao ?? "").StartsWith("*", StringComparison.Ordinal) ? "*" : "") + "R";
                     }
                 }
+                string camada = LeituraCadSuite.OperacaoDaLayer(l.T.Layer);
                 if (l.R.Entidade != "CABO")
                 {
                     l.R.Ativo = SemMetadados(l.R.Ativo);
-                    if (l.T.AlvoLeitura == null && LeituraCadSuite.OperacaoDaLayer(l.T.Layer) == "F") l.R.Operacao = "F";
+                    if (l.T.AlvoLeitura == null && camada == "F") l.R.Operacao = "F";
                 }
                 if (l.MarcaOperacao == null && (l.R.Operacao ?? "").TrimStart('*') == "I" &&
-                    LeituraCadSuite.OperacaoDaLayer(l.T.Layer) == null)
+                    (camada == null || (porTracado && camada == "F")))
                 {
                     l.R.Operacao = "F";
-                    l.AvisoOperacao = "Pernambuco: operação I → F por ausência do retângulo de instalação e de layer de instalação. Confira a nota no desenho.";
+                    l.AvisoOperacao = camada == "F"
+                        ? "Pernambuco: operação I → F pela layer de existente e ausência do retângulo de instalação. Confira a nota no desenho."
+                        : "Pernambuco: operação I → F por ausência do retângulo de instalação e de layer de instalação. Confira a nota no desenho.";
                 }
             }
             return lidos.Where(l => EhAnotacao(l.R.Ativo)).ToList();
         }
 
         private static void LerVinculosPorHandle(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, List<TextoDesenho> nativos,
-            List<TextoLido> lidos, Func<TextoDesenho, Ponto> posicao)
+            List<TextoLido> lidos, Func<TextoDesenho, Ponto> posicao, bool porTracado)
         {
             var textos = nativos.ToLookup(t => t.Handle, StringComparer.OrdinalIgnoreCase);
             var linhas = desenho.Linhas.Where(l => !l.Leader && l.Pontos.Count >= 2).ToLookup(l => l.Handle, StringComparer.OrdinalIgnoreCase);
             var alvos = bruto.Entidades.Where(e => !e.Invisivel && LeituraCadSuite.Campo(e, "GUID").Length == 0)
                 .ToLookup(e => e.Handle, StringComparer.OrdinalIgnoreCase);
+            var handlesExistentes = new HashSet<string>(bruto.Entidades.Select(e => e.Handle), StringComparer.OrdinalIgnoreCase);
+            var redes = linhas.SelectMany(g => g).Where(l => alvos[l.Handle].Any(e => LeituraCadSuite.Campo(e, "PAPEL").Length == 0))
+                .ToLookup(l => NivelDoTracado(l, regras.Leitura));
             var porTexto = lidos.ToLookup(l => l.T.Handle, StringComparer.OrdinalIgnoreCase);
             var grupos = bruto.Entidades.Where(e => !e.Invisivel && LeituraCadSuite.Campo(e, "GUID").Length == 0 &&
                 LeituraCadSuite.Campo(e, "PROGRAMA").StartsWith("CADSUITE NEOENERGIA", StringComparison.OrdinalIgnoreCase) &&
@@ -218,13 +225,14 @@ namespace OrcamentoNanoCAD.Nucleo
             foreach (var grupo in grupos)
             {
                 EntidadeBruta alvo = alvos[grupo.Key].FirstOrDefault();
-                if (alvo == null) continue;
+                bool recuperar = porTracado && alvo == null && !handlesExistentes.Contains(grupo.Key);
+                if (alvo == null && !recuperar) continue;
                 var notas = grupo.Where(e => LeituraCadSuite.Campo(e, "PAPEL") == "ANOTACAO").ToList();
                 var trechos = grupo.Where(e => LeituraCadSuite.Campo(e, "PAPEL") == "LINHA" && e.Pontos.Count >= 2).ToList();
                 var anotacoes = notas.SelectMany(e => textos[e.Handle]).ToList();
                 var baloes = notas.Where(e => e.Pontos.Count >= 4 && e.Pontos[0].Dist(e.Pontos.Last()) < 1e-6)
                     .Select(e => Limites(e.Pontos)).ToList();
-                if (alvo.Tipo == "INSERT" && (alvo.Bloco ?? "").StartsWith("pg.Concreto.", StringComparison.OrdinalIgnoreCase))
+                if (alvo != null && alvo.Tipo == "INSERT" && (alvo.Bloco ?? "").StartsWith("pg.Concreto.", StringComparison.OrdinalIgnoreCase))
                 {
                     Ponto ponto = new Ponto(alvo.X, alvo.Y);
                     var associadas = anotacoes.Where(t => EhAnotacao(t.Texto) && LeitorProjeto.NivelDoTexto(t.Texto) == null)
@@ -239,26 +247,50 @@ namespace OrcamentoNanoCAD.Nucleo
                 }
 
                 LinhaDesenho linha = linhas[grupo.Key].FirstOrDefault();
-                if (linha == null) continue;
+                if (linha == null && !recuperar) continue;
                 var rotulos = anotacoes.Where(t => !Construtor.EhComprimento(t.Texto) && Anotacoes.EhNotacao(t.Texto) &&
                     Anotacoes.LerCabo(t.Texto).Codigo != null && LeitorProjeto.NivelDoTexto(t.Texto) != null).ToList();
                 var medidas = LeituraCadSuite.ComprimentosDosRotulos(anotacoes, rotulos);
-                var marcas = NotaCompleta.Operacoes(new DesenhoBruto { Entidades = notas }, rotulos, posicao);
+                var baloesSimples = new HashSet<TextoDesenho>();
+                var marcas = NotaCompleta.Operacoes(new DesenhoBruto { Entidades = notas }, rotulos, posicao, baloesSimples);
+                var guiasRecuperadas = new Dictionary<TextoDesenho, List<Ponto>>();
+                if (recuperar)
+                {
+                    string[] niveis = rotulos.Select(t => LeitorProjeto.NivelDoTexto(t.Texto)).Distinct().ToArray();
+                    if (niveis.Length != 1 || trechos.Count == 0) continue;
+                    var comprimentos = rotulos.Select(t => MapaManual.MetrosDoTexto(t.Texto) ?? medidas(t))
+                        .Where(m => m.HasValue).Select(m => m.Value).Distinct().ToList();
+                    var candidatos = redes[niveis[0]].Where(l => MetragemCompativel(l, comprimentos, regras.Leitura.ToleranciaMetros))
+                        .Select(l => new { Linha = l, Guias = rotulos.Select(t => new { Texto = t,
+                        Guia = GuiaPorHandle(trechos, t, baloes, p => Geometria.Projetar(p, l.Pontos).Distancia) })
+                        .Where(x => x.Guia != null).ToList() }).Where(x => x.Guias.Count > 0).Take(2).ToList();
+                    if (candidatos.Count != 1) continue;
+                    linha = candidatos[0].Linha;
+                    guiasRecuperadas = candidatos[0].Guias.ToDictionary(g => g.Texto, g => g.Guia);
+                }
+                bool tracejada = recuperar && alvos[linha.Handle].Any(e => LeituraTracadoPernambuco.EhTracejado(e.TipoLinha));
                 foreach (TextoDesenho t in rotulos)
                 {
                     string nivel = LeitorProjeto.NivelDoTexto(t.Texto);
                     string rede = linha.RedeDaAnotacao ?? regras.Leitura.ClassificarRede(linha.Layer, linha.Cor);
                     if (rede != null && rede != nivel) continue;
-                    var guia = GuiaPorHandle(trechos, t, baloes, p => Geometria.Projetar(p, linha.Pontos).Distancia);
+                    List<Ponto> guia;
+                    string marca;
+                    marcas.TryGetValue(t, out marca);
+                    if (!recuperar) guia = GuiaPorHandle(trechos, t, baloes, p => Geometria.Projetar(p, linha.Pontos).Distancia);
+                    else if (!guiasRecuperadas.TryGetValue(t, out guia))
+                        guia = guiasRecuperadas.Where(g => MesmaIntervencao(t, g.Key, marcas, baloesSimples, tracejada))
+                            .Select(g => g.Value).FirstOrDefault();
                     if (guia == null) continue;
 
                     linha.RedeDaAnotacao = nivel;
                     Fixar(t, linha.Handle, guia);
-                    string marca;
-                    marcas.TryGetValue(t, out marca);
                     string aviso;
                     string op = LeituraCadSuite.OperacaoDoVao(LeituraCadSuite.OperacaoDaLayer(t.Layer) ??
                         LeituraCadSuite.OperacaoDaLayer(linha.Layer), marca, true, out aviso) ?? "F";
+                    if (recuperar)
+                        aviso = (aviso == null ? "" : aviso + " ") + "Pernambuco: operação conferida pela linha guia. O XData aponta para " +
+                            grupo.Key + ", ausente do desenho. A guia confirmou o traçado " + linha.Handle + ".";
                     double? metros = MapaManual.MetrosDoTexto(t.Texto) ?? medidas(t);
                     lidos.RemoveAll(l => l.T.Handle == t.Handle && l.T.Parte == t.Parte);
                     lidos.Add(new TextoLido { T = t, MarcaOperacao = marca, AvisoOperacao = aviso,
@@ -266,6 +298,31 @@ namespace OrcamentoNanoCAD.Nucleo
                             Ativo = metros.HasValue ? Anotacoes.ComMetros(t.Texto, metros.Value) : t.Texto } });
                 }
             }
+        }
+
+        private static bool MesmaIntervencao(TextoDesenho a, TextoDesenho b, Dictionary<TextoDesenho, string> marcas,
+            HashSet<TextoDesenho> baloesSimples, bool tracejada)
+        {
+            string opA, opB;
+            if (!marcas.TryGetValue(a, out opA) || !marcas.TryGetValue(b, out opB)) return false;
+            if ((opA == "M" && opB == "R") || (opA == "R" && opB == "M"))
+                return string.Equals(MapaManual.SemMetragem(a.Texto), MapaManual.SemMetragem(b.Texto), StringComparison.OrdinalIgnoreCase);
+            return tracejada && ((opA == "R" && baloesSimples.Contains(b)) || (opB == "R" && baloesSimples.Contains(a)));
+        }
+
+        private static bool MetragemCompativel(LinhaDesenho linha, List<double> comprimentos, double tolerancia)
+        {
+            if (comprimentos.Count == 0) return true;
+            double medido = Geometria.Comprimento(linha.Pontos);
+            // Com um HANDLE ausente, a guia pode tocar uma linha que atravessa vários vãos.
+            return comprimentos.All(m => Math.Abs(m - medido) <= (tolerancia > 0 ? tolerancia : Math.Max(2, m * 0.1)));
+        }
+
+        private static string NivelDoTracado(LinhaDesenho linha, ConfigLeitura leitura)
+        {
+            string nivel = leitura.ClassificarRede(linha.Layer, linha.Cor);
+            if (nivel != null || leitura.TipoPelaLayer(linha.Layer) != null) return nivel;
+            return LeituraTracadoPernambuco.NivelDaLayerDeCabo(linha.Layer);
         }
 
         private static List<Ponto> GuiaPorHandle(IEnumerable<EntidadeBruta> trechos, TextoDesenho texto,

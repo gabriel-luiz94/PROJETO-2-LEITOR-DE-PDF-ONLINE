@@ -94,7 +94,7 @@ namespace OrcamentoNanoCAD
                     RegrasProjeto regras = RegrasFrescas(t.Regras, t.Projeto);
                     if (regras == null) return;
                     if (t.Escolha == Escolha.Leitura) { ConfigurarLeitura(s, regras); return; }
-                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras, t.LerCadSuite, t.LerCombinada, t.IdentificarCerca);
+                    if (t.Escolha == Escolha.Ler) Ler(s, false, regras.Codigo, null, regras, t.LerCadSuite, t.LerCombinada, t.IdentificarCerca, t.LerPorTracado);
                     else if (t.Escolha == Escolha.Construir) { s.Regras = regras; Construir(s, regras.Codigo); }
                 }
             });
@@ -188,7 +188,8 @@ namespace OrcamentoNanoCAD
             }
         }
 
-        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null, bool? cadsuite = null, bool? combinado = null, bool? identificarCerca = null)
+        private static void Ler(Sessao s, bool manterAjustes, string projeto, JObj escolhas = null, RegrasProjeto selecionadas = null,
+            bool? cadsuite = null, bool? combinado = null, bool? identificarCerca = null, bool? porTracado = null)
         {
             string codigo = projeto ?? (s.Obra != null && !string.IsNullOrEmpty(s.Obra.Projeto) ? s.Obra.Projeto : s.Regras.Codigo);
             RegrasProjeto regras = selecionadas ?? s.Regras;
@@ -198,6 +199,7 @@ namespace OrcamentoNanoCAD
             bool normalizarCercas = codigo == "081" && (identificarCerca ?? (antiga != null && antiga.IdentificarCerca));
             bool estruturada = cadsuite ?? (antiga != null && antiga.LeituraCadSuite);
             bool hibrida = estruturada && codigo == "081" && (combinado ?? (antiga != null && antiga.LeituraCombinada));
+            bool conferirTracado = hibrida && (porTracado ?? (antiga != null && antiga.LeituraPorTracado));
             JObj associacoes = escolhas ?? (manterAjustes && antiga != null ? antiga.Associacoes : null);
             DesenhoBruto bruto;
             Desenho d;
@@ -205,18 +207,19 @@ namespace OrcamentoNanoCAD
             Obra nova;
             if (estruturada)
             {
-                bruto = ExtratorDesenho.Ler(s.Doc, true, codigo == "081");
+                bruto = ExtratorDesenho.Ler(s.Doc, true, codigo == "081", conferirTracado);
                 d = MontadorDesenho.Montar(bruto, regras.Leitura);
                 string fonte = null;
                 JObj leitura = hibrida ? LerComMotorDxf(s, codigo, out fonte) : null;
                 if (hibrida && leitura == null) return;
                 textos = hibrida ? LeitorProjeto.TextosDoDxf(leitura, d) : null;
-                nova = LeituraCadSuite.Ler(bruto, d, regras, associacoes, textos, normalizarCercas);
+                nova = LeituraCadSuite.Ler(bruto, d, regras, associacoes, textos, normalizarCercas, conferirTracado);
                 if (hibrida)
                 {
                     nova.FonteDxf = fonte;
                     nova.HashLeitor = leitura.Str("regras_leitor");
-                    Aplicacao.Msg("Pernambuco (081) · identificação CADSUITE e conferência pelo Leitor DXF do OrçaCore.");
+                    Aplicacao.Msg(conferirTracado ? "Pernambuco (081) · CADSUITE, Leitor DXF, cor e tipo de linha."
+                        : "Pernambuco (081) · identificação CADSUITE e conferência pelo Leitor DXF do OrçaCore.");
                 }
                 s.MarcasVisiveis = true;
                 Aplicacao.Msg("Leitura CADSUITE (XData) · complemento e vínculo pelas regras locais de " + regras.Nome + ".");
@@ -445,12 +448,17 @@ namespace OrcamentoNanoCAD
                     string fonte;
                     JObj leitura = LerComMotorDxf(s, s.Obra.Projeto, out fonte, vertices);
                     if (leitura == null) return;
-                    DesenhoBruto bruto = ExtratorDesenho.Ler(s.Doc, cadsuite: s.Obra.RevisaoEmPontos, conferirVisibilidade: s.Obra.RevisaoEmPontos);
+                    bool conferirTracado = s.Obra.LeituraPorTracado;
+                    DesenhoBruto bruto = ExtratorDesenho.Ler(s.Doc, cadsuite: s.Obra.RevisaoEmPontos,
+                        conferirVisibilidade: s.Obra.RevisaoEmPontos, tiposDeLinha: conferirTracado);
                     Desenho desenho = MontadorDesenho.Montar(bruto, s.Regras.Leitura);
                     MontagemManual.Recortar(desenho, vertices, s.Regras.Leitura);
                     List<TextoLido> textos = LeitorProjeto.TextosDoDxf(leitura, desenho);
-                    if (s.Obra.RevisaoEmPontos) textos = LeituraPernambuco.Preparar(bruto, desenho, s.Regras, textos, identificarCerca: s.Obra.IdentificarCerca);
+                    if (conferirTracado) LeituraTracadoPernambuco.ConfigurarRede(desenho, s.Regras.Leitura);
+                    if (s.Obra.RevisaoEmPontos) textos = LeituraPernambuco.Preparar(bruto, desenho, s.Regras, textos,
+                        identificarCerca: s.Obra.IdentificarCerca, porTracado: conferirTracado);
                     Obra lote = LeitorProjeto.Ler(desenho, s.Regras, null, textos, true);
+                    if (conferirTracado) LeituraTracadoPernambuco.Conferir(lote, bruto, desenho);
                     if (s.Obra.RevisaoEmPontos) LeituraPernambuco.Consolidar(lote, s.Regras);
                     MontagemManual.Incorporar(s.Obra, lote, s.Regras);
                     Aplicacao.Msg("Região lida com as regras de " + s.Regras.Nome + " · " + textos.Count + " textos para revisão.");
@@ -478,6 +486,7 @@ namespace OrcamentoNanoCAD
                 s.Obra.Modo = anterior.Modo;
                 s.Obra.LeituraCadSuite = anterior.LeituraCadSuite;
                 s.Obra.LeituraCombinada = anterior.LeituraCombinada;
+                s.Obra.LeituraPorTracado = anterior.LeituraPorTracado;
                 s.UltimoBruto = null;
                 s.UltimoDesenho = null;
                 s.UltimaRegiao = null;
@@ -1216,16 +1225,13 @@ namespace OrcamentoNanoCAD
         {
             Rodar("ORC_FECHAR", s =>
             {
-                if (s.Obra == null) { PainelObra.Esconder(); return; }
+                if (s.Obra == null) { PainelObra.Esconder(); s.LimparMarcasDaRevisao(); return; }
                 if (s.Modificada && !Confirmar(s.Doc.Editor, "A obra tem mudanças não salvas. Fechar mesmo assim?")) return;
-                s.Destacar(null,null);
                 s.AnaliseCores = false;
                 s.Obra = null;
-                AplicarValidacaoCor(s);
                 s.Modificada = false;
-                s.Marcas.Limpar();
-                s.MarcasMapa.Limpar();
                 PainelObra.Esconder();
+                s.LimparMarcasDaRevisao();
                 Aplicacao.Msg("Obra fechada (o desenho não foi alterado). ORCACORE abre a tela inicial.");
             });
         }

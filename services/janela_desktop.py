@@ -133,11 +133,15 @@ def mostrar(url_relativa: str, porta: int = None, somente_resumo: bool = False) 
         pendente = parse_qs(pedido.query).get("plugin_pendente", [None])[0]
         entregue = False
         if pendente and pedido.path == "/resumo":
-            script = (f"Boolean(location.origin === {json.dumps(origem)} && location.pathname === '/resumo' && "
-                      "localStorage.getItem('auth_token') && window.abrirPendenteNanoCAD && "
-                      "(window.abrirPendenteNanoCAD(" + json.dumps(pendente) + (", true" if somente_resumo else "") + "), true))")
             try:
-                entregue = _janela.evaluate_js(script) is True
+                atual = urlsplit(_janela.get_current_url() or "")
+                resumo = urlsplit(destino)
+                # A página inicial pode navegar direto, sem esperar a ponte JS do Resumo.
+                if (atual.scheme, atual.netloc, atual.path) == (resumo.scheme, resumo.netloc, resumo.path):
+                    script = (f"Boolean(location.origin === {json.dumps(origem)} && location.pathname === '/resumo' && "
+                              "localStorage.getItem('auth_token') && window.abrirPendenteNanoCAD && "
+                              "(window.abrirPendenteNanoCAD(" + json.dumps(pendente) + (", true" if somente_resumo else "") + "), true))")
+                    entregue = _janela.evaluate_js(script) is True
             except Exception:
                 pass  # a página pode ainda estar carregando
             logger.info(f"Janela: entrega na página aberta {'ok' if entregue else 'não'} ({time.monotonic() - inicio:.1f} s)")

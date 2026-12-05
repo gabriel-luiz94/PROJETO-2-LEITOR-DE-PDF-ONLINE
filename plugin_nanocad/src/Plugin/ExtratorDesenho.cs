@@ -307,7 +307,7 @@ namespace OrcamentoNanoCAD
         }
 
         /// <summary>O espaço do modelo inteiro.</summary>
-        public static DesenhoBruto Ler(Document doc, bool cadsuite = false, bool conferirVisibilidade = false)
+        public static DesenhoBruto Ler(Document doc, bool cadsuite = false, bool conferirVisibilidade = false, bool tiposDeLinha = false)
         {
             DesenhoBruto d = new DesenhoBruto();
             d.Arquivo = doc.Name;
@@ -315,12 +315,16 @@ namespace OrcamentoNanoCAD
             using (Transaction tr = db.TransactionManager.StartTransaction())
             {
                 var layersOcultas = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var tiposPorLayer = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 LayerTable lt = (LayerTable)tr.GetObject(db.LayerTableId, OpenMode.ForRead);
                 foreach (ObjectId lid in lt)
                 {
                     LayerTableRecord ltr = tr.GetObject(lid, OpenMode.ForRead) as LayerTableRecord;
                     if (ltr == null) continue;
                     d.Layers[ltr.Name] = CorDaLayer(ltr);
+                    if (tiposDeLinha)
+                        tiposPorLayer[ltr.Name] = Compat.Tentar("tipo de linha da layer", () =>
+                            ((LinetypeTableRecord)tr.GetObject(ltr.LinetypeObjectId, OpenMode.ForRead)).Name, (string)null);
                     if (conferirVisibilidade && Compat.Tentar("visibilidade da layer", () => ltr.IsOff || ltr.IsFrozen, false))
                         layersOcultas.Add(ltr.Name);
                 }
@@ -335,6 +339,12 @@ namespace OrcamentoNanoCAD
                         if (ent == null) continue;
                         EntidadeBruta b = Bruta(ent, tr, true);
                         if (b == null) continue;
+                        if (tiposDeLinha && b.Pontos.Count >= 2)
+                        {
+                            b.TipoLinha = Compat.Tentar("tipo de linha da entidade", () => ent.Linetype, (string)null);
+                            if (string.Equals(b.TipoLinha, "ByLayer", StringComparison.OrdinalIgnoreCase))
+                                tiposPorLayer.TryGetValue(b.Layer, out b.TipoLinha);
+                        }
                         if (conferirVisibilidade && (layersOcultas.Contains(b.Layer) ||
                             !Compat.Tentar("visibilidade da entidade", () => ent.Visible, true)))
                             b.Invisivel = true;

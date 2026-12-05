@@ -19,7 +19,8 @@ namespace OrcamentoNanoCAD.UI
         public RegrasProjeto Regras;
         public string Projeto;
         public bool LerCadSuite { get { return _motor.SelectedIndex >= 1; } }
-        public bool LerCombinada { get { return _motor.SelectedIndex == 2; } }
+        public bool LerCombinada { get { return _motor.SelectedIndex >= 2; } }
+        public bool LerPorTracado { get { return _motor.SelectedIndex == 3; } }
         public bool IdentificarCerca { get { return _cerca.Enabled && _cerca.Checked; } }
         private readonly CheckBox _cerca = new CheckBox { Text = "Identificar cerca", AutoSize = true };
         private readonly ComboBox _motor;
@@ -64,8 +65,10 @@ namespace OrcamentoNanoCAD.UI
             colRegras.Controls.Add(_regras);
             colRegras.Controls.Add(Visual.Rotulo("MOTOR DA LEITURA", Visual.Secao, Visual.Suave));
             _motor = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 290, DropDownWidth = 385 };
-            _motor.Items.AddRange(new object[] { "Leitor DXF do OrçaCore", "CADSUITE + regras do projeto (fallback)", "Pernambuco (081) · CADSUITE + Leitor DXF do OrçaCore" });
-            _motor.SelectedIndex = s.Obra != null && s.Obra.LeituraCadSuite ? (s.Obra.LeituraCombinada ? 2 : 1) : 0;
+            _motor.Items.AddRange(new object[] { "Leitor DXF do OrçaCore", "CADSUITE + regras do projeto (fallback)",
+                "Pernambuco (081) · CADSUITE + Leitor DXF do OrçaCore", "Pernambuco (081) · CADSUITE + DXF + cor e tipo de linha" });
+            _motor.SelectedIndex = s.Obra != null && s.Obra.LeituraCadSuite
+                ? (s.Obra.LeituraPorTracado ? 3 : s.Obra.LeituraCombinada ? 2 : 1) : 0;
             colRegras.Controls.Add(_motor);
             _cerca.Checked = s.Obra != null && s.Obra.IdentificarCerca;
             colRegras.Controls.Add(_cerca);

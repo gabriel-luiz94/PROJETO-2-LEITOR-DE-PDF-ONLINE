@@ -15,7 +15,9 @@ namespace OrcamentoNanoCAD.UI
         private Obra _ultima;
         private readonly TabControl _abas = new TabControl { Dock = DockStyle.Fill };
         private readonly ListView _pendencias, _cabos, _outros, _ignorados;
-        private readonly TextBox _detalhe = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 114, ScrollBars = ScrollBars.Vertical };
+        private readonly Panel _observacoes = new Panel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(10, 5, 10, 8), Tag = "cartao", Visible = false };
+        private readonly TextBox _detalhe = new TextBox { Multiline = true, ReadOnly = true, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, TabStop = false };
+        private readonly CheckBox _faixas = new CheckBox { Text = "Faixas por operação", AutoSize = true };
         private readonly ComboBox _poste = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 155 };
         private readonly ComboBox _estado = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 85 };
         private readonly CheckBox _mudancas = new CheckBox { Text = "Só mudanças", AutoSize = true };
@@ -52,9 +54,11 @@ namespace OrcamentoNanoCAD.UI
             }
             else
             {
+                bool trocarSessaoVisivel = _aberto.Visible && _aberto._s != s;
                 _aberto.Mostrar(s);
                 _aberto.Visible = true;
                 _aberto.Activate();
+                if (trocarSessaoVisivel) s.Atualizar();
             }
         }
 
@@ -137,13 +141,22 @@ namespace OrcamentoNanoCAD.UI
             conferir.DropDownItems.Add("Cores por operação · I vermelho / R magenta / M azul / * LV",null,(o,e) => {
                 if (!Ativa) return;
                 _s.AnaliseCores = !_s.AnaliseCores;
-                if (_s.AnaliseCores) _s.MarcasVisiveis = true;
+                if (_s.AnaliseCores) { _s.MarcasVisiveis = true; _s.FaixasPorOperacao = false; }
                 _s.Atualizar();
             });
             barra.Controls.Add(menu);
             barra.Controls.Add(Visual.Botao("Salvar", (o, e) => Visual.Executar("ORC_SALVAR"), false, "salvar"));
             barra.Controls.Add(Visual.Botao("Abrir no OrçaCore", (o, e) => Visual.Executar("ORC_ABRIR_APP"), false, "app"));
             topo.Controls.Add(barra);
+            _dicas.SetToolTip(_faixas, "Realça a nota selecionada. I verde · R vermelho · M magenta · F cinza · X contraparte riscada.");
+            _faixas.CheckedChanged += (o, e) =>
+            {
+                if (_preenchendo || !Ativa) return;
+                _s.FaixasPorOperacao = _faixas.Checked;
+                if (_faixas.Checked) { _s.MarcasVisiveis = true; _s.AnaliseCores = false; }
+                _s.Atualizar();
+            };
+            topo.Controls.Add(_faixas);
 
             _botoesLer = Linha();
             _botoesLer.Controls.Add(Visual.Botao("Atualizar leitura", (o, e) => Visual.Executar("ORC_ATUALIZAR"), true, "atualizar"));
@@ -244,7 +257,13 @@ namespace OrcamentoNanoCAD.UI
             _enviarManual = Visual.Botao("Adicionar anotações ao OrçaCore", (o, e) => EnviarAnotacoes(), true, "app");
             _rodapeManual.Controls.Add(_entregaManual);
             _rodapeManual.Controls.Add(_enviarManual);
-            Controls.Add(_abas); Controls.Add(_detalhe); Controls.Add(acoes);
+            var tituloObservacoes = Visual.Rotulo("Observações", Visual.Secao);
+            tituloObservacoes.AutoSize = false;
+            tituloObservacoes.Height = 20;
+            tituloObservacoes.Dock = DockStyle.Top;
+            _observacoes.Controls.Add(_detalhe);
+            _observacoes.Controls.Add(tituloObservacoes);
+            Controls.Add(_abas); Controls.Add(_observacoes); Controls.Add(acoes);
             Controls.Add(_editorManual); Controls.Add(_rodapeManual); Controls.Add(topo);
             _abas.SelectedIndexChanged += (o,e) => Selecao();
             _estado.SelectedIndexChanged += (o,e) => Preencher();
@@ -259,6 +278,9 @@ namespace OrcamentoNanoCAD.UI
             TabPage tab = new TabPage(titulo);
             ListView lista = Visual.Lista(colunas);
             lista.MultiSelect = true;
+            lista.ShowItemToolTips = true;
+            lista.SmallImageList.ImageSize = new Size(1, 28);
+            lista.ClientSizeChanged += (o, e) => AjustarColunaAnotacao(lista);
             tab.Controls.Add(lista);
             _abas.TabPages.Add(tab);
             lista.SelectedIndexChanged += (o,e) => Selecao();
@@ -290,7 +312,13 @@ namespace OrcamentoNanoCAD.UI
             if (s.Obra == null) return;
             bool mudou = _s != s || _ultima != s.Obra;
             string poste = _s == s ? _poste.Text : "";
+            Sessao anterior = _s;
             _s = s; _ultima = s.Obra; _preenchendo = true;
+            if (anterior != null && anterior != s)
+            {
+                anterior.LimparMarcasDaRevisao();
+                foreach (ListView lista in new[] { _pendencias, _outros, _cabos, _ignorados }) lista.SelectedIndices.Clear();
+            }
             bool manual = s.Obra.Modo == "construir";
             _titulo.Text = (manual ? "Montar manualmente · " : s.Obra.RevisaoEmPontos ? "Revisar leitura · Pernambuco (081) · " : "") + s.Obra.Nome + (s.Modificada ? "   • Alterações por salvar" : "");
             _subtitulo.Text = s.Regras.Nome + " · " + s.Obra.Projeto + "   |   " + s.Regras.Origem;
@@ -300,7 +328,7 @@ namespace OrcamentoNanoCAD.UI
             _modoManual.Visible = manual;
             _editorManual.Visible = manual;
             _rodapeManual.Visible = manual || s.Obra.RevisaoEmPontos;
-            _detalhe.Visible = !manual;
+            if (mudou) _observacoes.Visible = false;
             if (manual || s.Obra.RevisaoEmPontos)
             {
                 _regrasManuais.Items.Clear();
@@ -317,6 +345,7 @@ namespace OrcamentoNanoCAD.UI
                 _poste.Items.Add((p.Numero + " " + p.Placa).Trim());
             _poste.SelectedIndex = Math.Max(0, _poste.Items.IndexOf(poste));
             _validarCor.Checked = s.ValidacaoCor;
+            _faixas.Checked = s.FaixasPorOperacao;
             _mudancas.Enabled = s.Obra.LeituraAnterior != null;
             if (!_mudancas.Enabled) _mudancas.Checked = false;
             _preenchendo = false;
@@ -324,7 +353,6 @@ namespace OrcamentoNanoCAD.UI
             if (mudou)
             {
                 _abas.SelectedIndex = manual ? 1 : _pendencias.Items.Count > 0 ? 0 : (_outros.Items.Count > 0 ? 1 : 2);
-                if (Lista.SelectedItems.Count == 0 && Lista.Items.Count > 0) Lista.Items[0].Selected = true;
             }
         }
 
@@ -424,8 +452,23 @@ namespace OrcamentoNanoCAD.UI
             var ids = new HashSet<string>(lista.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag));
             int topo = lista.Items.Count > 0 && lista.TopItem != null ? lista.TopItem.Index : 0;
             Visual.Preencher(lista, linhas);
-            foreach (ListViewItem i in lista.Items) if (ids.Contains((string)i.Tag)) i.Selected = true;
+            int anotacao = AjustarColunaAnotacao(lista);
+            foreach (ListViewItem i in lista.Items)
+            {
+                if (anotacao >= 0 && anotacao < i.SubItems.Count) i.ToolTipText = i.SubItems[anotacao].Text;
+                if (ids.Contains((string)i.Tag)) i.Selected = true;
+            }
             if (lista.Visible && lista.Items.Count > 0) lista.TopItem = lista.Items[Math.Min(topo, lista.Items.Count-1)];
+        }
+
+        private static int AjustarColunaAnotacao(ListView lista)
+        {
+            ColumnHeader coluna = lista.Columns.Cast<ColumnHeader>().FirstOrDefault(c => c.Text == "Anotação");
+            if (coluna == null) return -1;
+            int ocupada = lista.Columns.Cast<ColumnHeader>().Where(c => c != coluna).Sum(c => c.Width);
+            int largura = Math.Max(255, lista.ClientSize.Width - ocupada - SystemInformation.VerticalScrollBarWidth);
+            if (coluna.Width != largura) coluna.Width = largura;
+            return coluna.Index;
         }
 
         private void Selecao()
@@ -447,15 +490,31 @@ namespace OrcamentoNanoCAD.UI
             _associar.Enabled = _s.Obra.Modo != "construir" && e != null && e.Candidatos.Count > 1;
             _conferir.Enabled = id != null && Lista == _pendencias;
             _lote.Enabled = e != null && !e.Excluido && (!e.Bloqueada && !e.EnviadaNaMontagem && !_s.EnviandoAnotacoes);
-            _detalhe.Text = e != null ? Auditoria.Detalhe(_s.Obra,e) + Environment.NewLine + (_avisos.ContainsKey(id) ? _avisos[id] : "") :
-                t != null ? t.Texto + Environment.NewLine + "Layer " + t.Layer + " · " + t.Cor + Environment.NewLine + t.Motivo + " · Fora da exportação" : "";
-            if (Ativa && Visible) _s.Destacar(e,t);
-            if (mapa && Ativa && Visible)
+            bool unica = Lista.SelectedItems.Count == 1;
+            _detalhe.Text = !unica ? "" : e != null ? Auditoria.Detalhe(_s.Obra, e) + Environment.NewLine + (_avisos.ContainsKey(id) ? _avisos[id] : "") :
+                t != null ? t.Texto + Environment.NewLine + "Layer " + t.Layer + " · " + t.Cor + Environment.NewLine + t.Motivo + " · Fora da exportação" : ObservacoesMapa(id);
+            _observacoes.Visible = unica && _detalhe.Text.Trim().Length != 0;
+            bool destacar = Ativa && Visible && (!_s.FaixasPorOperacao || unica);
+            if (Ativa && Visible) _s.Destacar(destacar ? e : null, destacar ? t : null);
+            if (mapa && destacar)
             {
                 _s.DestacarMapa(id.Substring(MapaManual.PrefixoPainel.Length));              // destaca o item com o poste/linha dele
                 if (id != _ultimoZoomMapa) { _ultimoZoomMapa = id; Comando("ORC_MAPA_ZOOM"); }  // e enquadra no desenho
             }
-            else if (!mapa) _ultimoZoomMapa = null;
+            else _ultimoZoomMapa = null;
+        }
+
+        private string ObservacoesMapa(string id)
+        {
+            if (string.IsNullOrEmpty(id) || !id.StartsWith(MapaManual.PrefixoPainel, StringComparison.Ordinal)) return "";
+            string numero = id.Substring(MapaManual.PrefixoPainel.Length);
+            PontoMapa ponto = _s.Obra.PontosMapa.FirstOrDefault(p => p.Numero == numero);
+            CaboMapa cabo = _s.Obra.CabosMapa.FirstOrDefault(c => c.Numero == numero);
+            List<CampoMapa> campos = ponto != null ? ponto.Campos : cabo == null ? null : cabo.Campos;
+            if (campos == null) return "";
+            var notas = campos.Select(c => c.Operacao + "  " + c.Texto).Where(n => n.Trim().Length > 0);
+            if (ponto != null && (ponto.Comentario ?? "").Trim().Length != 0) notas = notas.Concat(new[] { ponto.Comentario });
+            return string.Join(Environment.NewLine, notas.ToArray());
         }
 
         private void ExcluirItemDoMapa()
@@ -468,10 +527,10 @@ namespace OrcamentoNanoCAD.UI
             Comando("ORC_MAPA_EXCLUIR");
         }
 
-        /// <summary>0.16.3: o painel está aberto para esta sessão (as marcas do modo mapa só aparecem com ele aberto).</summary>
+        /// <summary>As marcas só aparecem quando o painel está aberto para o desenho ativo.</summary>
         public static bool VisivelPara(Sessao s)
         {
-            return _aberto != null && !_aberto.IsDisposed && _aberto.Visible && _aberto._s == s;
+            return _aberto != null && !_aberto.IsDisposed && _aberto.Visible && _aberto._s == s && _aberto.Ativa;
         }
 
         private string CabecalhoPostes { get { return _postesDecrescente ? "Nº ↓" : "Nº ↑"; } }
@@ -482,7 +541,7 @@ namespace OrcamentoNanoCAD.UI
             string[] colunas = manual
                 ? (cabos ? new[] { "", "Vão", "Rede", "Op.", "Anotação", "m", "Postes", "Marcas" }
                          : new[] { "", "Nº", "Op.", "Anotação", "Layer CAD", "Cor", "Marcas" })
-                : (cabos ? Relatorios.ColunasCabos : (string[])Relatorios.ColunasOutros.Clone());
+                : (cabos ? Relatorios.ColunasCabos : Relatorios.ColunasOutros).Where(c => c != "Observação").ToArray();
             if (!cabos) colunas[1] = CabecalhoPostes;
             if (!lista.Columns.Cast<ColumnHeader>().Select(c => c.Text).SequenceEqual(colunas))
             {
@@ -646,15 +705,13 @@ namespace OrcamentoNanoCAD.UI
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (!Visible && Ativa)
+            if (!Visible && _s != null)
             {
-                _s.Destacar(null,null);
-                _s.MarcasMapa.Limpar();                                                         // 0.16.3: fechou o painel → as marcas do modo mapa somem
-                Comandos.AplicarValidacaoCor(_s);                                               // 0.19.0: fechou o painel → os textos voltam às cores do desenho
                 _ultimoZoomMapa = null;
-                if (_s.AnaliseCores) { _s.AnaliseCores = false; _s.Atualizar(); }
+                _s.AnaliseCores = false;
+                _s.LimparMarcasDaRevisao();
             }
-            else if (Visible && Ativa && (_s.Obra.Modo == "construir" || _s.Obra.RevisaoEmPontos)) _s.Atualizar();         // reabriu → voltam
+            else if (Visible && Ativa) _s.Atualizar();
         }
 
         /// <summary>0.19.0: atalhos P, C e S (sem Ctrl/Alt) com a montagem manual aberta: Selecionar poste, Selecionar cabo e Selecionar. Não valem enquanto

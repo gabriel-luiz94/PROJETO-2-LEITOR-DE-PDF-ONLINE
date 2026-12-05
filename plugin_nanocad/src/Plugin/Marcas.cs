@@ -1,5 +1,5 @@
 // Plugin/Marcas.cs — números (P1…, V1…) e linhas de vínculo vão ⇄ poste desenhados como GRÁFICOS TRANSITÓRIOS: aparecem na tela,
-// não entram no DWG (sem camada de marcas). Somem ao fechar o desenho; o comando ORC_MARCAS liga/desliga.
+// não entram no DWG (sem camada de marcas). Somem ao fechar o painel; o comando ORC_MARCAS liga/desliga.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -14,7 +14,7 @@ using TransientManager = Teigha.GraphicsInterface.TransientManager;
 
 namespace OrcamentoNanoCAD
 {
-    public class Marcas
+    public partial class Marcas
     {
         private readonly List<Entity> _desenhadas = new List<Entity>();
 
@@ -42,15 +42,19 @@ namespace OrcamentoNanoCAD
         // linhas e uma cruz em cada rótulo). A troca é automática na primeira falta (Compat).
         private const string RecursoTransientes = "gráficos transitórios (números na tela)";
         private bool _vetores;
+        private bool _vetoresDesenhados;
 
-        public void Limpar()
+        public void Limpar(HostMgd.EditorInput.Editor editor = null)
         {
-            if (_desenhadas.Count == 0 && !_vetores) return;
+            if (_desenhadas.Count == 0 && !_vetoresDesenhados) return;
             List<Entity> l = new List<Entity>(_desenhadas);
             _desenhadas.Clear();
-            if (!_vetores && l.Count > 0 && Compat.Tentar(RecursoTransientes, () => ApagarTransientes(l))) { foreach (Entity e in l) e.Dispose(); return; }
+            bool precisaRegen = _vetoresDesenhados;
+            _vetoresDesenhados = false;
+            if (l.Count > 0 && !Compat.Tentar(RecursoTransientes, () => ApagarTransientes(l))) precisaRegen = true;
             foreach (Entity e in l) e.Dispose();
-            HostMgd.EditorInput.Editor ed = Aplicacao.Ed();
+            if (!precisaRegen) return;
+            HostMgd.EditorInput.Editor ed = editor ?? Aplicacao.Ed();
             if (ed != null) Compat.Tentar("REGEN pelo plugin", () => ed.Regen());
         }
 
@@ -60,7 +64,8 @@ namespace OrcamentoNanoCAD
             _vetores = true;
             Line l = e as Line;
             HostMgd.EditorInput.Editor ed = Aplicacao.Ed();
-            if (ed != null && l != null) Compat.Tentar("vetores temporários", () => ed.DrawVector(l.StartPoint, l.EndPoint, cor, false));
+            if (ed != null && l != null && Compat.Tentar("vetores temporários", () => ed.DrawVector(l.StartPoint, l.EndPoint, cor, false)))
+                _vetoresDesenhados = true;
             e.Dispose();
         }
 

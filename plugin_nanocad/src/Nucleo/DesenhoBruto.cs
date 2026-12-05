@@ -55,6 +55,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public double[] Caixa;            // [minX, minY, maxX, maxY] do texto, quando o CAD informa
         public JObj CadSuite;             // pares chave/valor do XData CADSUITE
         public string NotaDaGuia;         // handle do MTEXT apontado pela guia do plugin
+        public string TipoLinha;          // tipo efetivo, já resolvido quando a entidade usa ByLayer
         public string Bloco;              // INSERT: nome efetivo do bloco
         public bool Invisivel;
         public List<Ponto> Pontos = new List<Ponto>();                   // linhas
@@ -88,6 +89,7 @@ namespace OrcamentoNanoCAD.Nucleo
             if (Bloco != null) o.Set("bloco", Bloco);
             if (CadSuite != null) o.Set("cadsuite", CadSuite);
             if (NotaDaGuia != null) o.Set("notaDaGuia", NotaDaGuia);
+            if (TipoLinha != null) o.Set("tipoLinha", TipoLinha);
             if (Invisivel) o.Set("invisivel", true);
             if (Pontos.Count > 0) o.Set("pontos", Pts(Pontos));
             if (Linhas.Count > 0) o.Set("linhas", Linhas.Select(l => (object)Pts(l)).ToList());
@@ -112,6 +114,7 @@ namespace OrcamentoNanoCAD.Nucleo
             e.Bloco = o.Str("bloco");
             e.CadSuite = o.Obj("cadsuite");
             e.NotaDaGuia = o.Str("notaDaGuia");
+            e.TipoLinha = o.Str("tipoLinha");
             e.Invisivel = o.Bool("invisivel", false);
             e.Pontos = DePts(o["pontos"]);
             foreach (object l in o.Lista("linhas") ?? new List<object>()) e.Linhas.Add(DePts(l));

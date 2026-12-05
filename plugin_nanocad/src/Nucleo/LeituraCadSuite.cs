@@ -348,14 +348,18 @@ namespace OrcamentoNanoCAD.Nucleo
             return indicado != null && candidatos.Any(c => c.Poste == indicado) ? indicado.Numero : null;
         }
 
-        public static Obra Ler(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, JObj associacoes, List<TextoLido> oficiais = null, bool identificarCerca = false)
+        public static Obra Ler(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, JObj associacoes,
+            List<TextoLido> oficiais = null, bool identificarCerca = false, bool porTracado = false)
         {
             bool somenteVisivel = regras.Codigo == "081";
             identificarCerca = somenteVisivel && identificarCerca;
+            porTracado = somenteVisivel && oficiais != null && porTracado;
+            if (porTracado) LeituraTracadoPernambuco.ConfigurarRede(desenho, regras.Leitura);
             List<TextoLido> conferidos = somenteVisivel
-                ? LeituraPernambuco.Preparar(bruto, desenho, regras, oficiais, oficiais != null, identificarCerca) : null;
+                ? LeituraPernambuco.Preparar(bruto, desenho, regras, oficiais, oficiais != null, identificarCerca, porTracado) : null;
             var porHandleConferido = (conferidos ?? new List<TextoLido>()).ToLookup(t => t.T.Handle, StringComparer.OrdinalIgnoreCase);
-            var obra = new Obra { LeituraCadSuite = true, LeituraCombinada = oficiais != null, IdentificarCerca = identificarCerca, Desenho = bruto.Arquivo, Nome = LeitorProjeto.NomeDaObra(bruto.Arquivo),
+            var obra = new Obra { LeituraCadSuite = true, LeituraCombinada = oficiais != null, LeituraPorTracado = porTracado,
+                IdentificarCerca = identificarCerca, Desenho = bruto.Arquivo, Nome = LeitorProjeto.NomeDaObra(bruto.Arquivo),
                 Projeto = regras.Codigo, NomeRegras = regras.Nome, Associacoes = associacoes ?? new JObj() };
             var alturas = desenho.Textos.Where(t => t.Altura > 0).Select(t => t.Altura).OrderBy(h => h).ToList();
             if (alturas.Count > 0) obra.AlturaTexto = alturas[alturas.Count / 2];
@@ -526,6 +530,7 @@ namespace OrcamentoNanoCAD.Nucleo
 
             Complementar(obra, desenho, regras, usados, conferidos);
             obra.Ignorados.AddRange(pendentes);
+            if (porTracado) LeituraTracadoPernambuco.Conferir(obra, bruto, desenho);
             if (somenteVisivel) LeituraPernambuco.Consolidar(obra, regras);
             else Construtor.Recalcular(obra, regras);
             return obra;
