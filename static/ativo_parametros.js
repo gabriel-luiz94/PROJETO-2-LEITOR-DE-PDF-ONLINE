@@ -46,7 +46,13 @@
 
     /** "DT11/300, 11300D" → ["DT11/300", ["11300D"]] (TASK-081). A vírgula dentro de parênteses continua separando parâmetros. */
     function separarApelidos(texto) {
-        const t = String(texto == null ? '' : texto), cortes = virgulasDeTopo(t);
+        const t = String(texto == null ? '' : texto);
+        let cortes = virgulasDeTopo(t);
+        const composto = cortes.length && t.includes(':=') ? acharComposto(t) : -1;
+        // Dentro da chamada, "1,5*ITEM" é uma quantidade decimal.
+        if (composto !== -1) cortes = cortes.filter(i => !(
+            i > composto && /[0-9]/.test(t[i - 1]) && /^[0-9]+\s*\*/.test(t.slice(i + 1))
+        ));
         if (!cortes.length) return [t.trim(), []];
         const partes = []; let ini = 0;
         for (const c of cortes) { partes.push(t.slice(ini, c)); ini = c + 1; }
@@ -517,7 +523,7 @@
         return saida;
     }
 
-    const api = { analisarComposto, literalDe, semColchetes, nomeTela, separarApelidos, apelidosDoProjeto, nomeBase, analisarAtivo, analisarDeclaracao, analisarCelulaBase, restricoesDoGrupo, casarPadrao, restricaoVale, montarAssinaturas, resolverPedido, linhaVale, dividirTokens, assinaturasDoProjeto };
+    const api = { analisarComposto, acharComposto, literalDe, semColchetes, nomeTela, separarApelidos, apelidosDoProjeto, nomeBase, analisarAtivo, analisarDeclaracao, analisarCelulaBase, restricoesDoGrupo, casarPadrao, restricaoVale, montarAssinaturas, resolverPedido, linhaVale, dividirTokens, assinaturasDoProjeto };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.AtivoParametros = api;
 })(typeof window !== 'undefined' ? window : globalThis);

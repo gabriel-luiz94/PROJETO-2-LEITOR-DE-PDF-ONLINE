@@ -152,3 +152,33 @@ def test_validar_local_na_renomeacao_nao_confunde_o_ativo_em_edicao_com_outro():
     assert any("escolha outro nome" in t for t in dup[0])                      # renomear para um nome de OUTRO ativo: erro
     outro = cod({"nome": "N1_NOVO", "editar": "N1", "apelidos": "N2", "parametros": [], "itens": it})
     assert any('"N2"' in t for t in outro[0])                                  # apelido de outro ativo continua sendo erro
+
+
+@node
+def test_chamadas_preservam_virgulas_em_parametros_fatores_e_literais():
+    chamada = "CF(cabo=%,cabo2=%):=1,5*CON(cabo, cabo2) + [ITEM, ESPECIAL]"
+    linhas = [L("CF=CF(cabo=S04,cabo2=S04)"), L(chamada)]
+    resposta = js("""(() => {
+        const r = C.rascunhoDeLinhas(e.linhas);
+        const tsv = C.paraTsv(e.linhas.slice(1));
+        const base = F.construir([{ativo:'CON', projeto:'PE'}, {ativo:'[ITEM, ESPECIAL]', projeto:'PE'}], 'PE');
+        return [C.gerarLinhas(r, 'PE').map(l => l.ativo), C.lerColado(tsv)[0].codigo,
+            C.validarLocal(r, base).erros];
+    })()""", linhas=linhas)
+    assert resposta == [[l["ativo"] for l in linhas], ":=1,5*CON(cabo, cabo2) + [ITEM, ESPECIAL]", []]
+
+
+@node
+def test_edicao_mantem_composto_parametrizado_como_definicao_unica():
+    expressao = "CF(cabo,cabo2=S04):=1,5*CON(cabo,cabo2), CHAVE"
+    linhas = js("C.gerarLinhas(C.rascunhoDeLinhas(e.linhas), 'PE')", linhas=[L(expressao)])
+    assert [l["ativo"] for l in linhas] == [expressao]
+
+
+def test_servidor_distingue_virgula_decimal_do_apelido_do_composto():
+    from services.ativo_parametros import analisar_celula_base
+
+    expressao = "CF(cabo,cabo2=S04):=1,5*CON(cabo,cabo2) + [ITEM, ESPECIAL], CHAVE"
+    composto = analisar_celula_base(expressao)
+    assert composto["erro"] is None and composto["apelidos"] == ["CHAVE"]
+    assert composto["itens"] == [{"ativo": "CON(CABO,CABO2)", "qtd": 1.5}, {"ativo": "[ITEM, ESPECIAL]", "qtd": 1}]

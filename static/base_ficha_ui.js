@@ -71,7 +71,13 @@
     function baixarBase() {
         if (baixando) return baixando;
         baixando = (async () => {
-            try { baseCache = (await (await raiz.fetch('/api/orcamento/dados')).json()).dados || []; baseEm = Date.now(); modeloChave = ''; }
+            try {
+                const res = await raiz.fetch('/api/orcamento/dados?cache_local=true');
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                baseCache = (await res.json()).dados || [];
+                baseEm = Date.now();
+                modeloChave = '';
+            }
             catch (e) { baseCache = baseCache || []; }
             finally { baixando = null; }
         })();
@@ -191,7 +197,7 @@
             cfg.admin() && cfg.projeto() ? el('button', { class: 'bf-b', id: 'bf-desfazer', style: 'display:none', text: '↶ Desfazer última publicação', onclick: () => desfazerDaFicha(f.nome) }) : null,
             el('button', { class: 'bf-b', text: 'Ir para a tabela', title: 'Fecha e destaca a primeira linha deste ativo na tabela', onclick: () => { fecharTudo(); irParaLinha(f.nome); } }),
             el('button', { class: 'bf-b', text: '✕', onclick: fecharTudo })]));
-        if (cfg.admin() && cfg.projeto()) raiz.fetch(`/api/admin/ativo/versao?projeto=${encodeURIComponent(cfg.projeto())}&nome=${encodeURIComponent(f.nome)}`, { headers: { Authorization: 'Bearer ' + (raiz.localStorage.getItem('auth_token') || '') } }).then(r => r.json()).then(v => { const b = doc.getElementById('bf-desfazer'); if (b && v.tem_anterior) { b.style.display = ''; b.title = 'Volta ao que o ativo era antes da última publicação' + (v.anterior_por ? ' (por ' + v.anterior_por + ')' : ''); } }).catch(() => {});
+        if (cfg.admin() && cfg.projeto()) raiz.fetch(`/api/admin/ativo/versao?local=true&projeto=${encodeURIComponent(cfg.projeto())}&nome=${encodeURIComponent(f.nome)}`, { headers: { Authorization: 'Bearer ' + (raiz.localStorage.getItem('auth_token') || '') } }).then(r => r.json()).then(v => { const b = doc.getElementById('bf-desfazer'); if (b && v.tem_anterior) { b.style.display = ''; b.title = 'Volta ao que o ativo era antes da última publicação' + (v.anterior_por ? ' (por ' + v.anterior_por + ')' : ''); } }).catch(() => {});
         const abas = [['itens', `Itens (${f.nLinhas})`], ['param', 'Parâmetros e variantes'], ['rel', `Chama / É chamado por (${f.chama.length + f.chamadoPor.length})`], ['sim', 'Simulador']];
         const tabs = el('div', { class: 'bf-tabs' }), corpo = el('div', { class: 'bf-body' });
         abas.forEach(([id, rot]) => tabs.appendChild(el('span', { class: 'bf-tab' + (id === tabAtual ? ' a' : ''), text: rot, onclick: () => { tabAtual = id; desenharFicha(m, f); } })));

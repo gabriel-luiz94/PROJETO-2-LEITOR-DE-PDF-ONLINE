@@ -456,6 +456,8 @@ operações com `*` (`*I`, `*R`, `*M` = linha viva); `LM` só para operações s
 
 **Ativo composto (TASK-110):** linha da base `NOME:=item + qtd*item` (só definição, sem código/componente) lida por `analisar_composto`; `compostos_do_projeto` monta o mapa por projeto e `_expandir_compostos` (em `processar_calculo`, antes da busca no passo 3) substitui o pedido do composto pelos itens com a quantidade multiplicada, em cadeia e com proteção contra ciclo. O composto nunca vira linha de cálculo.
 
+A prévia da publicação de um ativo usa o SQLite local para validar o rascunho e montar as diferenças. O Supabase é consultado ao publicar para comparar a assinatura da definição atual e obter os IDs das linhas a trocar. O cálculo de simulação é feito quando solicitado.
+
 **Ativos com parâmetros (TASK-079):** `N1(XLPE,DT)` é nome-base `N1` + parâmetros. A base declara `N1=N1(cabo=XLPE, poste=DT)` (1ª linha do ativo) e
 os grupos `N1(cabo=XLPE)`… (cada grupo com o seu COMPONENTE); `_preparar_parametros` troca cada grupo por uma chave própria no índice e o
 pedido seleciona o grupo comum + os grupos cujos parâmetros ele satisfaz (`services/ativo_parametros.py`, espelhado em

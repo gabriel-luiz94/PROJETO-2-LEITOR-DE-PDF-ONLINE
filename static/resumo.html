@@ -195,6 +195,9 @@
 
         /* ── TASK-067: grade contínua estilo Excel (Cabos e Outros) ── */
         .resumo-table th.col-num { width: 44px; text-align: center; padding: 8px 2px; }
+        .selecionar-tabela { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border-default, #30363d); border-radius: 5px; color: #58a6ff; background: transparent; cursor: pointer; }
+        .selecionar-tabela span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+        .selecionar-tabela:hover, .selecionar-tabela:focus-visible { background: rgba(88,166,255,.15); outline: 1px solid #58a6ff; }
         #table-cabos td, #table-outros td { padding: 0; border: 1px solid rgba(48,54,61,0.6); position: relative; }
         #table-cabos td.col-num, #table-outros td.col-num {
             text-align: center; font-size: 0.7rem; color: #6e7681; background: rgba(22,27,34,0.97);
@@ -539,6 +542,7 @@
         .ab-balao .ab-vals { margin: 2px 0 4px 104px; border: 1px solid #30363d; border-radius: 8px; background: #010409; padding: 3px; width: 280px; }
         .ab-balao .ab-v { padding: 4px 9px; border-radius: 5px; cursor: pointer; } .ab-balao .ab-v.on { background: #1f6feb; color: #fff; } .ab-balao .ab-v.on .m { color: #dbe9ff; }
         .ab-balao .ab-vals-poste { width: auto; }
+        .ab-balao .ab-lista-base { margin-top: 5px; border-top: 1px solid #394351; color: #a8b4c4; }
         .ab-balao .ab-vals-poste .ab-v { overflow-wrap: anywhere; }
         .ab-balao .ab-vals-poste .ab-r { display: block; margin: 0; text-align: left; }
         .ab-balao .ab-in { background: transparent; border: none; outline: none; color: inherit; font: inherit; width: 90%; }
@@ -596,13 +600,11 @@
         .ctx-sub .ctx-r-input:focus { outline: none; border-color: #58a6ff; }
         .ctx-sub .ctx-r-item .ctx-cont { margin-left: auto; padding-left: 14px; opacity: .6; font-size: .72rem; }
         /* grupos de linhas (@) — TASK-195 */
-        tr.linha-grupo-decl { background: rgba(var(--gcor, 88,166,255), 0.10); box-shadow: inset 4px 0 0 rgb(var(--gcor, 88,166,255)); }
+        tr.linha-grupo-decl { background: rgba(88,166,255, 0.10); box-shadow: inset 4px 0 0 rgb(88,166,255); }
         tr.linha-grupo-decl > td { opacity: 1; }
-        tr.linha-grupo-decl > td:not(.col-num) input, tr.linha-grupo-decl > td:not(.col-num) select { font-weight: 700; color: rgb(var(--gcor, 88,166,255)); }
-        tr.linha-grupo-membro { box-shadow: inset 4px 0 0 rgba(var(--gcor, 88,166,255), 0.55); }
+        tr.linha-grupo-decl > td:not(.col-num) input, tr.linha-grupo-decl > td:not(.col-num) select { font-weight: 700; color: rgb(88,166,255); }
+        tr.linha-grupo-membro { box-shadow: inset 4px 0 0 rgba(88,166,255, 0.55); }
         tr.linha-grupo-membro > td:nth-child(3) .inp-ativo, tr.linha-grupo-membro > td .inp-ativo { padding-left: 14px; }
-        tr[data-gcor="0"] { --gcor: 88,166,255; } tr[data-gcor="1"] { --gcor: 63,185,80; } tr[data-gcor="2"] { --gcor: 210,153,34; }
-        tr[data-gcor="3"] { --gcor: 188,140,255; } tr[data-gcor="4"] { --gcor: 255,123,114; } tr[data-gcor="5"] { --gcor: 57,197,207; }
         .grupo-ctl { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; vertical-align: middle; }
         .grupo-toggle { width: 16px; height: 16px; line-height: 12px; padding: 0; border-radius: 4px; border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.06); color: inherit; cursor: pointer; font-size: .8rem; font-weight: 700; }
         .grupo-toggle:hover { background: rgba(255,255,255,.18); }
@@ -914,7 +916,7 @@
                     <table class="resumo-table" id="table-cabos">
                         <thead>
                             <tr>
-                                <th class="col-num" title="Clique no número para selecionar a linha">#</th>
+                                <th class="col-num"><button type="button" class="selecionar-tabela" data-selecionar-tabela="cabos" aria-label="Selecionar toda a tabela de Cabos" title="Selecionar toda a tabela de Cabos, incluindo linhas ocultas"><span aria-hidden="true"></span></button></th>
                                 <th class="col-operacao">
                                     <div class="th-label th-sort" data-tipo="cabos" data-campo="operacao" title="Clique para classificar; clique de novo inverte. Shift+clique: 2º critério. Botão direito: agrupar.">Operação<span class="sort-ind"></span></div>
                                     <div class="r-filter-container" id="rfc-cabos-operacao"></div>
@@ -972,7 +974,7 @@
                     <table class="resumo-table" id="table-outros">
                         <thead>
                             <tr>
-                                <th class="col-num" title="Clique no número para selecionar a linha">#</th>
+                                <th class="col-num"><button type="button" class="selecionar-tabela" data-selecionar-tabela="outros" aria-label="Selecionar toda a tabela de Demais Ativos" title="Selecionar toda a tabela de Demais Ativos, incluindo linhas ocultas"><span aria-hidden="true"></span></button></th>
                                 <th class="col-entidade">
                                     <div class="th-label th-sort" data-tipo="outros" data-campo="entidade" title="Clique para classificar; clique de novo inverte. Shift+clique: 2º critério. Botão direito: agrupar.">Entidade<span class="sort-ind"></span></div>
                                     <div class="r-filter-container" id="rfc-outros-entidade"></div>

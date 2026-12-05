@@ -54,7 +54,7 @@
         const n = Math.min(idx == null ? dados.length : idx | 0, dados.length);
         for (let i = n - 1; i >= 0; i--) {
             const r = dados[i];
-            if (r && String(r.ativo == null ? '' : r.ativo).trim() !== '') return operacaoValida(r.operacao) ? String(r.operacao).trim().toUpperCase() : 'I';
+            if (r && !r.grupoDecl && String(r.ativo == null ? '' : r.ativo).trim() !== '') return operacaoValida(r.operacao) ? String(r.operacao).trim().toUpperCase() : 'I';
         }
         return 'I';
     }

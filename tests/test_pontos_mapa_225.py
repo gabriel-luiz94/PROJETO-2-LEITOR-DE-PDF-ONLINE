@@ -61,7 +61,7 @@ console.log(JSON.stringify([M.proximoNome(lista), M.proximoNome(lista, 'P', 12),
   [undefined, '', '  ', ' # '].map(texto => M.abrirPonto('P8', 'I', texto).titulo.ativo)]));""")
     assert r[0] == "P4" and r[1] == "P13" and r[2] == "RUA DAS FLORES 1" and r[3] is None and r[4] == 60
     # TASK-235: o comentário vai no título («@P7 - esquina»), sem linha «#» separada
-    assert r[5]["ativo"] == "@P7 - esquina" and r[5]["grupoDecl"] and r[5]["congelada"] and r[5]["operacao"] == "R"
+    assert r[5]["ativo"] == "@P7 - esquina" and r[5]["grupoDecl"] and r[5]["congelada"] and r[5]["operacao"] == "F"
     assert r[6] is None and r[7] is True
     assert r[8] == ["@P8", "@P8", "@P8", "@P8"]
 

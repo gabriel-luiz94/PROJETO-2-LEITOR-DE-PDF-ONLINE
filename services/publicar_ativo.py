@@ -87,22 +87,28 @@ def _da_nuvem(sb, projeto, colunas="*"):
     return [r for r in linhas if _escopo(r) == _u(projeto)]
 
 
+def _linhas_dos_ativos(projeto, nomes, sb=None, base=None):
+    """Consulta uma vez o índice do projeto e carrega só os campos completos dos ativos pedidos."""
+    nomes = list(nomes)
+    if sb:
+        indice = _da_nuvem(sb, projeto, "id,ativo,projeto")
+    else:
+        indice = [r for r in (_locais() if base is None else base) if _escopo(r) == _u(projeto)]
+    ids = {nome: ids_do_ativo(indice, nome, projeto) for nome in nomes}
+    if sb:
+        buscar = list(dict.fromkeys(i for lista in ids.values() for i in lista))
+        completas = {}
+        for pos in range(0, len(buscar), 150):
+            lote = sb.table(TABELA).select("*").in_("id", buscar[pos:pos + 150]).execute().data or []
+            completas.update((r["id"], r) for r in lote)
+    else:
+        completas = {r["id"]: r for r in indice}
+    return {nome: [completas[i] for i in lista if i in completas] for nome, lista in ids.items()}
+
+
 def linhas_do_ativo(projeto, nome, sb=None):
-    """(linhas do ativo no projeto, na fonte da verdade: a nuvem se houver, senão o banco local).
-    TASK-270: na nuvem, primeiro só id/ativo/projeto do projeto (para achar as linhas do ativo — a linha com ATIVO em branco herda o de cima)
-    e depois as linhas completas só desses ids; antes baixava o projeto inteiro, com todas as colunas, a cada consulta."""
-    if not sb:
-        base = [r for r in _locais() if _escopo(r) == _u(projeto)]
-        ids = set(ids_do_ativo(base, nome, projeto))
-        return [r for r in base if r["id"] in ids]
-    ids = ids_do_ativo(_da_nuvem(sb, projeto, "id,ativo,projeto"), nome, projeto)
-    if not ids:
-        return []
-    completas = []
-    for i in range(0, len(ids), 150):
-        completas += sb.table(TABELA).select("*").in_("id", ids[i:i + 150]).execute().data or []
-    ordem = {x: k for k, x in enumerate(ids)}
-    return sorted((r for r in completas if r.get("id") in ordem), key=lambda r: ordem[r["id"]])
+    """Linhas do ativo no projeto, na nuvem se solicitada ou no banco local."""
+    return _linhas_dos_ativos(projeto, [nome], sb)[nome]
 
 
 def _anterior(projeto, nome):
@@ -192,12 +198,14 @@ def previa(projeto, nome, linhas, sb=None, renomear_de=None) -> dict:
     base = _locais()
     renomeando = _renomeia(nome, renomear_de)
     ava = avaliar(base, linhas, projeto, tirar=[renomear_de] if renomeando else None)
-    atuais = linhas_do_ativo(projeto, renomear_de if renomeando else nome, sb)
+    alvo = renomear_de if renomeando else nome
+    encontradas = _linhas_dos_ativos(projeto, [alvo, nome] if renomeando else [nome], sb, base)
+    atuais = encontradas[alvo]
     novas = ava["linhas"] if not ava["erros"] else []
     d = diff(atuais, novas) if novas else {"novas": [], "alteradas": [], "removidas": [], "iguais": 0}
     ant = _anterior(projeto, nome)
-    resposta = {"erros": ava["erros"], "avisos": ava["avisos"], "diff": d, "chamadores": chamadores(base, renomear_de if renomeando else nome), "total_base": len(base),
-                "assinatura": assinatura(atuais), "existe": bool(atuais) if not renomeando else bool(linhas_do_ativo(projeto, nome, sb)), "tem_anterior": ant is not None}
+    resposta = {**ava, "diff": d, "chamadores": chamadores(base, renomear_de if renomeando else nome), "total_base": len(base),
+                "assinatura": assinatura(atuais), "existe": bool(encontradas[nome]), "tem_anterior": ant is not None}
     if renomeando:
         resposta["renomeacao"] = {"de": str(renomear_de).strip(), "para": nome, "existe_destino": resposta["existe"], "origem_existe": bool(atuais)}
     return resposta
@@ -222,18 +230,17 @@ def _inserir_local(cur, linhas):
         cur.execute(f"INSERT INTO {TABELA} ({', '.join(CAMPOS)}) VALUES ({', '.join('?' * len(CAMPOS))})", [v[c] for c in CAMPOS])
 
 
-def _aplicar(projeto, nome, novas, sb):
+def _aplicar(projeto, nome, novas, sb, atuais):
     """`nome`: um ativo ou uma LISTA de ativos cujas linhas saem (renomeação/desfazer de renomeação). Troca as linhas do ativo no projeto: nuvem primeiro (sem deixar nada pela metade), depois o banco local."""
     novas = [dict(_so_campos(r), projeto=r.get("projeto") or projeto) for r in novas]
     nuvem = False
     if sb:
         try:
-            na_nuvem = _da_nuvem(sb, projeto)
-            ids_velhos = _ids_de(na_nuvem, nome, projeto)
+            ids_velhos = [r["id"] for r in atuais]
             novos_ids = []
             for i in range(0, len(novas), 500):
                 res = sb.table(TABELA).insert(novas[i:i + 500]).execute()
-                novos_ids += [x.get("id") for x in (res.data or []) if x.get("id") is not None]
+                novos_ids.extend(x["id"] for x in (res.data or []) if x.get("id") is not None)
             try:
                 for i in range(0, len(ids_velhos), 200):
                     sb.table(TABELA).delete().in_("id", ids_velhos[i:i + 200]).execute()
@@ -252,7 +259,7 @@ def _aplicar(projeto, nome, novas, sb):
     try:
         cur = conn.cursor()
         cur.execute("BEGIN")
-        locais = [dict(x) for x in conn.execute(f"SELECT * FROM {TABELA} ORDER BY id").fetchall()]
+        locais = [dict(x) for x in conn.execute(f"SELECT id, ativo, projeto FROM {TABELA} ORDER BY id")]
         ids = _ids_de(locais, nome, projeto)
         for i in range(0, len(ids), 500):
             cur.execute(f"DELETE FROM {TABELA} WHERE id IN ({','.join('?' * len(ids[i:i + 500]))})", ids[i:i + 500])
@@ -288,28 +295,30 @@ def publicar(admin: dict, projeto: str, nome: str, linhas: list, esperada=None, 
         raise ErroPublicacao("Escolha um projeto e informe o nome do ativo.")
     renomeando = _renomeia(nome, renomear_de)
     antigo = str(renomear_de).strip() if renomeando else None
-    atuais = linhas_do_ativo(projeto, antigo or nome, sb)
+    base = _locais()
+    encontradas = _linhas_dos_ativos(projeto, [antigo, nome] if renomeando else [nome], sb, base)
+    atuais = encontradas[antigo or nome]
     if renomeando:
         if not atuais:
             raise ErroPublicacao(f'O ativo "{antigo}" não existe neste projeto: não há o que renomear.')
-        if linhas_do_ativo(projeto, nome, sb):
+        if encontradas[nome]:
             raise ErroPublicacao(f'Já existe um ativo chamado "{nome}" neste projeto. Escolha outro nome (ou edite aquele).')
     if esperada is not None and esperada != assinatura(atuais) and not forcar:
         quem, quando = _ultimo_editor(projeto, antigo or nome)
         raise ErroPublicacao("Este ativo mudou desde que você o abriu" + (f" (alterado por {quem} em {quando})" if quem else "") + ".", 409,
                              {"conflito": True, "assinatura_atual": assinatura(atuais), "linhas_atuais": [_so_campos(r) for r in atuais]})
-    ava = avaliar(_locais(), linhas, projeto, tirar=[antigo] if renomeando else None)
+    ava = avaliar(base, linhas, projeto, tirar=[antigo] if renomeando else None)
     if ava["erros"]:
         raise ErroPublicacao("A publicação foi recusada: " + " | ".join(ava["erros"][:6]), 400, {"erros": ava["erros"]})
     if not ava["linhas"]:
         raise ErroPublicacao("Não há linhas para publicar.")
     if any(nome_base(l["ativo"]) != _u(nome) for l in ava["linhas"] if str(l.get("ativo") or "").strip()):
         raise ErroPublicacao("Todas as linhas precisam ser do ativo " + nome + ".")
-    nuvem = _aplicar(projeto, antigo or nome, ava["linhas"], sb)
+    novas = ava["linhas"]
+    nuvem = _aplicar(projeto, antigo or nome, novas, sb, atuais)
     _guardar_anterior(projeto, nome, atuais, admin.get("email"))
     espelhar_master_no_pessoal(admin.get("user_id"), projeto)
-    novas = linhas_do_ativo(projeto, nome, sb)
-    resposta = {"status": "ok", "linhas": len(ava["linhas"]), "removidas": len(atuais), "nuvem": nuvem, "assinatura": assinatura(novas), "avisos": ava["avisos"]}
+    resposta = {"status": "ok", "linhas": len(novas), "removidas": len(atuais), "nuvem": nuvem, "assinatura": assinatura(novas), "avisos": ava["avisos"]}
     if renomeando:
         resposta["renomeado_de"] = antigo
     return resposta
@@ -324,12 +333,11 @@ def desfazer(admin: dict, projeto: str, nome: str, sb="auto") -> dict:
         raise ErroPublicacao("Não há versão anterior guardada para este ativo.", 404)
     nomes_ant = {nome_base(l["ativo"]) for l in ant[0] if str(l.get("ativo") or "").strip()}
     apagar = [nome] + [n for n in ant[3] if _u(n) != _u(nome)]
-    atuais = []
-    for n in apagar:                                                           # o que existe agora e vai sair (o ativo e os que a renomeação mexeu)
-        atuais += linhas_do_ativo(projeto, n, sb)
-    nuvem = _aplicar(projeto, apagar, ant[0], sb)
+    encontradas = _linhas_dos_ativos(projeto, apagar, sb)
+    atuais = [r for grupo in encontradas.values() for r in grupo]
+    nuvem = _aplicar(projeto, apagar, ant[0], sb, atuais)
     nomes_atuais = {nome_base(l["ativo"]) for l in atuais if str(l.get("ativo") or "").strip()}
     limpar = sorted((nomes_ant | nomes_atuais) - {_u(nome)})                  # o refazer precisa apagar o que este desfazer restaurou
     _guardar_anterior(projeto, nome, atuais, admin.get("email"), limpar=limpar)
     espelhar_master_no_pessoal(admin.get("user_id"), projeto)
-    return {"status": "ok", "linhas": len(ant[0]), "removidas": len(atuais), "nuvem": nuvem, "assinatura": assinatura(linhas_do_ativo(projeto, nome, sb))}
+    return {"status": "ok", "linhas": len(ant[0]), "removidas": len(atuais), "nuvem": nuvem, "assinatura": assinatura(_linhas_dos_ativos(projeto, [nome])[nome])}

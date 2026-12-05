@@ -28,6 +28,7 @@
     function sincronizar(row, anterior) {
         if (!row || row.bloqueada) return null;
         if (ehDeclaracao(row.ativo)) {
+            row.operacao = 'F';
             if (row.grupoDecl) return null;
             row.grupoDecl = true; row.congelada = true; row.gid = row.gid || novoId();
             delete row.grupoDe; delete row.comentario;
@@ -60,7 +61,7 @@
     /** Membros sempre logo abaixo da declaração; marca órfã (grupo que não existe mais) some. Devolve uma lista nova. */
     function normalizar(lista) {
         const vistos = new Set();
-        lista.forEach(r => { if (eDecl(r)) { if (vistos.has(r.gid)) r.gid = novoId(); vistos.add(r.gid); } });
+        lista.forEach(r => { if (eDecl(r)) { r.operacao = 'F'; if (vistos.has(r.gid)) r.gid = novoId(); vistos.add(r.gid); } });
         lista.forEach(r => { if (r.grupoDe && (!vistos.has(r.grupoDe) || eDecl(r))) delete r.grupoDe; });
         const porGrupo = new Map();
         lista.forEach(r => { if (r.grupoDe) { if (!porGrupo.has(r.grupoDe)) porGrupo.set(r.grupoDe, []); porGrupo.get(r.grupoDe).push(r); } });
@@ -106,7 +107,7 @@
         const fora = new Set(linhas), primeiro = lista.findIndex(r => fora.has(r));
         const antes = lista.slice(0, primeiro).filter(r => !fora.has(r)).length;
         const res = lista.filter(r => !fora.has(r));
-        const decl = fabricar('@' + nomeLimpo); decl.grupoDecl = true; decl.congelada = true; decl.gid = novoId(); delete decl.grupoDe; delete decl.comentario;
+        const decl = fabricar('@' + nomeLimpo); decl.grupoDecl = true; decl.congelada = true; decl.operacao = 'F'; decl.gid = novoId(); delete decl.grupoDe; delete decl.comentario;
         linhas.forEach(r => { r.grupoDe = decl.gid; });
         res.splice(antes, 0, decl, ...linhas);
         return { lista: normalizar(res), foco: decl, n: linhas.length };
@@ -209,9 +210,9 @@
     }
 
     /** Abre o ponto: o título do grupo já leva o comentário («@nome - comentário»; TASK-235: sem linha «#» separada). */
-    function abrirPonto(nome, operacao, comentario) {
+    function abrirPonto(nome, _operacao, comentario) {
         const gid = novoId();
-        const titulo = { entidade: '0', operacao: operacao === 'F' ? 'I' : (operacao || 'I'), ativo: tituloDoPonto(nome, comentario), grupoDecl: true, congelada: true, gid };
+        const titulo = { entidade: '0', operacao: 'F', ativo: tituloDoPonto(nome, comentario), grupoDecl: true, congelada: true, gid };
         return { gid, titulo, comentario: null };
     }
     /** Dados do ponto a partir de uma linha da tabela (índice `i`): título, comentário, membros — ou null se a linha não está em grupo. */

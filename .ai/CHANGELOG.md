@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-05 — Parâmetros, grupos e seleção no Resumo
+
+Valores compatíveis do ponto aparecem primeiro e as opções da base continuam disponíveis. Os títulos dos grupos ficam azuis com operação F. Cabos e Demais Ativos têm um botão para selecionar toda a respectiva tabela.
+
+## 2026-12-05 — Edição e publicação na Base de Orçamento
+
+A edição de ativos preserva as vírgulas das chamadas a outros ativos e distingue a vírgula decimal do apelido. A revisão usa uma única avaliação. Simular o cálculo é uma ação opcional. A publicação compara a versão com o Supabase e consulta uma vez o índice do projeto. O recarregamento após publicar usa o banco local atualizado.
+
 ## 2026-12-05 — OrçaCore 3.3.7
 
 Ao usar **Abrir no OrçaCore** no plugin com o aplicativo na página inicial, a janela abre o Resumo com a obra pendente. Se o Resumo já estiver aberto, o aplicativo tenta entregar a obra à página sem recarregá-la. A release também inclui o [plugin 0.19.13](../plugin_nanocad/.ai/tasks/TASK-055-05-12-2026.md).

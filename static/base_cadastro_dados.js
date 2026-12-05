@@ -23,6 +23,10 @@
     /** Item que chama outros ativos: o campo CÓDIGO começa com ":=" (ex.: ":= 3*TERM(cabo) + 6*CON(cabo,cabo2)"). */
     const ehChamada = it => T(it.codigo).startsWith(':=');
     const itemPreenchido = it => T(it.codigo) || T(it.condicao);
+    const chamadaDe = celula => {
+        const principal = AP.separarApelidos(celula)[0];
+        return ':=' + T(principal.slice(AP.acharComposto(principal) + 2));
+    };
 
     /** Linhas da base para o rascunho. `projeto`: nome do projeto das linhas. */
     function gerarLinhas(r, projeto) {
@@ -33,13 +37,18 @@
         const base = { desc_ativo: T(r.descricao), projeto: T(projeto), origem: '', fator_i: 0, fator_r: 0, formula_i: '', formula_r: '', lv: 'A', arred: 'NORMAL', filtro: '', mdo: '', codigo: '', desc_codigo: '', componente: '' };
         const linhas = [];
         const dx = r.declExtra || {};
-        if (ps.length) linhas.push(Object.assign({}, base, dx, { ativo: `${nome}=${nome}(${ps.map(p => T(p.nome) + (T(p.padrao) ? '=' + T(p.padrao) : '')).join(',')})${aps.length ? ', ' + aps.join(', ') : ''}` }));
-        else if (aps.length) linhas.push(Object.assign({}, base, dx, { ativo: `${nome}, ${aps.join(', ')}`, componente: T(dx.componente) || nome }));      // declaração só com apelidos: leva o COMPONENTE (como as importadas, ex. 9400D) — sem ele o cálculo não achava os itens
-        (r.itens || []).filter(itemPreenchido).forEach(it => {
-            const cond = T(it.condicao);
+        const itens = (r.itens || []).filter(itemPreenchido);
+        const parametros = ps.map(p => T(p.nome) + (T(p.padrao) ? '=' + T(p.padrao) : '')).join(',');
+        const compostoPuro = r.compostoPuro && itens.every(ehChamada);
+        if (ps.length && !compostoPuro) linhas.push(Object.assign({}, base, dx, { ativo: `${nome}=${nome}(${parametros})${aps.length ? ', ' + aps.join(', ') : ''}` }));
+        else if (aps.length && !compostoPuro) linhas.push(Object.assign({}, base, dx, { ativo: `${nome}, ${aps.join(', ')}`, componente: T(dx.componente) || nome }));      // declaração só com apelidos: leva o COMPONENTE (como as importadas, ex. 9400D) — sem ele o cálculo não achava os itens
+        const cabecalhoFormal = compostoPuro ? parametros : ps.map(p => T(p.nome) + '=%').join(',');
+        itens.forEach((it, i) => {
+            const cond = T(it.condicao) || (ehChamada(it) && it.cabecalhoFormal ? cabecalhoFormal : '');
             const celula = cond ? `${nome}(${cond})` : nome;
             if (ehChamada(it)) {
-                linhas.push(Object.assign({}, base, it.extra || {}, { ativo: `${celula}:=${T(it.codigo).slice(2).trim()}` }));
+                const sufixo = compostoPuro && i === 0 && aps.length ? `, ${aps.join(', ')}` : '';
+                linhas.push(Object.assign({}, base, it.extra || {}, { ativo: `${celula}:=${T(it.codigo).slice(2).trim()}${sufixo}` }));
                 return;
             }
             const fi = T(it.fator_i).replace(/^=/, '='), fr = T(it.fator_r);
@@ -64,8 +73,11 @@
             if (c.length >= 10) {                                                  // formato da base: ATIVO;DESC ATIVO;COMPONENTE;PROJETO;MDO;ORIGEM;CODIGO;DESC CODIGO;FATOR I;FATOR R;FILTRO;LV;ARRED
                 it.condicao = FD.condicaoDe(c[0]); it.mdo = mdoDe(c[4]) === 'MATERIAL' ? 'M' : 'N'; it.codigo = c[6]; it.desc_codigo = c[7];
                 it.fator_i = c[8] || '1'; it.fator_r = c[9] || '0'; it.filtro = c[10] || ''; it.lv = lvDe(c[11]); it.arred = U(c[12]) || 'NORMAL';
-                if (/:=/.test(c[0])) { it.condicao = FD.condicaoDe(c[0]); it.codigo = ':=' + c[0].split(':=')[1].split(',')[0].trim(); }
-                else if (!c[6]) return;                                           // declaração da base: vira parâmetros/apelidos, não item
+                const chamada = AP.acharComposto(c[0]);
+                if (chamada !== -1) {
+                    it.codigo = chamadaDe(c[0]);
+                    it.extra = { desc_ativo: c[1], mdo: c[4], filtro: it.filtro, lv: it.lv, arred: it.arred };
+                } else if (!c[6]) return;                                           // declaração da base: vira parâmetros/apelidos, não item
             } else {
                 it.codigo = c[0]; if (c[1] !== undefined && c[1] !== '') it.fator_i = c[1]; if (c[2] !== undefined && c[2] !== '') it.fator_r = c[2]; if (c[3]) it.lv = lvDe(c[3]);
             }
@@ -132,17 +144,28 @@
     /** O caminho inverso de gerarLinhas: linhas de UM ativo na base → rascunho (nome, apelidos, parâmetros, itens) para EDITAR o ativo existente. */
     function rascunhoDeLinhas(linhas) {
         const r = rascunhoVazio();
-        (linhas || []).forEach(l => {
+        const analisadas = (linhas || []).map(l => [l, AP.analisarCelulaBase(T(l.ativo))]);
+        r.compostoPuro = analisadas.length > 0 && analisadas.every(([, a]) => a.tipo === 'composto');
+        analisadas.forEach(([l, a]) => {
             const cel = T(l.ativo);
-            const a = cel ? AP.analisarCelulaBase(cel) : { tipo: 'simples', base: r.nome, apelidos: [] };
             if (!r.nome && a.base) r.nome = a.base;
             if (!r.descricao && T(l.desc_ativo)) r.descricao = T(l.desc_ativo);
             const extra = () => ({ mdo: T(l.mdo), filtro: T(l.filtro), lv: T(l.lv) || 'A', arred: T(l.arred) || 'NORMAL', desc_ativo: T(l.desc_ativo) });     // o que a linha SEM código já tinha (ela é refeita ao publicar)
             if (a.tipo === 'declaracao') { r.parametros = (a.params || []).map(p => ({ nome: p.nome.toLowerCase(), padrao: p.valor })); r.apelidos = (a.apelidos || []).join(', '); r.declExtra = extra(); return; }
-            if (a.tipo === 'composto' && a.formais && !T(l.codigo)) { r.parametros = a.formais.map(p => ({ nome: p.nome.toLowerCase(), padrao: p.padrao || '' })); }
             if ((a.apelidos || []).length && !T(l.codigo) && a.tipo !== 'composto') { r.apelidos = a.apelidos.join(', '); r.declExtra = extra(); return; }
             const it = itemVazio();
-            if (a.tipo === 'composto') { it.condicao = FD.condicaoDe(cel); it.codigo = ':=' + cel.split(':=').slice(1).join(':=').split(/,\s*(?=[A-Za-z_\[])/)[0].trim(); it.extra = extra(); r.itens.push(it); return; }
+            if (a.tipo === 'composto') {
+                it.cabecalhoFormal = !!(r.compostoPuro && a.formais);
+                if (it.cabecalhoFormal && !r.parametros.length) {
+                    r.parametros = a.formais.map(p => ({ nome: p.nome.toLowerCase(), padrao: p.padrao || '' }));
+                }
+                it.condicao = it.cabecalhoFormal ? '' : FD.condicaoDe(cel);
+                it.codigo = chamadaDe(cel);
+                if (a.apelidos.length) r.apelidos = [...new Set(listaApelidos(r).concat(a.apelidos))].join(', ');
+                it.extra = extra();
+                r.itens.push(it);
+                return;
+            }
             if (!T(l.codigo)) return;
             it.condicao = a.tipo === 'grupo' ? FD.condicaoDe(cel) : '';
             it.codigo = T(l.codigo); it.desc_codigo = T(l.desc_codigo); it.mdo = mdoDe(l.mdo) === 'MATERIAL' ? 'M' : 'N';

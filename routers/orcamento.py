@@ -113,17 +113,19 @@ async def upload_orcamento(request: Request, file: UploadFile = File(...)):
 
 @router.get("/dados")
 def get_orcamento_dados(request: Request, projeto: str = None, genericas: bool = False,
-                         nao_reconhecido: bool = False):
+                         nao_reconhecido: bool = False, cache_local: bool = False):
     """Sem nenhum dos parâmetros abaixo, devolve a base inteira (comportamento histórico, usado
     pelo cálculo do orçamento — RN-06 já filtra por projeto internamente, com a base completa).
 
     TASK-052: `projeto` (igualdade exata), `genericas` (projeto vazio) ou `nao_reconhecido`
     (projeto preenchido mas não cadastrado em `projetos`) recortam a tela `/orcamento` por
-    categoria — no máximo um por chamada.
+    categoria — no máximo um por chamada. O recarregamento após publicar usa a cópia local
+    que acabou de ser gravada, com cache_local=True.
     """
     user = getattr(request.state, "user", None)
     user_id = user["user_id"] if user else None
-    sync_tabela_master_se_preciso()           # no máximo a cada SYNC_MASTER_TTL s (antes baixava a mestre inteira a cada abertura)
+    if not cache_local:
+        sync_tabela_master_se_preciso()
     merged_rows = get_merged_orcamento(user_id)
 
     if projeto or genericas or nao_reconhecido:

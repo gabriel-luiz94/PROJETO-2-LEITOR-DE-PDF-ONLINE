@@ -40,12 +40,22 @@
     async function abrir(opcoes) {
         raiz.BaseFicha.estilo();
         if (!doc.getElementById('bc-css')) doc.head.appendChild(el('style', { id: 'bc-css', text: css }));
+        const projeto = cfg.projeto();
+        const url = opcoes && opcoes.editar ? `/api/admin/ativo/versao?projeto=${encodeURIComponent(projeto)}&nome=${encodeURIComponent(opcoes.editar)}` : '';
+        const versao = url ? (async () => {
+            const ler = async caminho => (await raiz.fetch(caminho, { headers: auth() })).json();
+            const local = await ler(url + '&local=true');
+            return local.linhas && !local.linhas.length ? ler(url) : local;
+        })().catch(erro => ({ detail: erro.message })) : null;
         modelo = await raiz.BaseFicha.modelo();
+        if (projeto !== cfg.projeto()) return;
         const guardado = lerRascunho();
         esperada = null; publicado = null; conflito = null; servidor = null;
         if (opcoes && opcoes.editar) {                                                      // editar um ativo que já existe: parte da definição ATUAL da base
             try {
-                const v = await (await raiz.fetch(`/api/admin/ativo/versao?projeto=${encodeURIComponent(cfg.projeto())}&nome=${encodeURIComponent(opcoes.editar)}`, { headers: { Authorization: 'Bearer ' + (raiz.localStorage.getItem('auth_token') || '') } })).json();
+                const v = await versao;
+                if (projeto !== cfg.projeto()) return;
+                if (v.detail) throw new Error(v.detail);
                 if (!v.linhas || !v.linhas.length) { avisar('Este ativo não tem linhas exclusivas deste projeto para editar.'); return; }
                 r = C.rascunhoDeLinhas(v.linhas); r.editar = r.nome; esperada = v.assinatura; passo = 2;
             } catch (e) { avisar('Não foi possível abrir o ativo para edição: ' + e.message); return; }
@@ -78,7 +88,7 @@
         botoesRodape.forEach(b => rod.appendChild(b));
         md.appendChild(rod);
     }
-    function irPara(n) { passo = n; salvarRascunho(); if (n === 3) { servidor = null; desenhar(); validarNoServidor(); } else desenhar(); }
+    function irPara(n) { validacaoSeq++; passo = n; salvarRascunho(); if (n === 3) { servidor = null; desenhar(); validarNoServidor(); } else desenhar(); }
 
     function aplicarModelo(m) {
         if (!m) return;
@@ -244,20 +254,39 @@
     /* ───────── passo 3 ───────── */
     const auth = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + (raiz.localStorage.getItem('auth_token') || '') });
     const post = async (url, corpo) => { const res = await raiz.fetch(url, { method: 'POST', headers: auth(), body: JSON.stringify(corpo) }); const j = await res.json().catch(() => ({})); j._status = res.status; return j; };
+    let validacaoSeq = 0;
     async function validarNoServidor() {
-        const linhas = C.gerarLinhas(r, cfg.projeto());
-        const op = raiz.BaseStatus ? raiz.BaseStatus.iniciar('Validando o ativo no servidor…') : null;
-        const exemplo = (r.nome || 'ATIVO') + ((r.parametros || []).filter(p => p.nome).length ? '(' + r.parametros.filter(p => p.nome).map(p => p.padrao || '').join(',') + ')' : '');
+        const seq = ++validacaoSeq, janela = md, rascunho = r, projeto = cfg.projeto();
+        const linhas = C.gerarLinhas(rascunho, projeto);
+        const op = raiz.BaseStatus ? raiz.BaseStatus.iniciar('Validando o ativo…') : null;
+        const renomear_de = C.renomeando(rascunho) ? rascunho.editar : undefined;
+        const previa = cfg.admin() && rascunho.nome && projeto;
+        let resultado;
         try {
-            servidor = await post('/api/orcamento/rascunho', { linhas, projeto: cfg.projeto(), simular: [{ ativo: exemplo }], renomear_de: C.renomeando(r) ? r.editar : undefined });
-            if (servidor.detail) servidor = { erros: [String(servidor.detail)], avisos: [], linhas: [], simulacao: null };
-            if (cfg.admin() && r.nome) {
-                if (op) op.etapa('Conferindo o que muda na base (prévia)…');
-                const pv = await post('/api/admin/ativo/previa', { projeto: cfg.projeto(), nome: r.nome, linhas, renomear_de: C.renomeando(r) ? r.editar : undefined });
-                if (pv.detail) servidor.erros = (servidor.erros || []).concat([String(pv.detail)]); else { servidor.previa = pv; if (pv.renomeacao && pv.renomeacao.existe_destino) servidor.erros = (servidor.erros || []).concat([`Já existe um ativo chamado “${r.nome}” neste projeto — escolha outro nome.`]); if (pv.renomeacao && !pv.renomeacao.origem_existe) servidor.erros = (servidor.erros || []).concat([`O ativo “${r.editar}” não existe mais neste projeto (outro administrador pode ter alterado).`]); if (!r.editar || esperada == null) esperada = pv.assinatura; salvarRascunho(); }
-            }
-        } catch (e) { servidor = { erros: ['Não foi possível validar no servidor: ' + e.message], avisos: [], linhas: [], simulacao: null }; }
-        if (op) { const n = (servidor.erros || []).length; if (n) op.erro(`Validação: ${n} erro(s) — corrija antes de publicar.`); else op.ok('Validado — pronto para publicar' + ((servidor.avisos || []).length ? ` (${servidor.avisos.length} aviso(s))` : '')); }
+            resultado = await post(previa ? '/api/admin/ativo/previa' : '/api/orcamento/rascunho',
+                { linhas, nome: rascunho.nome, projeto, renomear_de });
+            if (resultado._status !== 200) throw new Error(resultado.detail || 'Resposta inválida.');
+        } catch (e) {
+            resultado = { erros: ['Não foi possível validar: ' + e.message], avisos: [], linhas: [] };
+        }
+        if (seq !== validacaoSeq || md !== janela || r !== rascunho || cfg.projeto() !== projeto) {
+            if (op) op.ok('');
+            return;
+        }
+        servidor = resultado;
+        if (previa && resultado.diff) {
+            const { diff, chamadores, total_base, assinatura, existe, tem_anterior, renomeacao } = resultado;
+            servidor.previa = { diff, chamadores, total_base, assinatura, existe, tem_anterior, renomeacao };
+            if (renomeacao && renomeacao.existe_destino) servidor.erros.push(`Já existe um ativo chamado “${r.nome}” neste projeto — escolha outro nome.`);
+            if (renomeacao && !renomeacao.origem_existe) servidor.erros.push(`O ativo “${r.editar}” não existe mais neste projeto.`);
+            if (!r.editar || esperada == null) esperada = assinatura;
+            salvarRascunho();
+        }
+        if (op) {
+            const n = (servidor.erros || []).length;
+            if (n) op.erro(`Validação: ${n} erro(s) — corrija antes de publicar.`);
+            else op.ok('Validado — pronto para publicar');
+        }
         if (passo === 3) desenhar();
     }
     async function publicar(forcar) {
@@ -273,10 +302,9 @@
         if (j._status !== 200) { if (op) op.erro(j.detail || 'Falha ao publicar.'); avisar(j.detail || 'Falha ao publicar.'); if (j.erros) { servidor = Object.assign(servidor || {}, { erros: j.erros }); desenhar(); } return; }
         publicado = { linhas: j.linhas, removidas: j.removidas, nuvem: j.nuvem, desfeito: false, nome: r.nome, renomeadoDe: ren ? r.editar : '' };
         conflito = null; limparRascunho();
-        if (op) op.etapa('Publicado. Recarregando a tabela e avisando as outras telas…');
-        try { await cfg.recarregar(); } catch (e) { /* a tela recarrega na próxima abertura */ }
         if (op) op.ok(`${ren ? 'Renomeado e publicado' : 'Publicado'}: ${j.linhas} linha(s)${j.removidas ? `, ${j.removidas} removida(s)` : ''}${j.nuvem === false ? ' — só no local (nuvem indisponível)' : ''}`);
-        desenhar();
+        if (md) desenhar();
+        try { await cfg.recarregar(); } catch (e) { /* a tela recarrega na próxima abertura */ }
     }
     async function desfazerPublicacao() {
         if (!confirm(`Desfazer a última publicação de "${publicado.nome}"? O ativo volta ao que era antes (e dá para refazer pelo mesmo botão).`)) return;
@@ -362,10 +390,12 @@
         }
         lat.appendChild(el('h4', { style: 'margin-top:14px', text: 'Simulador (com este rascunho)' }));
         const sim = servidor && servidor.simulacao && servidor.simulacao[0];
-        const campoSim = el('input', { class: 'bf-in bf-mono', value: sim ? sim.ativo : '' }), saida = el('div', { style: 'margin-top:8px' });
+        const valores = (r.parametros || []).filter(p => p.nome).map(p => p.padrao || '');
+        const exemplo = (r.nome || 'ATIVO') + (valores.length ? '(' + valores.join(',') + ')' : '');
+        const campoSim = el('input', { class: 'bf-in bf-mono', value: sim ? sim.ativo : exemplo }), saida = el('div', { style: 'margin-top:8px' });
         lat.append(el('div', { style: 'display:flex;gap:6px' }, [campoSim, el('button', { class: 'bf-b', text: 'Simular', onclick: async () => {
             saida.textContent = 'Calculando…';
-            const j = await post('/api/orcamento/rascunho', { linhas: C.gerarLinhas(r, cfg.projeto()), projeto: cfg.projeto(), simular: [{ ativo: campoSim.value }] });
+            const j = await post('/api/orcamento/rascunho', { linhas: C.gerarLinhas(r, cfg.projeto()), projeto: cfg.projeto(), simular: [{ ativo: campoSim.value }], renomear_de: C.renomeando(r) ? r.editar : undefined });
             mostrarSim(saida, j.simulacao && j.simulacao[0]);
         } })]), saida);
         mostrarSim(saida, sim);
