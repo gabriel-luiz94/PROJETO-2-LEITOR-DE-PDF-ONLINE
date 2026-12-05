@@ -155,7 +155,7 @@ namespace OrcamentoNanoCAD.Nucleo
                     if (obra.RevisaoEmPontos && el.Operacao == "F" && !el.Comentario)
                         foreach (string m in el.MensagensFixas.Where(m =>
                             m.StartsWith("Pernambuco: reaplicação ", StringComparison.Ordinal) ||
-                            (el is Vao && m.StartsWith("Pernambuco: operação ", StringComparison.Ordinal))))
+                            ((el is Vao || el is Poste) && m.StartsWith("Pernambuco: operação ", StringComparison.Ordinal))))
                             el.Marcar(Estados.Conferir, m);
                     continue;
                 }

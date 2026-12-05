@@ -87,7 +87,8 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         private static void CarregarPoste(Obra obra, Poste raiz, EntidadeBruta e, IEnumerable<EntidadeBruta> grupo,
-            ILookup<string, TextoDesenho> textos, bool somenteVisivel, ILookup<string, TextoLido> conferidos)
+            ILookup<string, TextoDesenho> textos, bool somenteVisivel, ILookup<string, TextoLido> conferidos,
+            IList<EntidadeBruta> blocosVisiveis)
         {
             string op = OperacaoDaLayer(e.Layer) ?? Operacao(Campo(e, "OPERACAO"));
             bool troca = Campo(e, "OPERACAO") == "SUBSTITUINDO";
@@ -110,9 +111,18 @@ namespace OrcamentoNanoCAD.Nucleo
 
             var visiveis = AnotacoesVisiveis(grupo, textos);
             var porHandle = grupo.Where(x => !string.IsNullOrEmpty(x.Handle)).ToLookup(x => x.Handle);
-            var nota = new DesenhoBruto { Entidades = grupo.Where(x => Campo(x, "PAPEL") != "GUIA").ToList() };
+            var nota = new DesenhoBruto { Entidades = grupo.Where(x => Campo(x, "PAPEL") != "GUIA" &&
+                (!somenteVisivel || !x.Invisivel)).ToList() };
             var marcas = NotaCompleta.Operacoes(nota, visiveis, somenteVisivel ? LeituraPernambuco.PosicoesDasLinhas(visiveis) : null);
             var lidos = new List<KeyValuePair<string, TextoDesenho>>();
+            var reclassificados = new HashSet<TextoDesenho>();
+            double tolerancia = Math.Max(0.02, Math.Min(0.5, obra.AlturaTexto * 0.5));
+            var noPonto = blocosVisiveis.Where(b => new Ponto(b.X, b.Y).Dist(raiz.Ponto) <= tolerancia).Take(2).ToList();
+            EntidadeBruta existente = !troca && noPonto.Count == 1 &&
+                (OperacaoDaLayer(noPonto[0].Layer) ?? Operacao(Campo(noPonto[0], "OPERACAO"))) == "F"
+                && Campo(noPonto[0], "OPERACAO") != "SUBSTITUINDO" ? noPonto[0] : null;
+            var guias = grupo.Where(g => !g.Invisivel && Campo(g, "PAPEL") == "GUIA" && g.Pontos.Count >= 2)
+                .Select(g => g.Pontos).ToList();
             foreach (TextoDesenho t in visiveis)
             {
                 EntidadeBruta parte = porHandle[t.Handle].First();
@@ -138,7 +148,14 @@ namespace OrcamentoNanoCAD.Nucleo
                 if (somenteVisivel && secao.StartsWith("TEXTO_REALOCA_REM", StringComparison.Ordinal) && !marcas.ContainsKey(t))
                     operacao = "R";
                 if (operacao == null && secao.StartsWith("TEXTO_REALOCA", StringComparison.Ordinal)) operacao = "M";
-                lidos.Add(new KeyValuePair<string, TextoDesenho>(operacao ?? op, t));
+                operacao = operacao ?? op;
+                if (existente != null && (operacao == "I" || operacao == "*I") && !marcas.ContainsKey(t) &&
+                    guias.Any(g => GuiaUneNotaAoBloco(g, t, existente, tolerancia, obra.AlturaTexto)))
+                {
+                    operacao = "F";
+                    reclassificados.Add(t);
+                }
+                lidos.Add(new KeyValuePair<string, TextoDesenho>(operacao, t));
             }
 
             bool divergente = false;
@@ -188,6 +205,8 @@ namespace OrcamentoNanoCAD.Nucleo
                     LinhaPoste(obra, raiz, e, LeituraPernambuco.SemMetadados(Limpo(anotacao.Texto)), chave, parteNumero++);
                     Poste linha = parteNumero == 1 ? raiz : obra.Postes.Last();
                     OrigemDoPoste(linha, anotacao);
+                    if (reclassificados.Contains(anotacao))
+                        linha.MensagensFixas.Add("Pernambuco: operação de instalação → F (existente) por ausência do retângulo de instalação e bloco existente na ponta da guia. Confira a nota no desenho.");
                     string marca;
                     marcas.TryGetValue(anotacao, out marca);
                     linha.MarcaOperacao = marca;
@@ -207,6 +226,14 @@ namespace OrcamentoNanoCAD.Nucleo
                 Assinalar(linha, e, ramais, op, "RAMAIS");
                 obra.Avulsos.Add(linha);
             }
+        }
+
+        private static bool GuiaUneNotaAoBloco(List<Ponto> guia, TextoDesenho texto, EntidadeBruta bloco, double toleranciaBloco, double alturaPadrao)
+        {
+            Ponto a = guia[0], b = guia[guia.Count - 1], posicao = new Ponto(bloco.X, bloco.Y);
+            double toleranciaTexto = Math.Max(0.02, (texto.Altura > 0 ? texto.Altura : alturaPadrao) * 1.25);
+            return (texto.Distancia(a) <= toleranciaTexto && b.Dist(posicao) <= toleranciaBloco) ||
+                (texto.Distancia(b) <= toleranciaTexto && a.Dist(posicao) <= toleranciaBloco);
         }
 
         private static void OrigemDoPoste(Poste linha, TextoDesenho anotacao)
@@ -343,6 +370,8 @@ namespace OrcamentoNanoCAD.Nucleo
             var pendentes = new List<TextoIgnorado>();
             var ocultos = new HashSet<string>(bruto.Entidades.Where(e => e.Invisivel).Select(e => e.Handle), StringComparer.OrdinalIgnoreCase);
             var linhasVisiveis = desenho.Linhas.Where(l => !ocultos.Contains(l.Handle)).ToList();
+            var blocosVisiveis = somenteVisivel ? bruto.Entidades.Where(e => !e.Invisivel && e.Tipo == "INSERT" &&
+                (PostesCopiadosCadSuite.EhSimbolo(e) || regras.Leitura.EhBlocoPoste(e.Bloco, e.Layer))).ToList() : new List<EntidadeBruta>();
             foreach (var grupo in grupos.Where(g => g.Any(PostesCopiadosCadSuite.EhSimbolo)))
             {
                 var partes = PostesCopiadosCadSuite.Separar(grupo.ToList(), textos, linhasVisiveis, regras.Leitura, obra.AlturaTexto, pendentes);
@@ -386,7 +415,7 @@ namespace OrcamentoNanoCAD.Nucleo
                         originais.Add(raiz);
                     }
                     obra.Postes.Add(raiz);
-                    CarregarPoste(obra, raiz, fonte, parte, textos, apenasVisivel, porHandleConferido);
+                    CarregarPoste(obra, raiz, fonte, parte, textos, apenasVisivel, porHandleConferido, blocosVisiveis);
                     usados.UnionWith(parte.Select(e => e.Handle));
                 }
             }

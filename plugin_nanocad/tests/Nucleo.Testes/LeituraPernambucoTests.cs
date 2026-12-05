@@ -19,6 +19,59 @@ namespace OrcamentoNanoCAD.Testes
         }
 
         [Theory]
+        [InlineData("existente", "F")]
+        [InlineData("retângulo", "I")]
+        [InlineData("retângulo oculto", "F")]
+        [InlineData("instalação física", "I")]
+        [InlineData("sem bloco", "I")]
+        [InlineData("guia de outro ponto", "I")]
+        [InlineData("guia de outra nota", "I")]
+        [InlineData("troca", "I")]
+        public void Nota_de_instalacao_sem_retangulo_precisa_de_guia_e_bloco_existente_para_virar_F(string caso, string operacao)
+        {
+            var regras = Apoio.Pernambuco;
+            JObj DadosP6(string papel) => new JObj().Set("GUID", "p6").Set("ID", "P6").Set("PAPEL", papel);
+            var circulo = new EntidadeBruta { Tipo = "CIRCLE", Handle = "A", Layer = "POSTE_INSTALANDO", Raio = 0.3,
+                CadSuite = DadosP6("PONTO_POSTE").Set("OPERACAO", caso == "troca" ? "SUBSTITUINDO" : "INSTALANDO") };
+            var nota = Texto("B", "121000D, CE2, N3 CFU", 8, 4);
+            nota.CadSuite = DadosP6("ANOTACAO").Set("SECAO", "TEXTO_INSTALA");
+            var guia = Linha("C", new Ponto(8, caso == "guia de outra nota" ? 20 : 4),
+                new Ponto(caso == "guia de outro ponto" ? 5 : 0, 0));
+            guia.CadSuite = DadosP6("GUIA");
+            var bruto = new DesenhoBruto { Entidades = { circulo, nota, guia } };
+            if (caso != "sem bloco")
+                bruto.Entidades.Add(new EntidadeBruta { Tipo = "INSERT", Handle = "D", X = 0.08,
+                    Layer = "POSTE_EXISTENTE", Bloco = "POSTE_R_E" });
+            if (caso == "instalação física")
+                bruto.Entidades.Add(new EntidadeBruta { Tipo = "INSERT", Handle = "E", X = 0.02,
+                    Layer = "POSTE_INSTALANDO", Bloco = "POSTE_DT_I", CadSuite = DadosP6("POSTE").Set("OPERACAO", "INSTALANDO") });
+            if (caso == "retângulo" || caso == "retângulo oculto")
+            {
+                var retangulo = Linha("F", new Ponto(7, 2), new Ponto(15, 2), new Ponto(15, 6),
+                    new Ponto(7, 6), new Ponto(7, 2));
+                retangulo.Invisivel = caso == "retângulo oculto";
+                retangulo.CadSuite = DadosP6("BALAO");
+                bruto.Entidades.Add(retangulo);
+            }
+
+            var desenho = MontadorDesenho.Montar(bruto, regras.Leitura);
+            var oficiais = LeitorProjeto.ClassificarTextos(desenho.Textos, regras);
+            Obra obra = LeituraCadSuite.Ler(bruto, desenho, regras, null, oficiais);
+            Poste p6 = obra.PostePorNumero("P6");
+            Assert.Equal(operacao, p6.Operacao);
+            Assert.Equal(nota.Texto, p6.AtivoLido);
+            if (operacao == "F")
+            {
+                Assert.True(p6.Congelada);
+                Assert.Contains(p6.Mensagens, aviso => aviso.Contains("ausência do retângulo") && aviso.Contains("bloco existente"));
+                Assert.Equal(Estados.Conferir, p6.Estado);
+                Poste reaberto = ObraArquivo.Ler(ObraArquivo.Gerar(obra, DateTime.UnixEpoch), regras).PostePorNumero("P6");
+                Assert.Contains(reaberto.Mensagens, aviso => aviso.Contains("ausência do retângulo"));
+            }
+            else Assert.DoesNotContain(p6.Mensagens, aviso => aviso.Contains("bloco existente na ponta da guia"));
+        }
+
+        [Theory]
         [InlineData("DXF")]
         [InlineData("CADSUITE")]
         [InlineData("combinada")]
