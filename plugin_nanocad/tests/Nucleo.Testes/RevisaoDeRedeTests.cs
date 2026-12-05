@@ -50,7 +50,8 @@ namespace OrcamentoNanoCAD.Testes
             var regras = Apoio.Pernambuco;
             var obra = LeituraCadSuite.Ler(bruto, MontadorDesenho.Montar(bruto, regras.Leitura), regras, null);
             Vao vao = Assert.Single(obra.Vaos);
-            Assert.Equal(esperado, vao.Operacao);
+            Assert.Equal(esperado == "M" ? "R" : esperado, vao.Operacao);
+            if (esperado == "M") Assert.Contains(vao.Mensagens, m => m.Contains("sem a outra anotação confirmada"));
             Assert.Equal(16, vao.Metros);
             Assert.Equal(esperado == "F", vao.Congelada);
             Assert.Contains(vao.MensagensFixas, m => m.Contains(motivo));

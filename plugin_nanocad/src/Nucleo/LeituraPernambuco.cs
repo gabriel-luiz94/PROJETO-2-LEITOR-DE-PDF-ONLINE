@@ -167,6 +167,7 @@ namespace OrcamentoNanoCAD.Nucleo
             }
             if (oficiais != null && !exigirVisibilidade)
                 ConferirVaosDocumentados(bruto, nativos, lidos, posicao);
+            LerVinculosPorHandle(bruto, desenho, regras, nativos, lidos, posicao);
             var diagonais = linhas.Where(e => e.Pontos.Count == 2 && e.NotaDaGuia == null &&
                 Math.Abs(e.Pontos[0].X - e.Pontos[1].X) > 1e-6 && Math.Abs(e.Pontos[0].Y - e.Pontos[1].Y) > 1e-6)
                 .Select(e => new { Linha = e, Caixa = Limites(e.Pontos) }).ToList();
@@ -192,8 +193,90 @@ namespace OrcamentoNanoCAD.Nucleo
                     l.R.Ativo = SemMetadados(l.R.Ativo);
                     if (l.T.AlvoLeitura == null && LeituraCadSuite.OperacaoDaLayer(l.T.Layer) == "F") l.R.Operacao = "F";
                 }
+                if (l.MarcaOperacao == null && (l.R.Operacao ?? "").TrimStart('*') == "I" &&
+                    LeituraCadSuite.OperacaoDaLayer(l.T.Layer) == null)
+                {
+                    l.R.Operacao = "F";
+                    l.AvisoOperacao = "Pernambuco: operação I → F por ausência do retângulo de instalação e de layer de instalação. Confira a nota no desenho.";
+                }
             }
             return lidos.Where(l => EhAnotacao(l.R.Ativo)).ToList();
+        }
+
+        private static void LerVinculosPorHandle(DesenhoBruto bruto, Desenho desenho, RegrasProjeto regras, List<TextoDesenho> nativos,
+            List<TextoLido> lidos, Func<TextoDesenho, Ponto> posicao)
+        {
+            var textos = nativos.ToLookup(t => t.Handle, StringComparer.OrdinalIgnoreCase);
+            var linhas = desenho.Linhas.Where(l => !l.Leader && l.Pontos.Count >= 2).ToLookup(l => l.Handle, StringComparer.OrdinalIgnoreCase);
+            var alvos = bruto.Entidades.Where(e => !e.Invisivel && LeituraCadSuite.Campo(e, "GUID").Length == 0)
+                .ToLookup(e => e.Handle, StringComparer.OrdinalIgnoreCase);
+            var porTexto = lidos.ToLookup(l => l.T.Handle, StringComparer.OrdinalIgnoreCase);
+            var grupos = bruto.Entidades.Where(e => !e.Invisivel && LeituraCadSuite.Campo(e, "GUID").Length == 0 &&
+                LeituraCadSuite.Campo(e, "PROGRAMA").StartsWith("CADSUITE NEOENERGIA", StringComparison.OrdinalIgnoreCase) &&
+                LeituraCadSuite.Campo(e, "HANDLE").Length > 0)
+                .GroupBy(e => LeituraCadSuite.Campo(e, "HANDLE"), StringComparer.OrdinalIgnoreCase);
+            foreach (var grupo in grupos)
+            {
+                EntidadeBruta alvo = alvos[grupo.Key].FirstOrDefault();
+                if (alvo == null) continue;
+                var notas = grupo.Where(e => LeituraCadSuite.Campo(e, "PAPEL") == "ANOTACAO").ToList();
+                var trechos = grupo.Where(e => LeituraCadSuite.Campo(e, "PAPEL") == "LINHA" && e.Pontos.Count >= 2).ToList();
+                var anotacoes = notas.SelectMany(e => textos[e.Handle]).ToList();
+                var baloes = notas.Where(e => e.Pontos.Count >= 4 && e.Pontos[0].Dist(e.Pontos.Last()) < 1e-6)
+                    .Select(e => Limites(e.Pontos)).ToList();
+                if (alvo.Tipo == "INSERT" && (alvo.Bloco ?? "").StartsWith("pg.Concreto.", StringComparison.OrdinalIgnoreCase))
+                {
+                    Ponto ponto = new Ponto(alvo.X, alvo.Y);
+                    var associadas = anotacoes.Where(t => EhAnotacao(t.Texto) && LeitorProjeto.NivelDoTexto(t.Texto) == null)
+                        .Select(t => new { Texto = t, Guia = GuiaPorHandle(trechos, t, baloes, p => p.Dist(ponto)) })
+                        .Where(a => a.Guia != null).ToList();
+                    if (associadas.Count == 0) continue;
+                    if (!desenho.Postes.Any(p => p.Handle == alvo.Handle))
+                        desenho.Postes.Add(new PosteDesenho { Handle = alvo.Handle, X = alvo.X, Y = alvo.Y, Bloco = alvo.Bloco, Layer = alvo.Layer });
+                    foreach (var a in associadas.Where(a => porTexto[a.Texto.Handle].Any(l => l.T == a.Texto && l.R.Entidade != "CABO")))
+                        Fixar(a.Texto, alvo.Handle, a.Guia);
+                    continue;
+                }
+
+                LinhaDesenho linha = linhas[grupo.Key].FirstOrDefault();
+                if (linha == null) continue;
+                var rotulos = anotacoes.Where(t => !Construtor.EhComprimento(t.Texto) && Anotacoes.EhNotacao(t.Texto) &&
+                    Anotacoes.LerCabo(t.Texto).Codigo != null && LeitorProjeto.NivelDoTexto(t.Texto) != null).ToList();
+                var medidas = LeituraCadSuite.ComprimentosDosRotulos(anotacoes, rotulos);
+                var marcas = NotaCompleta.Operacoes(new DesenhoBruto { Entidades = notas }, rotulos, posicao);
+                foreach (TextoDesenho t in rotulos)
+                {
+                    string nivel = LeitorProjeto.NivelDoTexto(t.Texto);
+                    string rede = linha.RedeDaAnotacao ?? regras.Leitura.ClassificarRede(linha.Layer, linha.Cor);
+                    if (rede != null && rede != nivel) continue;
+                    var guia = GuiaPorHandle(trechos, t, baloes, p => Geometria.Projetar(p, linha.Pontos).Distancia);
+                    if (guia == null) continue;
+
+                    linha.RedeDaAnotacao = nivel;
+                    Fixar(t, linha.Handle, guia);
+                    string marca;
+                    marcas.TryGetValue(t, out marca);
+                    string aviso;
+                    string op = LeituraCadSuite.OperacaoDoVao(LeituraCadSuite.OperacaoDaLayer(t.Layer) ??
+                        LeituraCadSuite.OperacaoDaLayer(linha.Layer), marca, true, out aviso) ?? "F";
+                    double? metros = MapaManual.MetrosDoTexto(t.Texto) ?? medidas(t);
+                    lidos.RemoveAll(l => l.T.Handle == t.Handle && l.T.Parte == t.Parte);
+                    lidos.Add(new TextoLido { T = t, MarcaOperacao = marca, AvisoOperacao = aviso,
+                        R = new ResultadoLeitor { Entidade = "CABO", Operacao = op,
+                            Ativo = metros.HasValue ? Anotacoes.ComMetros(t.Texto, metros.Value) : t.Texto } });
+                }
+            }
+        }
+
+        private static List<Ponto> GuiaPorHandle(IEnumerable<EntidadeBruta> trechos, TextoDesenho texto,
+            IEnumerable<double[]> baloes, Func<Ponto, double> distanciaAoAlvo)
+        {
+            double h = Math.Max(0.02, texto.Altura);
+            var caixas = baloes.Where(c => Dentro(texto.Centro, c, h)).ToList();
+            return trechos.SelectMany(e => new[] { e.Pontos, e.Pontos.AsEnumerable().Reverse().ToList() })
+                .Where(g => (texto.Distancia(g[0]) <= h || caixas.Any(c => Dentro(g[0], c, h))) &&
+                    texto.Distancia(g.Last()) > h && distanciaAoAlvo(g.Last()) <= h * 0.5)
+                .OrderBy(g => texto.Distancia(g[0])).FirstOrDefault();
         }
 
         private static void ConferirVaosDocumentados(DesenhoBruto bruto, List<TextoDesenho> nativos, List<TextoLido> lidos,

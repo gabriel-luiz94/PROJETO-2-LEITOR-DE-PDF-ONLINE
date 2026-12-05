@@ -55,6 +55,7 @@ namespace OrcamentoNanoCAD.Nucleo
 
     public class LinhaDesenho
     {
+        internal string RedeDaAnotacao;
         public string Handle;
         public string Layer = "";
         public string Cor = "#000000";
