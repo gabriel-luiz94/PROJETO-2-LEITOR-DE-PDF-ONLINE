@@ -2975,6 +2975,29 @@
         let conferenciaIcp = { difs: [], filtro: '', arquivo: null };
         const TIPOS_ICP = [['qtd_diferente', 'Quantidade diferente'], ['so_na_icp', 'Só na ICP'], ['so_no_orcacore', 'Só no OrçaCore'], ['linha_repetida', 'Linha repetida na ICP']];
         const fmtQtdIcp = q => (q === null || q === undefined) ? '—' : String(Math.round(q * 1e4) / 1e4).replace('.', ',');
+        function controleOrigemNoMapa(ativo) {
+            if (!pedidoDoResultado?.localizacao || !resumoOrigem?.origemIcpNoResumo) return null;
+            const caixa = document.createElement('span');
+            const botao = document.createElement('button');
+            botao.type = 'button'; botao.className = 'btn-action'; botao.textContent = 'Localizar';
+            botao.title = 'Localizar o ponto ou vão no mapa do Resumo';
+            botao.onclick = () => {
+                const id = pedidoDoResultado.localizacao;
+                const alvos = resumoOrigem.origemIcpNoResumo(id, ativo.ativo, ativo.operacao);
+                if (!alvos.length) { caixa.textContent = 'Origem não encontrada. Recalcule se a obra mudou.'; return; }
+                const abrir = origem => resumoOrigem.localizarOrigemIcp(id, ativo.ativo, ativo.operacao, origem);
+                if (alvos.length === 1) { abrir(alvos[0]); return; }
+                const lista = document.createElement('select');
+                lista.setAttribute('aria-label', 'Escolher a origem de ' + ativo.ativo);
+                lista.add(new Option('Escolher entre ' + alvos.length + ' linhas', ''));
+                alvos.forEach((a, i) => lista.add(new Option(a.rotulo, String(i))));
+                lista.onchange = () => { if (lista.value !== '') abrir(alvos[Number(lista.value)]); };
+                caixa.replaceChildren(lista);
+                lista.focus();
+            };
+            caixa.append(' ', botao);
+            return caixa;
+        }
         function textoAtivos(d) { return (d.ativos || []).map(a => a.ativo + (a.operacao ? ' (' + a.operacao + (a.qtd !== undefined ? ' ' + fmtQtdIcp(Number(a.qtd)) : '') + ')' : '')).join(' · '); }
         function sincIcpGuardada(arquivo) {
             document.getElementById('cf-icp-nome').textContent = arquivo ? `ICP guardada: ${arquivo.name}${arquivo.guardadaEm ? ' · ' + dataBr(arquivo.guardadaEm) : ''}` : 'Nenhuma ICP guardada para este projeto: escolha o arquivo (.xlsb).';
@@ -3054,6 +3077,8 @@
                         if (i) td.append(' · ');
                         td.append(Object.assign(document.createElement('a'), { href: '#', textContent: a.ativo + (a.operacao ? ' (' + a.operacao + ')' : ''), title: 'Mostrar só as diferenças deste ativo',
                             onclick: e => { e.preventDefault(); conferenciaIcp.filtro = a.ativo; desenharConferenciaIcp(); } }));
+                        const mapa = controleOrigemNoMapa(a);
+                        if (mapa) td.append(mapa);
                     });
                     if (!(d.ativos || []).length) td.append(Object.assign(document.createElement('span'), { textContent: d.tipo === 'so_na_icp' ? '— (a ICP gera, nenhum ativo do pedido)' : '—', style: 'color:var(--text-secondary);' }));
                     tr.append(td);

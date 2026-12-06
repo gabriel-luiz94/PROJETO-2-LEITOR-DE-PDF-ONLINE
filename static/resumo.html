@@ -196,6 +196,7 @@
         /* ── TASK-067: grade contínua estilo Excel (Cabos e Outros) ── */
         .resumo-table th.col-num { width: 44px; text-align: center; padding: 8px 2px; }
         .selecionar-tabela { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border-default, #30363d); border-radius: 5px; color: #58a6ff; background: transparent; cursor: pointer; }
+        .selecionar-visiveis { padding: 2px 1px; background: transparent; border: 0; color: #79c0ff; cursor: pointer; font-size: .59rem; }
         .selecionar-tabela span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
         .selecionar-tabela:hover, .selecionar-tabela:focus-visible { background: rgba(88,166,255,.15); outline: 1px solid #58a6ff; }
         #table-cabos td, #table-outros td { padding: 0; border: 1px solid rgba(48,54,61,0.6); position: relative; }
@@ -916,7 +917,7 @@
                     <table class="resumo-table" id="table-cabos">
                         <thead>
                             <tr>
-                                <th class="col-num"><button type="button" class="selecionar-tabela" data-selecionar-tabela="cabos" aria-label="Selecionar toda a tabela de Cabos" title="Selecionar toda a tabela de Cabos, incluindo linhas ocultas"><span aria-hidden="true"></span></button></th>
+                                <th class="col-num"><button type="button" class="selecionar-tabela" data-selecionar-tabela="cabos" aria-label="Selecionar toda a tabela de Cabos" title="Selecionar toda a tabela de Cabos, incluindo linhas ocultas"><span aria-hidden="true"></span></button><button type="button" class="selecionar-visiveis" data-selecionar-visiveis="cabos" hidden title="Selecionar só as linhas visíveis">Visíveis</button></th>
                                 <th class="col-operacao">
                                     <div class="th-label th-sort" data-tipo="cabos" data-campo="operacao" title="Clique para classificar; clique de novo inverte. Shift+clique: 2º critério. Botão direito: agrupar.">Operação<span class="sort-ind"></span></div>
                                     <div class="r-filter-container" id="rfc-cabos-operacao"></div>
@@ -948,6 +949,7 @@
                         <button class="btn-ghost-mini" id="btn-toggle-entidade" title="Ocultar a coluna Entidade" aria-label="Ocultar ou mostrar a coluna Entidade"></button>
                     </h2>
                     <div class="section-actions">
+                        <button type="button" class="btn-add-row" id="btn-revisar-parametros-ponto" title="Revisar parâmetros de poste e cabo pendentes">Parâmetros</button>
                         <button class="btn-add-row" id="btn-add-outros" title="Adicionar linha">
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                             Add
@@ -974,7 +976,7 @@
                     <table class="resumo-table" id="table-outros">
                         <thead>
                             <tr>
-                                <th class="col-num"><button type="button" class="selecionar-tabela" data-selecionar-tabela="outros" aria-label="Selecionar toda a tabela de Demais Ativos" title="Selecionar toda a tabela de Demais Ativos, incluindo linhas ocultas"><span aria-hidden="true"></span></button></th>
+                                <th class="col-num"><button type="button" class="selecionar-tabela" data-selecionar-tabela="outros" aria-label="Selecionar toda a tabela de Demais Ativos" title="Selecionar toda a tabela de Demais Ativos, incluindo linhas ocultas"><span aria-hidden="true"></span></button><button type="button" class="selecionar-visiveis" data-selecionar-visiveis="outros" hidden title="Selecionar só as linhas visíveis">Visíveis</button></th>
                                 <th class="col-entidade">
                                     <div class="th-label th-sort" data-tipo="outros" data-campo="entidade" title="Clique para classificar; clique de novo inverte. Shift+clique: 2º critério. Botão direito: agrupar.">Entidade<span class="sort-ind"></span></div>
                                     <div class="r-filter-container" id="rfc-outros-entidade"></div>
@@ -1943,6 +1945,18 @@
     <script src="/static/projeto.js?v=6"></script>
     <script src="/static/resumo_rede.js?v=1"></script>
     <script src="/static/assistente.js?v=4"></script>
+    <dialog id="revisar-parametros-ponto" style="width:min(900px,94vw); max-height:85vh; background:var(--bg-card,#161b22); color:var(--text-primary,#e6edf3); border:1px solid var(--border-default,#30363d); border-radius:10px">
+        <h2>Revisar parâmetros do ponto</h2>
+        <p>Confira os valores sugeridos. Cada alteração pode ser deixada de fora.</p>
+        <table class="resumo-table">
+            <thead><tr><th>Linha</th><th>Ativo</th><th>Parâmetro</th><th>Valor compatível</th><th></th></tr></thead>
+            <tbody></tbody>
+        </table>
+        <form method="dialog" style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+            <button type="submit" class="btn-action">Fechar</button>
+            <button type="button" class="btn-primary" data-aplicar-parametros>Aplicar escolhas</button>
+        </form>
+    </dialog>
     <script src="/static/grupos_linhas.js?v=1"></script>
     <script src="/static/comparar_obras.js?v=2"></script>
     <script src="/static/resumo.js?v=5.21"></script>

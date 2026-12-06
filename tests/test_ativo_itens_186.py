@@ -125,7 +125,7 @@ def test_balao_por_mouse_so_na_linha_selecionada_e_com_teclado():
 
 def test_status_do_balao_casa_por_posicao_com_o_interpretador():
     js = _ler("resumo.js")
-    assert "const porPosicao = al.length === itens.length;" in js and "defLinha, alinhado)" in js
+    assert "const porPosicao = al.length === itens.length;" in js and "defLinha, alinhado, postes)" in js
     assert "lista.filter(Boolean)" in js
 
 

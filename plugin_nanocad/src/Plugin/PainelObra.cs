@@ -37,7 +37,7 @@ namespace OrcamentoNanoCAD.UI
         private readonly List<RadioButton> _operacoesManuais = new List<RadioButton>();
         private Elemento _linhaManual;
         private readonly ComboBox _regrasManuais = new ComboBox { Width = 330, DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly Button _editar, _associar, _conferir, _lote, _excluirMapa, _objetoMapa;
+        private readonly Button _editar, _associar, _conferir, _localizar, _lote, _excluirMapa, _objetoMapa;
         private string _ultimoZoomMapa;                       // 0.16.3: o clique num item do mapa enquadra uma vez (o painel se repreenche sem repetir o zoom)
         private bool _preenchendo;
         private bool _postesDecrescente;
@@ -222,12 +222,15 @@ namespace OrcamentoNanoCAD.UI
             acoes.Controls.Add(Visual.Botao("Próxima", (o,e) => Avancar(1)));
             _editar = Visual.Botao("Ajustar", (o,e) => Comando(ItemDoMapa ? "ORC_MAPA_ITEM" : "ORC_EDITAR"));
             _associar = Visual.Botao("Escolher destino", (o,e) => Comando("ORC_REASSOCIAR"));
-            _conferir = Visual.Botao("Conferido", (o,e) => Conferir());
+            _localizar = Visual.Botao("Localizar", (o, e) => Comando("ORC_ZOOM"));
+            _conferir = Visual.Botao("Aceitar leitura", (o,e) => Conferir());
+            _dicas.SetToolTip(_conferir, "Aceita a operação atual da leitura e vai à próxima pendência. Para alterar a operação, use Ajustar.");
+            _dicas.SetToolTip(_localizar, "Enquadra a anotação, a guia e o objeto vinculado no desenho.");
             _lote = Visual.Botao("Operação em lote…", (o,e) => Lote());
             _excluirMapa = Visual.Botao("Excluir", (o,e) => ExcluirItemDoMapa());
             _objetoMapa = Visual.Botao("Definir poste", (o,e) => Comando("ORC_MAPA_OBJETO"));
             _excluirMapa.Visible = _objetoMapa.Visible = false;
-            acoes.Controls.AddRange(new Control[] { _editar, _associar, _conferir, _lote, _excluirMapa, _objetoMapa });
+            acoes.Controls.AddRange(new Control[] { _editar, _associar, _conferir, _localizar, _lote, _excluirMapa, _objetoMapa });
             _editorManual = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false,
                 FlowDirection = FlowDirection.TopDown, Padding = new Padding(10, 5, 10, 5), Tag = "cartao" };
             _contextoManual = Visual.Rotulo("Selecione uma anotação", Visual.Secao);
@@ -484,10 +487,12 @@ namespace OrcamentoNanoCAD.UI
             bool mapa = ItemDoMapa, caboMapa = mapa && id.StartsWith(MapaManual.PrefixoPainel + "C");
             if (mapa) { _editar.Enabled = !_s.EnviandoAnotacoes; _editar.Text = caboMapa ? "Editar cabo…" : "Editar ponto…"; }
             _excluirMapa.Visible = _objetoMapa.Visible = mapa;                                   // 0.16.3: item do mapa → Editar · Excluir · Definir poste/cabo
-            _associar.Visible = _conferir.Visible = _lote.Visible = !mapa;
+            _associar.Visible = _lote.Visible = !mapa;
+            _localizar.Visible = _conferir.Visible = Lista == _pendencias;
             _excluirMapa.Enabled = _objetoMapa.Enabled = mapa && !_s.EnviandoAnotacoes;
             _objetoMapa.Text = caboMapa ? "Definir cabo" : "Definir poste";
             _associar.Enabled = _s.Obra.Modo != "construir" && e != null && e.Candidatos.Count > 1;
+            _localizar.Enabled = Lista.SelectedItems.Count == 1;
             _conferir.Enabled = id != null && Lista == _pendencias;
             _lote.Enabled = e != null && !e.Excluido && (!e.Bloqueada && !e.EnviadaNaMontagem && !_s.EnviandoAnotacoes);
             bool unica = Lista.SelectedItems.Count == 1;
@@ -672,11 +677,12 @@ namespace OrcamentoNanoCAD.UI
             if (Lista.Items.Count == 0) return;
             int i = Lista.SelectedIndices.Count == 0 ? 0 : Math.Max(0,Math.Min(Lista.Items.Count-1, Lista.SelectedIndices[0]+passo));
             Lista.SelectedIndices.Clear(); Lista.Items[i].Selected = true; Lista.Items[i].EnsureVisible(); Lista.Focus();
+            if (Lista == _pendencias) Comando("ORC_ZOOM");
         }
 
         private void Conferir()
         {
-            if (!Ativa) return;
+            if (!Ativa || Lista != _pendencias || Lista.SelectedItems.Count == 0) return;
             int indice = Lista.SelectedIndices.Count > 0 ? Lista.SelectedIndices[0] : 0;
             foreach (ListViewItem item in Lista.SelectedItems)
             {
@@ -690,7 +696,14 @@ namespace OrcamentoNanoCAD.UI
                 }
             }
             _s.Modificada = true; Mostrar(_s);
-            if (Lista.Items.Count > 0) { var item = Lista.Items[Math.Min(indice,Lista.Items.Count-1)]; item.Selected = true; item.EnsureVisible(); }
+            if (Lista.Items.Count > 0)
+            {
+                Lista.SelectedIndices.Clear();
+                var item = Lista.Items[Math.Min(indice, Lista.Items.Count - 1)];
+                item.Selected = true;
+                item.EnsureVisible();
+                Comando("ORC_ZOOM");
+            }
         }
 
         private void Lote()

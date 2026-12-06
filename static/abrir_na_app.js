@@ -542,6 +542,11 @@
         if (p) fecharVisualizacao(p);
     }
 
-    raiz.AbrirNaApp = { abrir, navegar, fechar, voltarOuFechar, painel, trazerPainel, fecharPainel, removerPainel, nativaFechada, fecharVisualizacaoDe,
+    function minimizarVisualizacaoDe(chave) {
+        const p = visualizacoes.get(chave);
+        if (p) minimizarVisualizacao(p);
+    }
+
+    raiz.AbrirNaApp = { abrir, navegar, fechar, voltarOuFechar, painel, trazerPainel, fecharPainel, removerPainel, nativaFechada, fecharVisualizacaoDe, minimizarVisualizacaoDe,
         abrirConteudo, removerConteudo, trazerConteudo, nativaAtiva, enviarNativa };
 })(window);

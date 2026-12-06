@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-06 — 0.19.14
+
+Pendências inclui **Localizar**, que usa o zoom da nota, guia e objeto disponíveis. **Aceitar leitura** registra a conferência da operação mostrada e enquadra a próxima pendência. **Ajustar** continua sendo o editor da operação.
+
 ## 2026-12-05 — 0.19.13
 
 O quarto motor de Pernambuco combina CADSuite, Leitor DXF e o traçado dos cabos para conferir MT/BT e a operação dos vãos. A opção **Faixas por operação** envolve a nota e destaca a guia e o alvo. A marcação padrão continua selecionada inicialmente. As marcas de revisão saem ao fechar o painel, e as observações aparecem ao selecionar uma única linha.
