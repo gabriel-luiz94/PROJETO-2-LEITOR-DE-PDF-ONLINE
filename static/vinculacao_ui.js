@@ -6,7 +6,7 @@
 (function (raiz) {
     'use strict';
     const doc = raiz.document, VR = raiz.VinculacaoRegras;
-    let host = null, st = null, overlay = null, mapaAtualizar = null, mapaDesmontar = null;
+    let host = null, st = null, overlay = null, mapaAtualizar = null, mapaDesmontar = null, mapaLocalizar = null;
 
     const CSS = `
     .vz-ov{position:fixed;inset:0;background:#05080d;z-index:9000;display:flex;align-items:center;justify-content:center}
@@ -414,7 +414,7 @@
         overlay?.querySelectorAll('.vz-no-dialog[open]').forEach(d => d.close());
         if (painel) { painel.destruir(); painel = null; }
         mapaDesmontar?.();
-        mapaDesmontar = mapaAtualizar = null;
+        mapaDesmontar = mapaAtualizar = mapaLocalizar = null;
         if (overlay) {
             overlay.style.display = 'none';
             if (raiz.__modoJanelaMapa) { raiz.AbrirNaApp?.voltarOuFechar?.(); }      // janela nativa: fechar o Mapa fecha a janela (a obra volta antes)
@@ -451,7 +451,7 @@
         fecharMenu();
         if (painel) { painel.destruir(); painel = null; }
         mapaDesmontar?.();
-        mapaDesmontar = mapaAtualizar = null;
+        mapaDesmontar = mapaAtualizar = mapaLocalizar = null;
         st.elRes = null; st.elAch = null;
         overlay.innerHTML = '';
         if (st.projeto !== host.projeto()) {
@@ -480,7 +480,7 @@
             console.error('Falha ao exibir a vinculação de cabos e estruturas.', erro);
             if (painel) { painel.destruir(); painel = null; }
             mapaDesmontar?.();
-            mapaDesmontar = mapaAtualizar = null;
+            mapaDesmontar = mapaAtualizar = mapaLocalizar = null;
             corpo.replaceChildren(el('p', { class: 'vz-erro', role: 'alert', text: 'Não foi possível exibir esta aba da vinculação. Use Concluir para voltar ao Resumo.' }));
         }
     }
@@ -3709,6 +3709,17 @@
             doc.removeEventListener('keydown', teclaMapa, true);
             cartoes?.observador?.disconnect();
         };
+        mapaLocalizar = alvo => {
+            if (alvo.tipo === 'cabos') {
+                if (!desenhosPorCabo.has(alvo.i)) return false;
+                focarCabo(alvo.i);
+                return true;
+            }
+            const no = grafo.nosPorLinha.get(alvo.i);
+            if (!no || !nosSvg.get(no.id)?.isConnected) return false;
+            focarNo(no.id);
+            return true;
+        };
         mapaAtualizar = () => {
             sugestoes = [];
             pintar();
@@ -3725,5 +3736,16 @@
         if (st.grafoNo && grafo.nos.has(st.grafoNo)) editarNo(st.grafoNo, [...svg.querySelectorAll('[data-no]')].find(n => n.dataset.no === st.grafoNo));
     }
 
-    raiz.VinculacaoUI = { abrir, fechar, atualizarObra };
+    async function localizarLinha(h, alvo) {
+        if (raiz.AbrirNaApp?.nativaAtiva?.('mapa')) return false;
+        if (!overlay || overlay.style.display === 'none' || host !== h || st.projeto !== h.projeto()) {
+            await abrir(h, { aba: 'mapa' });
+        } else {
+            raiz.AbrirNaApp?.trazerConteudo?.('mapa');
+            if (st.aba !== 'mapa') { st.aba = 'mapa'; render(); }
+        }
+        return host === h && st?.projeto === h.projeto() && !!mapaLocalizar?.(alvo);
+    }
+
+    raiz.VinculacaoUI = { abrir, fechar, atualizarObra, localizarLinha };
 })(typeof window !== 'undefined' ? window : globalThis);

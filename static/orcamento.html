@@ -637,12 +637,40 @@
             return null;   // aba "projeto" sem nenhum projeto escolhido ainda
         }
 
+        let gradeCarregada = null;
+        function chaveLinhaBase(r) {
+            const campos = ['ativo', 'desc_ativo', 'componente', 'projeto', 'mdo', 'origem', 'codigo', 'desc_codigo',
+                'fator_i', 'fator_r', 'formula_i', 'formula_r', 'filtro', 'lv', 'arred'];
+            return JSON.stringify(campos.map(k => r[k] ?? ''));
+        }
+        function atualizarLinhasDaBase(url, dados) {
+            if (gradeCarregada?.url !== url || baseEditada() || !dados.length) return false;
+            const porChave = new Map();
+            for (const [i, tr] of Array.from(tbody.rows).entries()) {
+                const chave = gradeCarregada.chaves[i];
+                if (chave === undefined) return false;
+                if (!porChave.has(chave)) porChave.set(chave, []);
+                porChave.get(chave).push(tr);
+            }
+            const chaves = dados.map(chaveLinhaBase);
+            const ordem = dados.map((r, i) => porChave.get(chaves[i])?.shift() || criarLinhaExistente(r));
+            for (const sobras of porChave.values()) for (const tr of sobras) tr.remove();
+            let proxima = tbody.firstElementChild;
+            for (const tr of ordem) {
+                if (tr === proxima) proxima = tr.nextElementSibling;
+                else tbody.insertBefore(tr, proxima);
+            }
+            gradeCarregada = { url, chaves };
+            return true;
+        }
+
         let cargaSeq = 0;
         async function carregarDados(cacheLocal = false) {
             const url = urlDados();
             if (!url) {
                 cargaSeq++;
                 referenciaLinhas = '[]';
+                gradeCarregada = null;
                 tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:35px; color:var(--text-secondary);">Selecione um projeto acima para ver e editar a base técnica dele.</td></tr>';
                 return;
             }
@@ -652,10 +680,16 @@
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
                 if (minhaCarga !== cargaSeq) return;
+                if (cacheLocal && atualizarLinhasDaBase(url, data.dados || [])) {
+                    referenciaLinhas = JSON.stringify(linhasEditaveis());
+                    op.ok('Base atualizada');
+                    return;
+                }
                 op.etapa(`Montando ${(data.dados || []).length} linha(s) na tela…`);
                 await new Promise(r => setTimeout(r, 0));                           // deixa a barra aparecer antes do trabalho pesado de montar a tabela
                 if (minhaCarga !== cargaSeq) return;
                 tbody.innerHTML = '';
+                gradeCarregada = null;
                 if (data.dados && data.dados.length > 0) {
                     // monta em lotes: a tela responde (e a barra de status anda) mesmo com milhares de linhas
                     const LOTE = 500, total = data.dados.length;
@@ -667,6 +701,7 @@
                         if (i + LOTE < total) { op.etapa(`Montando linhas… ${Math.min(i + LOTE, total)} de ${total}`); await new Promise(r => setTimeout(r, 0)); }
                     }
                     tbody.replaceChildren(...linhas.children);
+                    gradeCarregada = { url, chaves: data.dados.map(chaveLinhaBase) };
                 } else {
                     const msg = visaoAtual === 'genericas'
                         ? 'Nenhuma linha comum a todos os projetos.'
@@ -679,6 +714,7 @@
                 op.ok(data.dados && data.dados.length ? `${data.dados.length} linha(s) carregada(s)` : 'Pronto');
             } catch(e) {
                 if (minhaCarga !== cargaSeq) return;
+                gradeCarregada = null;
                 op.erro('Erro ao carregar a base.');
                 console.error(e);
                 tbody.innerHTML = '<tr><td colspan="13" style="text-align:center; padding:35px; color:#f87171;">Erro ao carregar dados da base.</td></tr>';
@@ -892,6 +928,7 @@
                 const data = await res.json();
                 if (res.ok) {
                     referenciaLinhas = JSON.stringify(dados);
+                    gradeCarregada = null;
                     op.etapa('Salvo. Avisando as outras telas…');
                     BaseFicha.invalidar();
                     aposGravarComComponentes(data);
@@ -1136,6 +1173,7 @@
                 mostrarAba(estado.visao);
                 seguirProjeto = estado.seguirProjeto;
                 referenciaLinhas = estado.referenciaLinhas;
+                gradeCarregada = null;
                 document.getElementById('select-projeto').value = projetoAtual;
                 // Os fatores editáveis também podem conter fórmulas, assim como no salvamento da tabela.
                 const linhas = document.createDocumentFragment();

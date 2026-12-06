@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-06 — OrçaCore 3.3.9
+
+O Resumo oferece revisão dos parâmetros de rede com valores compatíveis do ponto e grava tudo em um único passo do histórico. Com filtros ativos, Cabos e Demais Ativos oferecem seleção só das linhas visíveis. A grade da Base de Orçamento reaproveita as linhas idênticas depois de publicar ou desfazer, com recarga completa quando há edições pendentes ou mudança de escopo. No Resultado integrado ao Resumo, a conferência da ICP permite localizar a origem no mapa ou na tabela e apresenta as ocorrências quando há mais de uma.
+
 ## 2026-12-05 — Parâmetros, grupos e seleção no Resumo
 
 Valores compatíveis do ponto aparecem primeiro e as opções da base continuam disponíveis. Os títulos dos grupos ficam azuis com operação F. Cabos e Demais Ativos têm um botão para selecionar toda a respectiva tabela.

@@ -6,6 +6,10 @@
 
 ---
 
+## Revisão dirigida do orçamento · TASK-299
+
+O Resumo oferece revisão dos parâmetros de rede com valores compatíveis do ponto e grava tudo em um único passo do histórico. Com filtros ativos, Cabos e Demais Ativos oferecem seleção só das linhas visíveis. A grade da Base de Orçamento reaproveita as linhas idênticas depois de publicar ou desfazer, com recarga completa quando há edições pendentes ou mudança de escopo. No Resultado integrado ao Resumo, a conferência da ICP permite localizar a origem no mapa ou na tabela e apresenta as ocorrências quando há mais de uma. [TASK-299](tasks/TASK-299-06-12-2026.md).
+
 ## Edição de ativos em bases grandes · TASK-298
 
 A edição de ativos preserva as vírgulas das chamadas a outros ativos e distingue a vírgula decimal do apelido. A revisão usa uma única avaliação. Simular o cálculo é uma ação opcional. A publicação compara a versão com o Supabase e consulta uma vez o índice do projeto. O recarregamento após publicar usa o banco local atualizado. [TASK-298](tasks/TASK-298-05-12-2026.md).
@@ -935,7 +939,9 @@ Próximo passo natural, se o usuário quiser mais cobertura: as regras RN-03 a R
 
 ## Última atualização
 
-**Data:** 2026-12-05
+**Data:** 2026-12-06
+
+**Motivo:** Revisão em lote, seleção filtrada e navegação da ICP (TASK-299).
 
 **Motivo:** Edição e publicação de ativos em bases grandes e abertura de obras pela janela inicial.
 

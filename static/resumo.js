@@ -69,7 +69,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // e são montadas por pedaços em segundo plano (hidratação), ao rolar, ou antes de qualquer ação do usuário que leia as células. Resultado: criar/excluir/duplicar/desfazer
     // com 400+ linhas custa o desenho de ~50 linhas, não de todas.
     // Estado da seleção em intervalo da grade: declarado AQUI, antes do 1º renderTable (que pode repintar a seleção ao montar linhas) — `const` mais abaixo dava «Cannot access 'grade' before initialization» ao abrir a tela com muitas linhas
-    const grade = { tipo: null, ancora: null, foco: null, arrastando: false, ultimaLinha: null };
+    const grade = { tipo: null, ancora: null, foco: null, arrastando: false, ultimaLinha: null, apenasVisiveis: null };
     const LIMIAR_LAZY = 60, LIMIAR_PARCIAL = 300;
     const _lazy = { cabos: [], outros: [] }, _lazyTm = { cabos: 0, outros: 0 }, _hLinhaReal = { cabos: 0, outros: 0 };                // cores por linha (verde/laranja/vermelho) e o agendamento depois do desenho
     /* TASK-182 C — Operação digitada, validada como uma célula do Excel: maiúsculas e sem espaços (*r → *R); só aceita OPERACOES (fonte única); inválida = não grava,
@@ -479,6 +479,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function renderTable(type) {
+        if (grade.tipo === type && grade.apenasVisiveis) limparGrade();
         window.VinculacaoUI?.atualizarObra();
         if (MODO_JANELA_MAPA && (type === 'cabos' || type === 'outros')) window.__agendarEnvioMapa?.();
         const state = tableStates[type];
@@ -1332,6 +1333,7 @@ document.addEventListener('DOMContentLoaded', () => {
             for (let k = i + 1; k < filhos.length && !filhos[k].classList.contains('grupo-sep'); k++) if (filhos[k].style.display !== 'none') { algum = true; break; }
             tr.style.display = algum ? '' : 'none';
         });
+        atualizarBotaoSelecaoVisivel(type);
         updateCounters();
     }
 
@@ -1374,8 +1376,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function copyTable(type) {
         const body = document.getElementById(tableStates[type].bodyId);
         let text = '';
-        Array.from(body.children).forEach(tr => {
-            if (tr.style.display === 'none') return; // Respeita o filtro
+        const linhas = body.querySelectorAll('tr[data-index]');
+        const marcadaToda = linhas.length > 0 && linhas.length === body.querySelectorAll('tr.row-selected').length;
+        const visiveis = grade.tipo === type ? grade.apenasVisiveis : null;
+        linhas.forEach(tr => {
+            if (visiveis && !visiveis.has(Number(tr.dataset.index))) return;
+            if (!marcadaToda && !linhaVisivel(tr)) return;
             const row = tableStates[type].data[parseInt(tr.dataset.index)];
             if (!row) return;
             text += `${row.operacao}\t${row.ativo}\n`;
@@ -1417,6 +1423,7 @@ document.addEventListener('DOMContentLoaded', () => {
     /** Congelar/descongelar e bloquear/desbloquear linhas (um passo de Ctrl+Z). Se todas já têm a marca, tira; senão, põe em todas. Linha bloqueada só aceita ser desbloqueada. */
     /** TASK-196: marcar a linha do grupo («@») vale para o grupo todo — junta os membros aos índices. */
     function expandirGrupos(tipo, idxs) {
+        if (grade.tipo === tipo && grade.apenasVisiveis) return idxs;
         const dados = tableStates[tipo].data, saida = new Set(idxs);
         idxs.forEach(i => { const r = dados[i]; if (r && r.grupoDecl) dados.forEach((m, k) => { if (m.grupoDe === r.gid) saida.add(k); }); });
         return Array.from(saida).sort((a, b) => a - b);
@@ -1829,7 +1836,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function colunasGrade(tipo) { return G.colunasDe(tipo); }
     function bodyDe(tipo) { return document.getElementById(tableStates[tipo].bodyId); }
-    function linhaVisivel(tr) { return tr && tr.style.display !== 'none'; }
+    function linhaVisivel(tr) { return tr && tr.style.display !== 'none' && !(tr.classList.contains('linha-grupo-decl') && document.body.classList.contains('oculta-grupos'))
+        && !(tr.classList.contains('linha-ficticia') && document.body.classList.contains('oculta-ficticios'))
+        && !(tr.classList.contains('linha-comentario') && document.body.classList.contains('oculta-comentarios')); }
 
     function intervaloGrade() {
         if (!grade.tipo || !grade.ancora || !grade.foco) return null;
@@ -1856,7 +1865,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     function limparGrade() {
         if (!grade.tipo) return;
-        grade.tipo = grade.ancora = grade.foco = null;
+        grade.tipo = grade.ancora = grade.foco = grade.apenasVisiveis = null;
         pintarGrade();
     }
 
@@ -1871,7 +1880,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function ehCampoDeTexto(el) {
         return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|)$/.test(el.type)));
     }
-    function dentroDaGrade(el) { return !!(el && el.closest && el.closest('#body-cabos, #body-outros, [data-selecionar-tabela]')); }
+    function dentroDaGrade(el) { return !!(el && el.closest && el.closest('#body-cabos, #body-outros, [data-selecionar-tabela], [data-selecionar-visiveis]')); }
 
     function focarCelula(tipo, r, c) {
         const body = bodyDe(tipo), n = tableStates[tipo].data.length;
@@ -1904,6 +1913,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const tabelaToda = linhas.size > 0 && linhas.size === body.querySelectorAll('tr.row-selected').length;
         for (let r = iv.r1; r <= iv.r2; r++) {
             const tr = linhas.get(r);
+            if (grade.apenasVisiveis && !grade.apenasVisiveis.has(r)) continue;
             if (!tabelaToda && tr && !linhaVisivel(tr)) continue;
             partes.push(G.textoDoIntervalo(tableStates[iv.tipo].data, iv.tipo, r, iv.c1, r, iv.c2));
         }
@@ -1940,7 +1950,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const iv = intervaloGrade();
         if (!iv) return;
         pushHistory();
-        const alt = G.limparIntervalo(tableStates[iv.tipo].data, iv.tipo, iv.r1, iv.c1, iv.r2, iv.c2);
+        const dados = tableStates[iv.tipo].data;
+        const alt = grade.apenasVisiveis
+            ? [...grade.apenasVisiveis].flatMap(i => G.limparIntervalo(dados, iv.tipo, i, iv.c1, i, iv.c2))
+            : G.limparIntervalo(dados, iv.tipo, iv.r1, iv.c1, iv.r2, iv.c2);
         if (!alt.length) { showToast('Nada para limpar (só o Ativo é esvaziado).'); return; }
         for (const i of alt) {
             const row = tableStates[iv.tipo].data[i];
@@ -1951,6 +1964,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function selecionarTudoGrade(tipo) {
+        grade.apenasVisiveis = null;
         const n = tableStates[tipo].data.length;
         if (!n) return;
         grade.tipo = tipo;
@@ -1959,19 +1973,40 @@ document.addEventListener('DOMContentLoaded', () => {
         pintarGrade();
     }
 
-    document.querySelectorAll('[data-selecionar-tabela]').forEach(botao => {
+    document.addEventListener('resumo-exibicao-alterada', () => atualizarBotaoSelecaoVisivel('outros'));
+    function atualizarBotaoSelecaoVisivel(tipo) {
+        const botao = document.querySelector(`[data-selecionar-visiveis="${tipo}"]`);
+        if (!botao) return;
+        const linhas = Array.from(bodyDe(tipo).querySelectorAll('tr[data-index]'));
+        const visiveis = linhas.filter(linhaVisivel).length;
+        botao.hidden = visiveis === linhas.length || visiveis === 0;
+        if (grade.tipo === tipo && grade.apenasVisiveis && linhas.some(tr =>
+            grade.apenasVisiveis.has(Number(tr.dataset.index)) && !linhaVisivel(tr))) {
+            linhas.forEach(tr => tr.classList.remove('row-selected'));
+            limparGrade();
+        }
+        botao.title = `Selecionar ${visiveis} de ${linhas.length} linhas`;
+    }
+
+    document.querySelectorAll('[data-selecionar-tabela], [data-selecionar-visiveis]').forEach(botao => {
         botao.addEventListener('click', () => {
-            const tipo = botao.dataset.selecionarTabela;
+            const apenasVisiveis = botao.hasAttribute('data-selecionar-visiveis');
+            const tipo = botao.dataset.selecionarVisiveis || botao.dataset.selecionarTabela;
             document.querySelectorAll('tr.row-selected').forEach(tr => tr.classList.remove('row-selected'));
-            if (!tableStates[tipo].data.length) { limparGrade(); return; }
-            bodyDe(tipo).querySelectorAll('tr[data-index]').forEach(tr => tr.classList.add('row-selected'));
+            const linhas = Array.from(bodyDe(tipo).querySelectorAll('tr[data-index]'));
+            const alvos = apenasVisiveis ? linhas.filter(linhaVisivel) : linhas;
+            if (!alvos.length) { limparGrade(); return; }
+            alvos.forEach(tr => tr.classList.add('row-selected'));
             grade.ultimaLinha = null;
             selecionarTudoGrade(tipo);
+            if (apenasVisiveis) grade.apenasVisiveis = new Set(alvos.map(tr => Number(tr.dataset.index)));
+            showToast(`${alvos.length} de ${linhas.length} linhas selecionadas`);
         });
     });
 
     // Nº da linha: seleciona a linha toda (Ctrl alterna, Shift estende) e marca para o botão Excluir
     function clicarNumeroLinha(td, e) {
+        grade.apenasVisiveis = null;
         const tr = td.parentElement, tipo = tr.dataset.type, r = parseInt(tr.dataset.index);
         const body = bodyDe(tipo);
         const marcar = (a, b) => Array.from(body.children).forEach(x => {
@@ -2007,6 +2042,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!(e.target.closest && e.target.closest('#ctx-menu-resumo, #modal-ler-projeto, #modal-definir-entidade, .modal-overlay, .section-actions, button'))) limparGrade();
             return;
         }
+        grade.apenasVisiveis = null;
         document.querySelectorAll('tr.row-selected').forEach(x => x.classList.remove('row-selected'));
         if (e.shiftKey && grade.tipo === cel.tipo && grade.ancora) {
             e.preventDefault();
@@ -2062,6 +2098,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!texto) return;
         const iv = intervaloGrade();
         const naGrade = dentroDaGrade(alvo);
+        if (grade.apenasVisiveis && (naGrade || alvo === document.body) && !celulaDe(alvo)) { e.preventDefault(); showToast('Para colar, selecione uma célula de destino.'); return; }
         const corpo = alvo === document.body || alvo === document.documentElement;
         if (!naGrade && !(corpo && iv)) return;
         if (!G.ehColagemMultipla(texto) && !(corpo && iv)) return;          // valor único num campo: colagem nativa
@@ -3416,8 +3453,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const p = row && row.grupoDe ? (postes || _postesDosPontos()).get(row.grupoDe) : null;
         return p ? Object.assign({}, ctx, { poste_do_ponto: p }) : ctx;
     }
-    function _statusParametrosDaLinha(item, pvLinha, assin, ctxBase, obra, defLinha, alinhado) {
-        ctxBase = _ctxComPosteDoPonto(ctxBase, item);          // alinhado: um resultado POR ITEM do texto (null quando o ativo não declara parâmetros)          // defLinha (TASK-170): {CODIGO: {define, faltou}} desta linha
+    function _statusParametrosDaLinha(item, pvLinha, assin, ctxBase, obra, defLinha, alinhado, postes) {
+        ctxBase = _ctxComPosteDoPonto(ctxBase, item, postes);          // alinhado: um resultado POR ITEM do texto (null quando o ativo não declara parâmetros)          // defLinha (TASK-170): {CODIGO: {define, faltou}} desta linha
         if (!item || !String(item.ativo || '').trim() || typeof AtivoStatus === 'undefined') return [];
         const op = item.operacao || 'I';
         const sem = AnotacaoOutros.interpretarLinha(item.ativo, op, _classicoTotalizadora, ctxBase);
@@ -5893,6 +5930,46 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         return achadas;
     }
+    let localizacaoResultado = null;
+    function resultadoCorresponde(contexto) {
+        return typeof contexto === 'string' && contexto === localizacaoResultado?.id
+            && localizacaoResultado.revisao === revisaoObraAberta
+            && localizacaoResultado.projeto === document.getElementById('select-projeto')?.value;
+    }
+    window.origemIcpNoResumo = (contexto, ativo, operacao) => {
+        if (!resultadoCorresponde(contexto)) return [];
+        const nome = s => AtivoParametros.nomeBase(AtivoItens.semQuantidade(String(s || '').trim()));
+        const alvo = nome(ativo);
+        if (!alvo) return [];
+        const obra = _contextoParametros().ctx, op = normalizarOperacao(operacao);
+        const encontrados = [];
+        for (const tipo of ['cabos', 'outros']) {
+            tableStates[tipo].data.forEach((row, i) => {
+                if (!row || row.congelada || row.grupoDecl || !row.ativo || (op && normalizarOperacao(row.operacao) !== op)) return;
+                const salvo = localizacaoResultado.linhas.get(row);
+                if (!salvo || salvo.texto !== row.ativo || salvo.op !== row.operacao) return;
+                let candidatos = [row.ativo];
+                try { candidatos = candidatos.concat(_ativosPedidosDaLinha(tipo, row, obra)); } catch (e) { /* mantém o texto da linha */ }
+                if (!candidatos.some(a => nome(a) === alvo)) return;
+                const tabela = tipo === 'cabos' ? 'Cabos' : 'Demais Ativos';
+                encontrados.push({ tipo, i, texto: row.ativo, rotulo: `${tabela} · linha ${i + 1} · ${row.ativo}` });
+            });
+        }
+        return encontrados;
+    };
+    window.localizarOrigemIcp = async (contexto, ativo, operacao, origem) => {
+        if (!origem || !window.origemIcpNoResumo(contexto, ativo, operacao).some(a =>
+            a.tipo === origem.tipo && a.i === origem.i && a.texto === origem.texto)) {
+            showToast('A obra mudou. Atualize o orçamento para localizar a origem.');
+            return;
+        }
+        window.AbrirNaApp?.minimizarVisualizacaoDe('resultado');
+        if (!await window.VinculacaoUI.localizarLinha(window.VinculacaoHost, origem)) {
+            irParaLinhaDaTabela(origem.tipo, origem.i);
+            showToast('Origem localizada na tabela.');
+        }
+    };
+
     /** Mostra a tabela, rola até a linha, destaca e põe o cursor no ativo (como o «localizar» da comparação de obras). */
     function irParaLinhaDaTabela(tipo, i) {
         mostrarTabelasDoResumo(tipo);
@@ -6780,7 +6857,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
 
+                const idLocalizacao = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+                const linhas = new WeakMap();
+                for (const tipo of ['cabos', 'outros']) {
+                    for (const row of tableStates[tipo].data) if (row && !row.congelada && !row.grupoDecl && row.ativo)
+                        linhas.set(row, { texto: row.ativo, op: row.operacao });
+                }
+                localizacaoResultado = { id: idLocalizacao, projeto: projVal, revisao, linhas };
                 const payload = {
+                    localizacao: idLocalizacao,
                     cabos: payloadCabos,
                     outros: payloadOutros,
                     projeto: projVal,
@@ -7737,13 +7822,13 @@ function avaliarTot(texto, origem) {
 }
 const PARAMS_DO_POSTE = 'sugerir_parametros_do_poste';
 
-function sugestoesParametrosDoPoste(input, ativo) {
-    if (document.getElementById('cfg-params-do-poste')?.getAttribute('aria-checked') !== 'true') return null;
+function sugestoesParametrosDoPoste(input, ativo, cacheRevisao) {
+    if (!cacheRevisao && document.getElementById('cfg-params-do-poste')?.getAttribute('aria-checked') !== 'true') return null;
     const linha = input.dataset.parIdx ?? input.dataset.linhaOutros;
     const idx = linha == null || linha === '' ? -1 : Number(linha);
     const VR = window.VinculacaoRegras;
     const { cabos: { data: cabos }, outros: { data: outros } } = tableStates;
-    const cache = _vinculoCache();
+    const cache = cacheRevisao || _vinculoCache();
     if (!cache.grafo) cache.grafo = VR.grafoDaRede(cabos, outros, _codigoEstruturaVinculo, _codigosEstruturaVinculo,
         ehPosteNoMapa);
     const grafo = cache.grafo, no = grafo.nosPorLinha.get(idx) || (input.dataset.linhaPontoParams != null
@@ -7841,6 +7926,87 @@ function _itensDoBalao(row, idx) {
         return itens.map((it, i) => ({ nome: it.nome, base: it.base, params: it.params, raw: it.raw,
             status: porPosicao ? al[i] : (sts.find(x => String(AtivoParametros.nomeBase(x.ativo)).toUpperCase() === String(AtivoParametros.nomeBase(it.base || it.nome)).toUpperCase()) || null) }));
 }
+async function revisarParametrosDoPonto() {
+    if (!orcamentoBaseData.length) await carregarBaseOrcamento();
+    const AD = window.AtivoDica, contexto = AD?.contextoAtual();
+    if (!contexto) { showToast('A base de orçamento ainda não está disponível.'); return; }
+    const c = _contextoParametros(), pv = _parametrosVinculoPorLinha(), dv = _defineDoVinculo();
+    const cache = _vinculoCache(), postes = _postesDosPontos(), revisao = revisaoObraAberta;
+    const projeto = localStorage.getItem('projeto_selecionado_codigo');
+    const propostas = [];
+    tableStates.outros.data.forEach((row, idx) => {
+        if (!row || bloqueada(row) || congelada(row) || row.grupoDecl || row.comentario) return;
+        const itens = AtivoItens.itens(row.ativo);
+        const estado = _statusParametrosDaLinha(row, pv[idx], c.assin, c.ctx, c.obra, dv[idx], true, postes);
+        if (itens.length !== estado.length) return;
+        itens.forEach((it, i) => {
+            const falta = (estado[i]?.params || []).filter(p => p.falta || (p.invalido && p.origem !== 'pedido'));
+            if (!falta.length) return;
+            const d = AD.dica(it.base || it.nome, contexto);
+            if (d.tipo !== 'parametros') return;
+            const sugestoes = sugestoesParametrosDoPoste({ dataset: { parIdx: idx } }, d.ativo, cache);
+            for (const p of AD.parametrosEditaveis(d)) {
+                if (!falta.some(x => x.nome.toUpperCase() === p.nome.toUpperCase())) continue;
+                const local = sugestoes?.(p);
+                if (local) propostas.push({ row, idx, i, texto: row.ativo, ativo: it.nome, nome: p.nome, local });
+            }
+        });
+    });
+    if (!propostas.length) { showToast('Nenhum parâmetro de poste ou cabo pendente.'); return; }
+    const dialogo = document.getElementById('revisar-parametros-ponto');
+    const corpo = dialogo.querySelector('tbody');
+    const itens = propostas.map(p => {
+        const tr = document.createElement('tr');
+        const campo = document.createElement('select');
+        campo.setAttribute('aria-label', p.nome + ' na linha ' + (p.idx + 1));
+        campo.add(new Option(p.local.valores.length ? 'Não preencher' : p.local.mensagem, ''));
+        for (const o of p.local.valores) campo.add(new Option([o.valor, o.detalhe].filter(Boolean).join(' · '), o.valor));
+        if (p.local.valores.length === 1) campo.value = p.local.valores[0].valor;
+        campo.disabled = !p.local.valores.length;
+        const editar = document.createElement('button');
+        editar.type = 'button'; editar.textContent = 'Editar na linha';
+        editar.onclick = () => {
+            dialogo.close();
+            const i = tableStates.outros.data.indexOf(p.row);
+            if (i < 0 || !irParaLinhaDaTabela('outros', i)) return;
+            const input = bodyDe('outros').querySelector(`tr[data-index="${i}"] .inp-ativo`);
+            if (input) AtivoBalao.abrir(input, { modo: 'params', i: p.i, foco: true });
+        };
+        for (const valor of [p.idx + 1, p.ativo, p.nome, campo, editar]) {
+            const td = tr.insertCell();
+            if (valor instanceof Node) td.append(valor);
+            else td.textContent = valor;
+        }
+        return { p, tr, campo };
+    });
+    const linhas = document.createDocumentFragment();
+    for (const item of itens) linhas.append(item.tr);
+    corpo.replaceChildren(linhas);
+    dialogo.querySelector('[data-aplicar-parametros]').onclick = () => {
+        if (revisao !== revisaoObraAberta || projeto !== localStorage.getItem('projeto_selecionado_codigo') || cache !== _vinculoCache()) {
+            dialogo.close(); showToast('A obra mudou. Abra a revisão de parâmetros novamente.'); return;
+        }
+        const edicoes = new Map();
+        let n = 0;
+        for (const { p, campo } of itens) {
+            if (!campo.value || p.row.ativo !== p.texto || bloqueada(p.row) || congelada(p.row)) continue;
+            const antes = edicoes.get(p.row) || p.texto;
+            const texto = _gravarParametroNoTexto(antes, p.i, p.nome, campo.value);
+            if (texto && texto !== antes) { edicoes.set(p.row, texto); n++; }
+        }
+        if (!n) { showToast('Escolha pelo menos um valor para aplicar.'); return; }
+        pushHistory();
+        for (const [row, texto] of edicoes) row.ativo = texto;
+        finalizarEdicaoEmLote('outros');
+        dialogo.close();
+        showToast(`${n} parâmetro(s) preenchido(s). Ctrl+Z desfaz.`);
+    };
+    dialogo.showModal();
+}
+document.getElementById('btn-revisar-parametros-ponto')?.addEventListener('click', () => {
+    revisarParametrosDoPonto().catch(e => showToast('Não foi possível revisar os parâmetros: ' + e.message));
+});
+
 /** O texto da linha com o parâmetro gravado (a quantidade fica no texto); null = não gravou. */
 function _gravarParametroNoTexto(texto, i, nomeParam, valor) {
     const AD = window.AtivoDica, c = AD.contextoAtual();
@@ -8917,6 +9083,7 @@ window.adicionarConexoesAosOutros = function() {
     function aplicar(k) {
         const ver = visivel(k), b = document.querySelector(`[data-linhas-outros="${k}"]`);
         document.body.classList.toggle(ITENS[k], !ver);
+        document.dispatchEvent(new Event('resumo-exibicao-alterada'));
         if (b) { b.classList.toggle('on', ver); b.setAttribute('aria-pressed', ver ? 'true' : 'false'); b.textContent = (ver ? '👁 ' : '🚫 ') + ROTULO[k]; }
     }
     Object.keys(ITENS).forEach(k => {
