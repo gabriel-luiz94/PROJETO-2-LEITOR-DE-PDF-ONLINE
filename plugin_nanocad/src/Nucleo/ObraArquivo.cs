@@ -19,7 +19,7 @@ namespace OrcamentoNanoCAD.Nucleo
         public const string Formato = "leitor-obra";
         public const int Versao = 1;
         public const int VersaoCad = 1;
-        public const string VersaoPlugin = "0.19.14";
+        public const string VersaoPlugin = "0.19.15";
         private const int MaxPontosGeo = 60;
 
         public static string NomeDoArquivo(string desenho)
@@ -64,6 +64,7 @@ namespace OrcamentoNanoCAD.Nucleo
         {
             if (e.Comentario) o.Set("comentario", true);
             if (e.Congelada || e.Comentario) o.Set("congelada", true);
+            else if (e.Operacao == "F") { o.Set("congelada", true); o.Set("_congeladaPorF", true); }      // 0.19.15: F = fictício sempre sai congelado (a leitura genérica não marcava; o Montar Orçamento recusava a operação F)
             if (e.Bloqueada) o.Set("bloqueada", true);
         }
 

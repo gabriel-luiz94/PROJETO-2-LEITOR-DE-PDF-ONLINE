@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-08 — 0.19.15
+
+Linha com operação F (cabos incluídos) sai SEMPRE congelada (`congelada` + `_congeladaPorF`) no `.obra`: a leitura genérica deixava vãos F sem a marca e o OrçaCore os mostrava como linhas normais e recusava a operação F no Montar Orçamento.
+
 ## 2026-12-06 — 0.19.14
 
 Pendências inclui **Localizar**, que usa o zoom da nota, guia e objeto disponíveis. **Aceitar leitura** registra a conferência da operação mostrada e enquadra a próxima pendência. **Ajustar** continua sendo o editor da operação.

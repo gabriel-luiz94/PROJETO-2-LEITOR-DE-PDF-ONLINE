@@ -91,6 +91,15 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (eraF && row._congeladaPorF) { delete row.congelada; delete row._congeladaPorF; }
         if (typeof aplicarCoresJa === 'function') aplicarCoresJa();          // TASK-247: R/*R saem das cores na hora
     }
+    /** Linha com operação F (fictício) que chegou de fora (plugin do nanoCAD, projeto salvo, obra importada) sem a marca de congelada: congela como o F digitado faz.
+     *  Sem isso a linha aparece normal e o Montar Orçamento/Validar a lê e recusa a operação F. Comentário e cabeçalho de grupo já têm o seu tratamento. */
+    function congelarFicticias(linhas) {
+        (linhas || []).forEach(r => {
+            if (!r || r.comentario || r.grupoDecl || r.congelada) return;
+            if (String(r.operacao || '').trim().toUpperCase() === 'F') { r.congelada = true; r._congeladaPorF = true; }
+        });
+        return linhas;
+    }
     function listaOperacao() {
         return _listaOp || (_listaOp = window.IdeLista.criar({ aoEscolher: (item, campo) => { campo.value = item.valor; campo.dispatchEvent(new Event('change', { bubbles: true })); } }));
     }
@@ -4081,6 +4090,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const linhas = linhasDoSnap(snap, type);
             if (!linhas.length) return;
             const novas = linhas.map(row => JSON.parse(JSON.stringify(row)));
+            congelarFicticias(novas);
             if (type === 'outros' && novas.some(row => row._mapaId || row._mapaPosteRef)) reidentificarPontosCopiados(novas, cabosCopiados);
             if (window.GruposLinhas) window.GruposLinhas.reidentificar(novas);                   // TASK-195: grupos da obra ganham ids novos (a mesma obra pode entrar duas vezes)
             if (type === 'cabos') {
@@ -4266,6 +4276,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tableStates.outros.data = (outrosData || []).map(deepClone);
         tableStates.cabos.data.forEach(r => sincronizarHash(r, ''));            // TASK-182: ativo que chega com "#" no começo abre como comentário
         tableStates.outros.data.forEach(r => sincronizarHash(r, ''));
+        congelarFicticias(tableStates.cabos.data); congelarFicticias(tableStates.outros.data);      // F que veio sem a marca (plugin) vira linha congelada
         
         if (totData) {
             tableStates.totalizadora.data = totData.map(r => JSON.parse(JSON.stringify(r)));
