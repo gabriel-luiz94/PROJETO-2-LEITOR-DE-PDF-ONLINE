@@ -41,6 +41,25 @@
 
     function ehCompacta(texto) { return virgulas(txt(texto)).some(v => v[1] === 'separador'); }
 
+    // TASK-300: o Leitor anota a cerca com os fios no fim do nome ("ATR-CERCA-PL-5FF" = 5 fios farpados, "...-4FL" = 4 lisos, "...-5F").
+    const RE_FIOS = /^(.+?)-(\d+)F?([FL])$/;
+    function fiosNoNome(base, ctx) {
+        const m = RE_FIOS.exec(base);
+        if (!m) return null;
+        ctx = ctx || {};
+        const pre = m[1], apelidos = ctx.apelidos || {};
+        const oficial = ctx.nomes && ctx.nomes.has(pre) ? pre : (Object.prototype.hasOwnProperty.call(apelidos, pre) ? apelidos[pre] : null);
+        const sig = oficial && (ctx.assinaturas || {})[oficial];
+        if (!oficial || !sig || !(sig.nomes || []).includes('DESCR')) return null;
+        return [oficial, `${parseInt(m[2], 10)}${m[3]}`];
+    }
+    function comDescr(oficial, descr, params) {
+        if (!params) return `${oficial}(DESCR=${descr})`;
+        const dentro = params.startsWith('(') && params.endsWith(')') ? params.slice(1, -1) : params;
+        if (dentro.split(',').some(x => x.trim().toUpperCase().startsWith('DESCR='))) return oficial + params;
+        return `${oficial}(DESCR=${descr}` + (dentro.trim() ? `,${dentro})` : ')');
+    }
+
     function resolverNome(nome, ctx) {
         nome = txt(nome).trim().toUpperCase();
         if (AP.literalDe(nome) !== null) return [nome, null];                  // TASK-108: [nome literal] — sem apelido nem notação compacta; vale como está
@@ -48,6 +67,8 @@
         ctx = ctx || {};
         if (ctx.nomes && ctx.nomes.has(base)) return [base + params, null];
         if (ctx.apelidos && Object.prototype.hasOwnProperty.call(ctx.apelidos, base)) return [ctx.apelidos[base] + params, null];
+        const f = fiosNoNome(base, ctx);
+        if (f) return [comDescr(f[0], f[1], params), null];
         const c = compactoParaPoste(base, ctx.postes, ctx.convencao_postes);
         if (c !== null) return c.erro ? [base + params, c.erro] : [c.ativo + params, null];
         return [base + params, null];
@@ -86,7 +107,10 @@
         return t.replace(RE_QTD_NOME_HIFEN, (m0, ini, qtd, nome) => {
             const base = nome.toUpperCase();
             const oficial = nomes && nomes.has(base) ? base : (Object.prototype.hasOwnProperty.call(apelidos, base) ? apelidos[base] : null);
-            if (!oficial) return m0;
+            if (!oficial) {
+                const f = fiosNoNome(base, ctx);                              // TASK-300: "1-ATR-CERCA-PL-5FF"
+                return f && !f[0].includes('-') ? ini + qtd + comDescr(f[0], f[1]) : m0;
+            }
             return ini + qtd + (oficial.includes('-') ? `[${oficial}]` : oficial);
         });
     }
@@ -194,7 +218,7 @@
         return '';
     }
 
-    const api = { ehPoste, posteParaCompacto, compactoParaPoste, ehCompacta, interpretarLinha, textoEquivalente, contextoDaBase, codigoEstrutura, codigosEstruturas };
+    const api = { ehPoste, posteParaCompacto, compactoParaPoste, ehCompacta, interpretarLinha, textoEquivalente, contextoDaBase, codigoEstrutura, codigosEstruturas, protegerHifens };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.AnotacaoOutros = api;
 })(typeof window !== 'undefined' ? window : globalThis);
