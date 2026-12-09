@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-09 — Plugin nanoCAD 0.19.16: vão pela linha guia, HANDLE do XData e aviso com o motivo
+
+Cabos cuja linha está em layer fora das layers de rede (`0`, biblioteca do CAD) viravam avulsos «A»; agora a guia cria o vão para conferir (comprimento bate + poste na ponta). Também: `HANDLE` do XData CADSUITE lido, motivo no aviso do avulso e «NN m» pareado ao rótulo pela posição. [TASK-057 do plugin](../plugin_nanocad/.ai/tasks/TASK-057-09-12-2026.md).
+
 ## 2026-12-09 — Operação F: linha em branco, colar, aspecto na hora e «Ocultar» em Cabos
 
 F (fictício) agora vale na linha em branco das tabelas (a linha nasce congelada) e ao colar (`operacaoValidaLinha`; colar sobre um F com outra operação descongela); a mudança de operação atualiza o ❄ e o estilo da linha na hora (`atualizarMarcasDaLinha`); Exibição → «Fictícios» e «Comentários» também escondem linhas da tabela de Cabos. A Totalizadora continua sem F.

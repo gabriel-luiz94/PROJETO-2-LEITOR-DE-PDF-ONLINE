@@ -54,7 +54,8 @@ def test_plugin_grava_f_sempre_congelado_e_dll_atualizada():
     assert 'else if (e.Operacao == "F") { o.Set("congelada", true); o.Set("_congeladaPorF", true); }' in src
     for pasta in ("nanoCAD26", "nanoCAD5"):
         with open(os.path.join(RAIZ, "plugin_nanocad", "appload", pasta, "versao.json"), encoding="utf-8") as f:
-            assert '"versao": "0.19.15"' in f.read()
+            versao = re.search(r'"versao": "(\d+)\.(\d+)\.(\d+)"', f.read())
+            assert tuple(int(x) for x in versao.groups()) >= (0, 19, 15)             # 0.19.15 ou mais nova
 
 
 # ───────── correções restantes: F na linha em branco, F colado, aspecto na hora, «Ocultar fictícios» em Cabos ─────────

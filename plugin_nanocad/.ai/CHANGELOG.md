@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-09 — 0.19.16
+
+Vãos com a rede em layer fora das layers de rede (ex.: `0`, biblioteca do CAD) não saem mais como avulsos «A»: a guia da nota de cabo cria o vão (para conferir) quando o comprimento da linha bate com o anotado e ela toca poste; o XData `HANDLE` do CADSUITE passa a ser lido; o aviso do avulso diz o motivo; «NN m» é pareado ao rótulo mais perto (cabos lado a lado não se misturam). [TASK-057](tasks/TASK-057-09-12-2026.md).
+
 ## 2026-12-08 — 0.19.15
 
 Linha com operação F (cabos incluídos) sai SEMPRE congelada (`congelada` + `_congeladaPorF`) no `.obra`: a leitura genérica deixava vãos F sem a marca e o OrçaCore os mostrava como linhas normais e recusava a operação F no Montar Orçamento.
