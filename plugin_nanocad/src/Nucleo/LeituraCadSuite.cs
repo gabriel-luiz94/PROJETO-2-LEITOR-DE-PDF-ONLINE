@@ -13,7 +13,8 @@ namespace OrcamentoNanoCAD.Nucleo
             "ID", "GUID", "PAPEL", "DESCRICAO", "BLOCO", "OPERACAO", "SECAO", "ESTRUTURAS",
             "ESTRUTURA_INSTALAR", "ESTRUTURA_REMOVER", "ESTRUTURAS_REMOVER", "ESTRUTURAS_REALOCA",
             "ESTRUTURAS_REALOCAR_REMOVER", "BARRAMENTO", "INSTALAR", "REMOVER", "RAMAIS",
-            "REDE", "CABO", "CABO_REMOVER", "METRAGEM", "METRAGEM_REMOVER", "POSTE1", "POSTE2", "ELEMENTO", "PROGRAMA"
+            "REDE", "CABO", "CABO_REMOVER", "METRAGEM", "METRAGEM_REMOVER", "POSTE1", "POSTE2", "ELEMENTO", "PROGRAMA",
+            "HANDLE"      // 0.19.16: o vão/poste a que a nota do CADSUITE NEOENERGIA pertence; sem ele o extrator descartava o vínculo e o motor de Pernambuco nunca o usava
         };
 
         internal static string Campo(EntidadeBruta entidade, string chave)

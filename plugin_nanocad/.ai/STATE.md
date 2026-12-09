@@ -3,6 +3,10 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin 0.19.16
+
+TASK-057: vão pela linha guia (rede em layer fora das layers de rede), `HANDLE` do XData, aviso com o motivo e pareamento «NN m» por posição. ✅ DLLs 5 e 26; 248 testes do núcleo; DWG do relato: 0 → 7 vãos. 🟡 Validar no nanoCAD (leitura real do XData `HANDLE`). [TASK-057](tasks/TASK-057-09-12-2026.md).
+
 ## Plugin 0.19.14
 
 Pendências inclui **Localizar**, que usa o zoom da nota, guia e objeto disponíveis. **Aceitar leitura** registra a conferência da operação mostrada e enquadra a próxima pendência. **Ajustar** continua sendo o editor da operação. Validar a interação no nanoCAD. [TASK-056](tasks/TASK-056-06-12-2026.md).

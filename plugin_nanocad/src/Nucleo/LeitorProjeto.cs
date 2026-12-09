@@ -45,7 +45,49 @@ namespace OrcamentoNanoCAD.Nucleo
                 if (tl.R.Entidade == "CABO") tl.Comprimento = tl.R.Vizinhos.Select(i => ordem[i]).FirstOrDefault(t => Construtor.EhComprimento(t.Texto));
                 saida.Add(tl);
             }
+            CorrigirComprimentosPelaPosicao(ordem, itens, saida, regras);
             return saida;
+        }
+
+        /// <summary>0.19.16: o motor de regras pareia «rótulo do cabo» com «NN m» pela ORDEM de leitura (a linha seguinte). Com dois cabos lado a lado
+        /// (mesma altura) a ordem mistura os pares: um rótulo ficava com a medida do vizinho e o outro virava «sem regra» (sumia). Aqui cada medida
+        /// é ligada ao rótulo de cabo mais perto (1:1, até 6 alturas); só onde a ordem discorda da posição, o rótulo é classificado de novo como se a
+        /// medida certa viesse logo depois. Onde os dois concordam (o normal), nada muda.</summary>
+        private static void CorrigirComprimentosPelaPosicao(List<TextoDesenho> ordem, List<ItemLeitor> itens, List<TextoLido> saida, RegrasProjeto regras)
+        {
+            List<int> rotulos = new List<int>(), medidas = new List<int>();
+            for (int k = 0; k < ordem.Count; k++)
+            {
+                TextoDesenho t = ordem[k];
+                if (t.Tipo == "BLOCO" || t.Tipo == "BLOCO_DEF") continue;
+                if (Construtor.EhComprimento(t.Texto)) medidas.Add(k);
+                else if (Anotacoes.EhNotacao(t.Texto) && Anotacoes.LerCabo(t.Texto).Codigo != null && NivelDoTexto(t.Texto) != null) rotulos.Add(k);
+            }
+            if (rotulos.Count < 2 || medidas.Count < 2) return;                    // um par só não se mistura
+            var pares = new List<KeyValuePair<double, int[]>>();
+            foreach (int r in rotulos)
+            {
+                double h = ordem[r].Altura > 0 ? ordem[r].Altura : 1;
+                foreach (int m in medidas)
+                {
+                    double d = ordem[r].Centro.Dist(ordem[m].Centro);
+                    if (d <= 6 * h) pares.Add(new KeyValuePair<double, int[]>(d, new[] { r, m }));
+                }
+            }
+            HashSet<int> rUsados = new HashSet<int>(), mUsados = new HashSet<int>();
+            foreach (KeyValuePair<double, int[]> par in pares.OrderBy(x => x.Key))
+            {
+                int r = par.Value[0], m = par.Value[1];
+                if (rUsados.Contains(r) || mUsados.Contains(m)) continue;
+                rUsados.Add(r); mUsados.Add(m);
+                TextoLido tl = saida[r];
+                if (tl.R.Entidade == "CABO" && tl.Comprimento == ordem[m]) continue;     // a ordem já concordava com a posição
+                ResultadoLeitor res = MotorLeitor.ProcessarEClassificar(new List<ItemLeitor> { itens[r], itens[m] }, 0, regras.Processamento, regras.Classificacao);
+                if (res.Entidade != "CABO") continue;
+                res.Vizinhos = res.Vizinhos.Select(i => i == 1 ? m : i == 0 ? r : -1).Where(i => i >= 0).ToList();
+                tl.R = res;
+                tl.Comprimento = ordem[m];
+            }
         }
 
         /// <summary>Usa o conteúdo decidido pelo Leitor DXF e recupera apenas detalhes CAD de localização.</summary>
@@ -106,6 +148,8 @@ namespace OrcamentoNanoCAD.Nucleo
             public List<TextoIgnorado> Ignorados = new List<TextoIgnorado>();
             public List<TextoLido> Lidos;
             public int RedesSemPoste;
+            public List<LinhaDesenho> LinhasLivres = new List<LinhaDesenho>();       // 0.19.16: linhas que não são rede nem guia (candidatas a vão pela guia)
+            public Dictionary<string, Vao> VaosPelaGuia = new Dictionary<string, Vao>(StringComparer.OrdinalIgnoreCase);
         }
 
         public static double AlturaTipica(IEnumerable<TextoDesenho> textos)
@@ -136,6 +180,8 @@ namespace OrcamentoNanoCAD.Nucleo
                     ctx.Guias.Add(l.Pontos);
                     _layerDaGuia[l.Pontos] = l.Layer;
                 }
+                // candidata a vão pela guia: qualquer linha aberta que não seja rede (inclusive as curtas que valem como guia: um vão de 20 m na layer «0» também parece guia)
+                if (tipo == null && !l.Leader && !Fechada(l.Pontos)) ctx.LinhasLivres.Add(l);
             }
 
             AgruparPostes(d.Postes, ctx, tol);
@@ -386,6 +432,7 @@ namespace OrcamentoNanoCAD.Nucleo
             public List<Ponto> Guia;
             public bool Reserva;         // sem guia, por proximidade ampliada
             public bool Livre;           // 3ª passada: bloco livre mais perto, casado 1:1 (TASK-233 da aplicação)
+            public bool PelaGuia;        // 0.19.16: vão criado a partir da linha onde a guia termina (a layer não é de rede)
         }
 
         private static readonly System.Text.RegularExpressions.Regex _reMT = new System.Text.RegularExpressions.Regex(@"\bA\d+P\b|\dXA\d+P", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -405,6 +452,77 @@ namespace OrcamentoNanoCAD.Nucleo
         }
 
         private static string NivelDoTexto(TextoLido tl) { return NivelDoTexto(tl.R.Ativo); }
+
+        /// <summary>0.19.16 — «guia primeiro»: o vão da anotação de cabo quando a linha onde a guia termina NÃO está nas layers de rede. Vale se (1) a ponta da
+        /// guia cai na linha (mesmo alcance da guia normal), (2) o comprimento dela bate com o anotado (ou, sem comprimento anotado, as DUAS pontas
+        /// estão em poste), (3) pelo menos uma ponta está em poste e (4) o nível MT/BT da nota não contradiz o da linha. Devolve o candidato (já com o vão
+        /// criado e guardado em ctx.Vaos) ou null; `motivo` diz por que não deu (vai no aviso do avulso).</summary>
+        private static Candidato VaoPelaGuia(TextoLido tl, Contexto ctx, out string motivo)
+        {
+            motivo = null;
+            double? metros = Anotacoes.LerCabo(tl.R.Ativo).Comprimento;
+            if (!metros.HasValue && tl.Comprimento != null) metros = MapaManual.MetrosAnotados(new[] { tl.Comprimento }, null);
+            string nivel = NivelDoTexto(tl);
+            double alcance = Math.Max(ctx.Cfg.TolPosteAlturas * ctx.H, ctx.H * 2), tol = ctx.Cfg.TolPosteAlturas * ctx.H;
+            double tolM = metros.HasValue ? (ctx.Cfg.ToleranciaMetros > 0 ? ctx.Cfg.ToleranciaMetros : Math.Max(2, metros.Value * 0.1)) : 0;
+            List<Ancora> guias = Ancoras(tl.T, ctx).Where(a => a.Guia != null).ToList();
+            if (guias.Count == 0) { motivo = "o texto não tem linha guia ligada a ele"; return null; }
+            Candidato melhor = null; double notaMelhor = double.MaxValue; LinhaDesenho linhaMelhor = null;
+            string maisPerto = null; double distMaisPerto = double.MaxValue;
+            foreach (Ancora a in guias)
+                foreach (LinhaDesenho l in ctx.LinhasLivres)
+                {
+                    // a linha com uma ponta junto do texto é a própria guia (ou o sublinhado), não o vão
+                    if (tl.T.Distancia(l.Pontos[0]) <= tl.T.Altura * 1.5 + 1e-6 || tl.T.Distancia(l.Pontos[l.Pontos.Count - 1]) <= tl.T.Altura * 1.5 + 1e-6) continue;
+                    double dd = Geometria.Projetar(a.P, l.Pontos).Distancia;
+                    if (dd > alcance) { if (dd < distMaisPerto) { distMaisPerto = dd; maisPerto = "a guia termina a " + Fmt(dd) + " m da linha mais próxima (layer " + l.Layer + "; limite " + Fmt(alcance) + " m)"; } continue; }
+                    string redeDaLinha = ctx.Cfg.ClassificarRede(l.Layer, l.Cor);
+                    double comp = Geometria.Comprimento(l.Pontos);
+                    int pontas = (TemPoste(l.Pontos[0], ctx, tol) ? 1 : 0) + (TemPoste(l.Pontos[l.Pontos.Count - 1], ctx, tol) ? 1 : 0);
+                    string porque = null;
+                    if (nivel != null && redeDaLinha != null && redeDaLinha != nivel) porque = "a nota é de " + nivel + " e a linha (layer " + l.Layer + ") é de " + redeDaLinha;
+                    else if (pontas == 0) porque = "a guia chega na linha da layer " + l.Layer + " (" + Fmt(comp) + " m), mas nenhuma ponta dela está em poste";
+                    else if (metros.HasValue && Math.Abs(comp - metros.Value) > tolM) porque = "a guia chega na linha da layer " + l.Layer + ", que está fora das layers de rede e mede " + Fmt(comp) + " m (anotado " + Fmt(metros.Value) + " m)";
+                    else if (!metros.HasValue && pontas < 2) porque = "a guia chega na linha da layer " + l.Layer + " (" + Fmt(comp) + " m), mas só uma ponta dela está em poste e a nota não traz o comprimento";
+                    else if (nivel == null && redeDaLinha == null) porque = "a guia chega na linha da layer " + l.Layer + ", mas não dá para saber se a rede é MT ou BT (o texto não indica o nível)";
+                    if (porque != null) { if (dd < distMaisPerto) { distMaisPerto = dd; maisPerto = porque; } continue; }
+                    double nota = (metros.HasValue ? Math.Abs(comp - metros.Value) : 0) + dd;
+                    if (nota < notaMelhor) { notaMelhor = nota; linhaMelhor = l; melhor = new Candidato { T = tl, E = null, Nota = nota, Dist = dd, Guia = a.Guia, PelaGuia = true }; }
+                }
+            if (linhaMelhor == null)
+            {
+                // a guia termina num vão que JÁ é rede, mas de outro nível (nota de MT em linha de BT, ou o contrário)?
+                double dVao = double.MaxValue;
+                if (nivel != null)
+                    foreach (Ancora a in guias)
+                        foreach (Vao vv in ctx.Vaos)
+                        {
+                            double dd = Geometria.Projetar(a.P, vv.Pontos).Distancia;
+                            if (dd <= alcance && vv.Tipo != nivel && dd < dVao && dd < distMaisPerto)
+                            {
+                                dVao = dd;
+                                maisPerto = "a nota é de " + nivel + " e o vão que a guia alcança (layer " + vv.LinhaLayer + ") é de " + vv.Tipo;
+                            }
+                        }
+                motivo = maisPerto ?? "nenhuma linha (fora das layers de rede) por perto do fim da guia";
+                return null;
+            }
+            Vao v;
+            if (!ctx.VaosPelaGuia.TryGetValue(linhaMelhor.Handle ?? "", out v))
+            {
+                Poste pa, pb;
+                Construtor.SugerirPostes(new Obra { Postes = ctx.Postes }, linhaMelhor.Pontos, tol, out pa, out pb);
+                v = new Vao { LinhaHandle = linhaMelhor.Handle, Pontos = linhaMelhor.Pontos, Tipo = nivel ?? ctx.Cfg.ClassificarRede(linhaMelhor.Layer, linhaMelhor.Cor),
+                    LinhaLayer = linhaMelhor.Layer, LinhaCor = linhaMelhor.Cor, PosteObjA = pa, PosteObjB = pb };
+                ctx.Vaos.Add(v);
+                if (!string.IsNullOrEmpty(linhaMelhor.Handle)) ctx.VaosPelaGuia[linhaMelhor.Handle] = v;
+                ctx.LinhasLivres.Remove(linhaMelhor);
+            }
+            melhor.E = v;
+            return melhor;
+        }
+
+        private static string Fmt(double v) { return Math.Round(v, 1).ToString("0.#", CultureInfo.InvariantCulture); }
 
         private static List<Candidato> Candidatos(TextoLido tl, Contexto ctx, bool cabo, double raio, bool reserva)
         {
@@ -545,7 +663,13 @@ namespace OrcamentoNanoCAD.Nucleo
                 if (c != null) { Lista(por, c.E).Add(c); continue; }
                 if (EhCabo(tl.R.Entidade))
                 {
-                    avulsos.Add(NovoAvulso(tl, "anotação de cabo sem vão por perto (rede nas layers " + string.Join("/", cfg.LayersRedeMT.Concat(cfg.LayersRedeBT).ToArray()) + ")"));
+                    // 0.19.16: a guia da nota termina numa linha que não está nas layers de rede (ex.: layer «0» ou de biblioteca do CAD)? O comprimento
+                    // da linha bate com o anotado e ela toca poste: vira vão (para conferir), em vez de avulso sem geometria
+                    string motivo;
+                    Candidato pela = VaoPelaGuia(tl, ctx, out motivo);
+                    if (pela != null) { Lista(por, pela.E).Add(pela); continue; }
+                    avulsos.Add(NovoAvulso(tl, "anotação de cabo sem vão por perto (rede nas layers " + string.Join("/", cfg.LayersRedeMT.Concat(cfg.LayersRedeBT).ToArray()) + ")"
+                        + (motivo != null ? ". Motivo: " + motivo : "")));
                     continue;
                 }
                 semBloco.Add(tl);
@@ -574,6 +698,7 @@ namespace OrcamentoNanoCAD.Nucleo
                 kv.Key.GuiaUsada = l[0].Guia;
                 if (l[0].Livre) kv.Key.MensagensFixas.Add("anotação ligada ao bloco de poste livre mais perto (" + Math.Round(l[0].Dist, 1).ToString(CultureInfo.InvariantCulture) + " m, sem linha guia): confira");
                 else if (l[0].Reserva) kv.Key.MensagensFixas.Add("anotação ligada por proximidade (sem linha guia): confira");
+                if (l[0].PelaGuia && kv.Key is Vao) kv.Key.MensagensFixas.Add("vão criado pela linha guia: a linha (layer " + ((Vao)kv.Key).LinhaLayer + ") não está nas layers de rede do projeto; o comprimento bate com a anotação. Confira"); 
                 if (l.Count > 1) extras[kv.Key] = l.Skip(1).Select(x => x.T).ToList();
                 for (int i = 1; i < l.Count; i++) _guiaExtra[l[i].T] = l[i].Guia;
             }
