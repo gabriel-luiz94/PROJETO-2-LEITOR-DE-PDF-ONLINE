@@ -84,6 +84,34 @@ def eh_compacta(texto) -> bool:
     return any(t == "separador" for _, t in _virgulas(str(texto if texto is not None else "")))
 
 
+_RE_FIOS = re.compile(r"^(.+?)-(\d+)F?([FL])$")
+
+
+def _fios_no_nome(base, ctx):
+    """TASK-300: o Leitor anota a cerca com os fios no fim do nome ("ATR-CERCA-PL-5FF" = 5 fios farpados, "...-4FL" = 4 lisos, "...-5F").
+    Se o começo é um ativo (ou apelido) que tem o parâmetro DESCR, devolve (nome oficial, "5F"); senão None."""
+    m = _RE_FIOS.match(base)
+    if not m:
+        return None
+    ctx = ctx or {}
+    pre = m.group(1)
+    oficial = pre if pre in (ctx.get("nomes") or ()) else (ctx.get("apelidos") or {}).get(pre)
+    sig = (ctx.get("assinaturas") or {}).get(oficial or "")
+    if not oficial or not sig or "DESCR" not in sig.get("nomes", ()):
+        return None
+    return oficial, f"{int(m.group(2))}{m.group(3)}"
+
+
+def _com_descr(oficial, descr, params=""):
+    """``CERCA_PL`` + 5F → ``CERCA_PL(DESCR=5F)``; com parâmetros já escritos, só acrescenta se o DESCR não está lá."""
+    if not params:
+        return f"{oficial}(DESCR={descr})"
+    dentro = params[1:-1] if params.startswith("(") and params.endswith(")") else params
+    if any(x.strip().upper().startswith("DESCR=") for x in dentro.split(",")):
+        return oficial + params
+    return f"{oficial}(DESCR={descr}" + (f",{dentro})" if dentro.strip() else ")")
+
+
 def _resolver_nome(nome, ctx):
     """Apelido cadastrado → nome oficial; notação compacta de poste → DT11/600; preserva os parâmetros (…(PARAMS))."""
     nome = str(nome).strip().upper()
@@ -96,6 +124,9 @@ def _resolver_nome(nome, ctx):
         return base + params, None
     if base in (ctx.get("apelidos") or {}):
         return ctx["apelidos"][base] + params, None
+    f = _fios_no_nome(base, ctx)
+    if f:
+        return _com_descr(f[0], f[1], params), None
     c = compacto_para_poste(base, ctx.get("postes"), ctx.get("convencao_postes"))
     if c is not None:
         if c["erro"]:
@@ -154,6 +185,9 @@ def proteger_hifens(txt, ctx=None) -> str:
         base = m.group(3).upper()
         oficial = base if base in nomes else apelidos.get(base)
         if not oficial:
+            f = _fios_no_nome(base, ctx)                                   # TASK-300: "1-ATR-CERCA-PL-5FF"
+            if f and "-" not in f[0]:
+                return m.group(1) + m.group(2) + _com_descr(f[0], f[1])
             return m.group(0)
         return m.group(1) + m.group(2) + (oficial if "-" not in oficial else f"[{oficial}]")
     return _RE_QTD_NOME_HIFEN.sub(troca, txt)
