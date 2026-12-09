@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-09 — Operação F: linha em branco, colar, aspecto na hora e «Ocultar» em Cabos
+
+F (fictício) agora vale na linha em branco das tabelas (a linha nasce congelada) e ao colar (`operacaoValidaLinha`; colar sobre um F com outra operação descongela); a mudança de operação atualiza o ❄ e o estilo da linha na hora (`atualizarMarcasDaLinha`); Exibição → «Fictícios» e «Comentários» também escondem linhas da tabela de Cabos. A Totalizadora continua sem F.
+
 ## 2026-12-08 — Linhas F sem a marca de congelada (cabos do plugin)
 
 Cabos/outros com operação F que chegam sem `congelada` (plugin ≤ 0.19.14) agora são congelados ao abrir/mesclar na tela (`congelarFicticias`) e ao ler o `.obra` no servidor (`normalizar_dados`); o plugin 0.19.15 já grava a marca. Antes a linha parecia normal e o Montar Orçamento recusava «operação F».

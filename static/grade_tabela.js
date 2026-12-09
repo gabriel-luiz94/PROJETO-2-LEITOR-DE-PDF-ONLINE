@@ -45,6 +45,8 @@
     }
 
     function operacaoValida(v) { return OPERACOES.indexOf(String(v == null ? '' : v).trim().toUpperCase()) >= 0; }
+    /** Cabos e Demais ativos também aceitam F (fictício: linha congelada, só para o vínculo). A Totalizadora não. */
+    function operacaoValidaLinha(v) { return operacaoValida(v) || String(v == null ? '' : v).trim().toUpperCase() === 'F'; }
 
     /**
      * TASK-111: operação de uma linha NOVA que entra na posição `idx` de `dados`: a da linha PREENCHIDA (Ativo não vazio) mais próxima acima
@@ -76,9 +78,9 @@
         const largura = Math.max.apply(null, mat.map(l => l.length));
         let c0 = Math.max(0, Math.min(opts.coluna | 0, cols.length - 1));
         // uma única coluna colada sobre "Operação": se não forem operações, é uma lista de ativos
-        if (largura === 1 && cols[c0] === 'operacao' && !mat.every(l => l[0].trim() === '' || operacaoValida(l[0]))) c0 = cols.indexOf('ativo');
+        if (largura === 1 && cols[c0] === 'operacao' && !mat.every(l => l[0].trim() === '' || operacaoValidaLinha(l[0]))) c0 = cols.indexOf('ativo');
         // "Operação + Ativo" colado com o cursor na coluna Ativo: se a 1ª coluna só tem operações válidas, começa na Operação
-        if (largura >= 2 && cols[c0] === 'ativo' && cols.indexOf('operacao') >= 0 && mat.every(l => operacaoValida(l[0]))) c0 = cols.indexOf('operacao');
+        if (largura >= 2 && cols[c0] === 'ativo' && cols.indexOf('operacao') >= 0 && mat.every(l => operacaoValidaLinha(l[0]))) c0 = cols.indexOf('operacao');
         const ini = Math.max(0, opts.linha | 0);
         const alt = new Set();
         mat.forEach((celulas, k) => {
@@ -91,14 +93,14 @@
             if (row.bloqueada) { res.bloqueadas = (res.bloqueadas || 0) + 1; return; }          // linha bloqueada: não recebe colagem
             // TASK-111: colagem mista — a linha "OP<tab>ATIVO" respeita a operação mesmo que as outras só tragam o Ativo (essas herdam a de cima)
             const opIdx = cols.indexOf('operacao');
-            const inicioDaLinha = (cols[c0] === 'ativo' && opIdx >= 0 && celulas.length >= 2 && (operacaoValida(celulas[0]) || String(celulas[0]).trim() === '')) ? opIdx : c0;
+            const inicioDaLinha = (cols[c0] === 'ativo' && opIdx >= 0 && celulas.length >= 2 && (operacaoValidaLinha(celulas[0]) || String(celulas[0]).trim() === '')) ? opIdx : c0;
             celulas.forEach((valor, j) => {
                 const campo = cols[inicioDaLinha + j];
                 if (!campo) return;                                  // sobrou coluna: descarta
                 const v = String(valor).trim();
                 if (campo === 'operacao') {
                     if (v === '') return;
-                    if (operacaoValida(v)) row.operacao = v.toUpperCase();
+                    if (operacaoValidaLinha(v)) row.operacao = v.toUpperCase();
                     else res.opsInvalidas++;                         // mantém a operação que já estava
                 } else if (campo === 'ativo') {
                     row.ativo = v.toUpperCase();
@@ -286,7 +288,7 @@
         return true;
     }
 
-    const api = { OPERACOES, COLUNAS, MAX_LINHAS, operacaoHerdada, novaLinha, colunasDe, parseColagem, ehColagemMultipla, operacaoValida, aplicarColagem, textoDoIntervalo, limparIntervalo,
+    const api = { OPERACOES, COLUNAS, MAX_LINHAS, operacaoHerdada, novaLinha, colunasDe, parseColagem, ehColagemMultipla, operacaoValida, operacaoValidaLinha, aplicarColagem, textoDoIntervalo, limparIntervalo,
         FASES, parseAtivoMontado, aplicarColagemModal, textoDoIntervaloModal,
         compararLinhas, ordenarLinhas, mapaDeOrdem, estaOrdenado };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
