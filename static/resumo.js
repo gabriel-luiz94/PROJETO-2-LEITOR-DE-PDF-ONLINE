@@ -91,6 +91,39 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (eraF && row._congeladaPorF) { delete row.congelada; delete row._congeladaPorF; }
         if (typeof aplicarCoresJa === 'function') aplicarCoresJa();          // TASK-247: R/*R saem das cores na hora
     }
+    /** Linha com operação F (fictício) que chegou de fora (plugin do nanoCAD, projeto salvo, obra importada) sem a marca de congelada: congela como o F digitado faz.
+     *  Sem isso a linha aparece normal e o Montar Orçamento/Validar a lê e recusa a operação F. Comentário e cabeçalho de grupo já têm o seu tratamento. */
+    function congelarFicticias(linhas) {
+        (linhas || []).forEach(r => {
+            if (!r || r.comentario || r.grupoDecl || r.congelada) return;
+            if (String(r.operacao || '').trim().toUpperCase() === 'F') { r.congelada = true; r._congeladaPorF = true; }
+        });
+        return linhas;
+    }
+    /** Depois de colar: a linha cuja operação virou F congela; a que SAIU de F (e só estava congelada por causa dele) descongela. */
+    function sincronizarCongeladaPorF(linhas) {
+        (linhas || []).forEach(r => {
+            if (!r || r.comentario || r.grupoDecl) return;
+            if (String(r.operacao || '').trim().toUpperCase() === 'F') { if (!r.congelada) r._congeladaPorF = true; r.congelada = true; }
+            else if (r._congeladaPorF) { delete r.congelada; delete r._congeladaPorF; }
+        });
+    }
+    /** Atualiza na hora o aspecto de UMA linha (classes e ❄) depois de mudar a operação, sem refazer a tabela: F congela e a linha fictícia ganha o estilo dela. */
+    function atualizarMarcasDaLinha(tr, row) {
+        if (!tr || !row) return;
+        const congela = !!row.congelada && !row.comentario && !row.grupoDecl;
+        tr.classList.toggle('linha-congelada', congela);
+        tr.classList.toggle('linha-ficticia', String(row.operacao || '').trim().toUpperCase() === 'F' && !row.grupoDecl && !row.comentario);
+        const num = tr.querySelector('td.col-num');
+        if (!num) return;
+        const marca = Array.from(num.querySelectorAll('.marca-linha')).find(m => m.textContent === '❄');
+        if (marca && !congela) marca.remove();
+        else if (!marca && congela) {
+            const m = document.createElement('span');
+            m.className = 'marca-linha'; m.textContent = '❄'; m.title = 'Linha congelada: fora da Totalizadora, do orçamento e da validação (botão direito para descongelar)';
+            num.appendChild(m);
+        }
+    }
     function listaOperacao() {
         return _listaOp || (_listaOp = window.IdeLista.criar({ aoEscolher: (item, campo) => { campo.value = item.valor; campo.dispatchEvent(new Event('change', { bubbles: true })); } }));
     }
@@ -569,6 +602,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const selOp = criarCampoOperacao(row.operacao, 'sel-operacao inp-operacao', v => {
                 pushHistory();  // snapshot ANTES da mudança
                 aplicarOperacaoNaLinha(row, v);
+                atualizarMarcasDaLinha(tr, row);                              // F congela/descongela e muda o aspecto na hora
                 refreshAllFilters(type);
                 atualizarResumoRedeUI();
             });
@@ -1065,6 +1099,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const row = GT.novaLinha(type, operacao || GT.operacaoHerdada(dados, dados.length));          // operação escolhida na linha em branco, ou a herdada
         row.ativo = String(texto).toUpperCase();
         sincronizarHash(row, '');                                // TASK-182: linha nova que começa com "#" já nasce comentário
+        congelarFicticias([row]);                                // F escolhido na linha em branco: nasce congelada
         dados.push(row);
         if (type === 'outros') reclassificarEntidade(row);
         else recalcRowAndAbove(dados.length - 1);
@@ -1117,6 +1152,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (type === 'outros') cel('cel-ent', '');
             const tdOpVz = cel('vz-op', '');                                           // operação da nova linha: já vem a que ela receberia (herdada); dá para escolher ANTES de digitar o ativo
             const selOpVz = criarCampoOperacao(OPERACOES.includes(dica) ? dica : 'I', 'sel-operacao inp-operacao vz-sel', () => { selOpVz.dataset.tocada = '1'; });
+            selOpVz.dataset.aceitaF = '1';                                              // F (fictício) também vale na linha nova: ela já nasce congelada
             selOpVz.setAttribute('aria-label', 'Nova linha: operação (opcional; escolha antes de digitar o ativo)');
             tdOpVz.appendChild(selOpVz);
             const tdAt = cel('', '');
@@ -1934,6 +1970,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const r = G.aplicarColagem(dados, texto, { tipo, linha, coluna });
         if (!r.linhasColadas) { showToast('Nada para colar.'); return; }
         r.alteradas.forEach(i => { if (tipo === 'outros') reclassificarEntidade(dados[i]); else dados[i].entidade = 'CABO'; sincronizarHash(dados[i], ''); });
+        sincronizarCongeladaPorF(r.alteradas.map(i => dados[i]));            // colou F: congela; colou outra operação sobre um F: descongela
         finalizarEdicaoEmLote(tipo);
         const cols = colunasGrade(tipo);
         grade.tipo = tipo;
@@ -4081,6 +4118,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const linhas = linhasDoSnap(snap, type);
             if (!linhas.length) return;
             const novas = linhas.map(row => JSON.parse(JSON.stringify(row)));
+            congelarFicticias(novas);
             if (type === 'outros' && novas.some(row => row._mapaId || row._mapaPosteRef)) reidentificarPontosCopiados(novas, cabosCopiados);
             if (window.GruposLinhas) window.GruposLinhas.reidentificar(novas);                   // TASK-195: grupos da obra ganham ids novos (a mesma obra pode entrar duas vezes)
             if (type === 'cabos') {
@@ -4266,6 +4304,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tableStates.outros.data = (outrosData || []).map(deepClone);
         tableStates.cabos.data.forEach(r => sincronizarHash(r, ''));            // TASK-182: ativo que chega com "#" no começo abre como comentário
         tableStates.outros.data.forEach(r => sincronizarHash(r, ''));
+        congelarFicticias(tableStates.cabos.data); congelarFicticias(tableStates.outros.data);      // F que veio sem a marca (plugin) vira linha congelada
         
         if (totData) {
             tableStates.totalizadora.data = totData.map(r => JSON.parse(JSON.stringify(r)));

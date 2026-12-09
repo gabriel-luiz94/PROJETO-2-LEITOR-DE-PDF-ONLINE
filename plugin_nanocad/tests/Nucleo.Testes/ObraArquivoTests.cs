@@ -14,6 +14,19 @@ namespace OrcamentoNanoCAD.Testes
         private static Obra Ler() { return LeitorProjeto.Ler(DesenhoExemplo.Montar(), Apoio.Pernambuco); }
 
         [Fact]
+        public void Cabo_com_operacao_F_sai_congelado_mesmo_sem_a_marca_do_leitor()
+        {
+            Obra obra = Ler();
+            Vao v = obra.Vaos.First(x => Relatorios.Visivel(obra, x));
+            v.Operacao = "F"; v.Congelada = false;                      // F que a leitura genérica deixou sem a marca de congelada
+            JObj env = ObraArquivo.Envelope(obra, Data);
+            var cabos = env.Obj("dados").Lista("cabos").OfType<JObj>().Where(l => l.Str("operacao") == "F").ToList();
+            Assert.NotEmpty(cabos);
+            Assert.All(cabos, l => { Assert.True(l.Bool("congelada", false)); Assert.True(l.Bool("_congeladaPorF", false)); });
+            Assert.DoesNotContain(env.Obj("dados").Lista("cabos").OfType<JObj>(), l => l.Str("operacao") != "F" && l.Bool("_congeladaPorF", false));   // as demais linhas não mudam
+        }
+
+        [Fact]
         public void Envelope_no_formato_de_importacao_da_aplicacao()
         {
             JObj env = ObraArquivo.Envelope(Ler(), Data);

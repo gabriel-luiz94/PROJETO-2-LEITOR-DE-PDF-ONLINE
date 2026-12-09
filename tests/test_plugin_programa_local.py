@@ -162,8 +162,11 @@ def test_acrescimo_no_resumo_preserva_as_linhas_existentes_e_remapeia_o_lote():
     fonte = (RAIZ / "static" / "resumo.js").read_text(encoding="utf-8")
     inicio = fonte.index("    function adicionarObraAoProjeto(")
     fim = fonte.index("    /** Acrescenta as linhas da obra com sinal invertido", inicio)
+    ini_f = fonte.index("    function congelarFicticias(")                                  # a função da tela que congela o F sem marca (usada ao acrescentar)
+    congelar = fonte[ini_f:fonte.index("    function listaOperacao()", ini_f)]
     preparar = """
 const assert = require('node:assert/strict');
+""" + congelar + """
 const antigos = [{ ativo: 'Rua A', qtdAtivos: 9, vinculoEstruturas: [0] }];
 const tableStates = { cabos: { data: antigos.slice() }, outros: { data: [{ ativo: 'Poste A' }] } };
 const window = {};

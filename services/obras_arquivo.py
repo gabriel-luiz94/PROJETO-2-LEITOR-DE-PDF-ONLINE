@@ -123,6 +123,9 @@ def normalizar_dados(dados_json) -> dict:
                         linha["congelada"] = linha["bloqueada"] = True
                     if linha.get("comentario"):
                         linha["congelada"] = True                    # comentário é uma linha congelada com outra aparência: nenhum cálculo a lê
+                    elif str(linha.get("operacao") or "").strip().upper() == "F" and not linha.get("grupoDecl"):
+                        linha["congelada"] = True                    # F = fictício: fora do orçamento (um F que chegou sem a marca, p.ex. do plugin, não pode ser calculado)
+                        linha["_congeladaPorF"] = True
                 linhas.append(linha)
         saida[chave] = linhas
     return saida

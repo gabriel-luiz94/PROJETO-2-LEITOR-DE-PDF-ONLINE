@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-09 — Operação F: linha em branco, colar, aspecto na hora e «Ocultar» em Cabos
+
+F (fictício) agora vale na linha em branco das tabelas (a linha nasce congelada) e ao colar (`operacaoValidaLinha`; colar sobre um F com outra operação descongela); a mudança de operação atualiza o ❄ e o estilo da linha na hora (`atualizarMarcasDaLinha`); Exibição → «Fictícios» e «Comentários» também escondem linhas da tabela de Cabos. A Totalizadora continua sem F.
+
+## 2026-12-08 — Linhas F sem a marca de congelada (cabos do plugin)
+
+Cabos/outros com operação F que chegam sem `congelada` (plugin ≤ 0.19.14) agora são congelados ao abrir/mesclar na tela (`congelarFicticias`) e ao ler o `.obra` no servidor (`normalizar_dados`); o plugin 0.19.15 já grava a marca. Antes a linha parecia normal e o Montar Orçamento recusava «operação F».
+
 ## 2026-12-06 — OrçaCore 3.3.9
 
 O Resumo oferece revisão dos parâmetros de rede com valores compatíveis do ponto e grava tudo em um único passo do histórico. Com filtros ativos, Cabos e Demais Ativos oferecem seleção só das linhas visíveis. A grade da Base de Orçamento reaproveita as linhas idênticas depois de publicar ou desfazer, com recarga completa quando há edições pendentes ou mudança de escopo. No Resultado integrado ao Resumo, a conferência da ICP permite localizar a origem no mapa ou na tabela e apresenta as ocorrências quando há mais de uma.
