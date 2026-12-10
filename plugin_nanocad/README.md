@@ -190,6 +190,8 @@ O ambiente de desenvolvimento não roda o nanoCAD: o teste dentro do CAD é feit
 
 Em **Montar manualmente**, escolha o projeto e clique em **Ler por região**. Clique nos vértices no nanoCAD, confirme com Enter e revise a grade. **Limpar** esvazia a montagem da sessão. Use o editor para mudar texto, operação e marcas da linha. Abra a obra de destino no Resumo e clique em **Adicionar anotações ao OrçaCore**. O envio usa o mesmo projeto selecionado nas duas telas. A adição pode ser desfeita com Ctrl+Z no Resumo.
 
+**Enviar só o que você escolher (0.19.17).** Nas abas **Postes e outros** e **Vãos e cabos**, cada linha tem uma caixa à esquerda. Clique na caixa, ou selecione várias linhas e tecle **Espaço**, para marcar. Com linhas marcadas, o botão vira **Adicionar marcadas (N) ao OrçaCore** e envia **só elas**, inclusive linhas que já foram enviadas antes (o plugin pede confirmação, porque o OrçaCore acrescenta de novo, sem substituir). **Desmarcar todas** limpa a seleção. Sem nada marcado, o botão envia tudo o que ainda não foi enviado, como antes. Também vale em **Revisar leitura** (Pernambuco), para mandar à obra aberta um ponto que faltou ou foi corrigido depois.
+
 ### Montar no formato do mapa (0.16.0)
 
 Ao entrar em **Montar manualmente**, escolha **as regras de um projeto** ou **sem regras** (troque depois em **Regras / sem regras**, `ORC_MODO_MANUAL`).

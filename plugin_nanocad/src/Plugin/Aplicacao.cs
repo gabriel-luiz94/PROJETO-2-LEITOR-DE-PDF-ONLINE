@@ -205,6 +205,9 @@ namespace OrcamentoNanoCAD
         public List<Ponto> UltimaRegiao;
         public bool EnviandoAnotacoes;
         public string LoteAnotacoes, ConteudoAnotacoes;
+        /// <summary>TASK-058: linhas marcadas para «Adicionar marcadas ao OrçaCore» (chave da linha do painel) e a obra a que pertencem.</summary>
+        public readonly HashSet<string> MarcadasEnvio = new HashSet<string>();
+        public Obra ObraDasMarcas;
         public bool MarcasVisiveis = true;
         public bool FaixasPorOperacao;
         public readonly Marcas Marcas = new Marcas();
