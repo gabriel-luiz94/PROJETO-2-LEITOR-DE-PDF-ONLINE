@@ -3,6 +3,10 @@
 > Retrato do estado atual do `plugin_nanocad/`. ✅ = testado sem CAD · 🟡 = implementado, aguardando teste no nanoCAD
 > pelo usuário · ⏳ = pendente. Requisitos detalhados: [`REQUISITOS.md`](REQUISITOS.md).
 
+## Plugin (próxima versão, após 0.19.16)
+
+TASK-058: marcar linhas no painel (caixa ou Espaço) e enviar só as marcadas ao OrçaCore, inclusive as já enviadas (com confirmação). ✅ 5 testes do núcleo (`EnvioMarcadasTests`). ⏳ DLLs não compiladas nesta sessão (NuGet bloqueado); a versão sobe para 0.19.17 junto com a compilação. 🟡 Validar no nanoCAD. [TASK-058](tasks/TASK-058-10-12-2026.md).
+
 ## Plugin 0.19.16
 
 TASK-057: vão pela linha guia (rede em layer fora das layers de rede), `HANDLE` do XData, aviso com o motivo e pareamento «NN m» por posição. ✅ DLLs 5 e 26; 248 testes do núcleo; DWG do relato: 0 → 7 vãos. 🟡 Validar no nanoCAD (leitura real do XData `HANDLE`). [TASK-057](tasks/TASK-057-09-12-2026.md).

@@ -85,6 +85,40 @@ namespace OrcamentoNanoCAD.Nucleo
             outros = outros.OrderBy(x => x.OrdemLeitor ?? int.MaxValue).ToList();
         }
 
+        /// <summary>Elementos, pontos e cabos do mapa das linhas marcadas. A linha agrupada de um ponto (Revisar leitura) leva todos os postes do grupo.</summary>
+        public static void ResolverMarcadas(Obra o, IEnumerable<string> chaves, out HashSet<Elemento> elementos, out List<PontoMapa> pontos, out List<CaboMapa> cabos)
+        {
+            elementos = new HashSet<Elemento>();
+            pontos = new List<PontoMapa>();
+            cabos = new List<CaboMapa>();
+            var raiz = new Dictionary<string, string>();
+            foreach (Poste p in o.Postes) if (!raiz.ContainsKey(p.Numero)) raiz[p.Numero] = p.IrmaoDe ?? p.Numero;
+            List<Elemento> linhasCabos, linhasOutros;
+            ObraArquivo.ElementosDasLinhas(o, out linhasCabos, out linhasOutros);
+            var enviaveis = new HashSet<Elemento>(linhasCabos.Concat(linhasOutros));
+            foreach (string chave in chaves)
+            {
+                if (chave == null) continue;
+                if (chave.StartsWith(MapaManual.PrefixoPainel))
+                {
+                    string n = chave.Substring(MapaManual.PrefixoPainel.Length);
+                    PontoMapa pm = o.PontosMapa.FirstOrDefault(x => x.Numero == n);
+                    CaboMapa cm = pm != null ? null : o.CabosMapa.FirstOrDefault(x => x.Numero == n);
+                    if (pm != null && !pontos.Contains(pm)) pontos.Add(pm);
+                    if (cm != null && !cabos.Contains(cm)) cabos.Add(cm);
+                    continue;
+                }
+                if (o.RevisaoEmPontos && raiz.ContainsKey(chave))
+                {
+                    string r = raiz[chave];
+                    foreach (Poste p in o.Postes) if ((p.IrmaoDe ?? p.Numero) == r && enviaveis.Contains(p)) elementos.Add(p);
+                    continue;
+                }
+                Elemento e = o.PorNumero(chave);
+                if (e != null && enviaveis.Contains(e)) elementos.Add(e);
+            }
+        }
+
         private static JObj LinhaAnotacao(Elemento e)
         {
             JObj linha = LinhaBase(e);

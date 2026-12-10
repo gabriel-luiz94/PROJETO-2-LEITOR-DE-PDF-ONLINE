@@ -33,7 +33,7 @@ namespace OrcamentoNanoCAD.UI
         private readonly CheckBox _congelada = new CheckBox { Text = "Congelada", AutoSize = true };
         private readonly CheckBox _bloqueada = new CheckBox { Text = "Bloqueada", AutoSize = true };
         private readonly Label _contextoManual, _entregaManual;
-        private readonly Button _aplicarManual, _enviarManual;
+        private readonly Button _aplicarManual, _enviarManual, _limparMarcas;
         private readonly List<RadioButton> _operacoesManuais = new List<RadioButton>();
         private Elemento _linhaManual;
         private readonly ComboBox _regrasManuais = new ComboBox { Width = 330, DropDownStyle = ComboBoxStyle.DropDownList };
@@ -255,11 +255,16 @@ namespace OrcamentoNanoCAD.UI
 
             _rodapeManual = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, WrapContents = false,
                 FlowDirection = FlowDirection.TopDown, Padding = new Padding(10, 5, 10, 5) };
-            _entregaManual = Visual.Rotulo("Destino · obra aberta no OrçaCore", Visual.Normal, Visual.Suave);
+            _entregaManual = Visual.Rotulo(TextoDestino, Visual.Normal, Visual.Suave);
             _entregaManual.MaximumSize = new Size(550, 0);
             _enviarManual = Visual.Botao("Adicionar anotações ao OrçaCore", (o, e) => EnviarAnotacoes(), true, "app");
+            _limparMarcas = Visual.Botao("Desmarcar todas", (o, e) => LimparMarcas());       // TASK-058
+            _limparMarcas.Visible = false;
+            var botoesEnvio = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0) };
+            botoesEnvio.Controls.Add(_enviarManual);
+            botoesEnvio.Controls.Add(_limparMarcas);
             _rodapeManual.Controls.Add(_entregaManual);
-            _rodapeManual.Controls.Add(_enviarManual);
+            _rodapeManual.Controls.Add(botoesEnvio);
             var tituloObservacoes = Visual.Rotulo("Observações", Visual.Secao);
             tituloObservacoes.AutoSize = false;
             tituloObservacoes.Height = 20;
@@ -288,6 +293,8 @@ namespace OrcamentoNanoCAD.UI
             _abas.TabPages.Add(tab);
             lista.SelectedIndexChanged += (o,e) => Selecao();
             lista.ItemActivate += (o,e) => Comando(ItemDoMapa ? "ORC_MAPA_ITEM" : "ORC_ZOOM");
+            lista.MouseClick += (o, e) => CliqueNaMarca(lista, e);                             // TASK-058
+            lista.KeyDown += (o, e) => { if (e.KeyCode == Keys.Space && PodeMarcar(lista)) { AlternarSelecionadas(lista); e.Handled = e.SuppressKeyPress = true; } };
             return lista;
         }
 
@@ -341,7 +348,8 @@ namespace OrcamentoNanoCAD.UI
                 _regrasManuais.SelectedIndex = 0;
                 _regrasManuais.Enabled = manual && !s.Obra.Elementos.Any() && !s.EnviandoAnotacoes;
             }
-            if (mudou && !s.EnviandoAnotacoes) _entregaManual.Text = "Destino · obra aberta no OrçaCore";
+            if (s.ObraDasMarcas != s.Obra) { s.MarcadasEnvio.Clear(); s.ObraDasMarcas = s.Obra; }
+            if (mudou && !s.EnviandoAnotacoes) _entregaManual.Text = TextoDestino;
             _enviarManual.Enabled = _botoesConstruir.Enabled = !s.EnviandoAnotacoes;
             _poste.Items.Clear(); _poste.Items.Add("Todos os postes");
             foreach (Poste p in s.Obra.Postes.Where(x => x.IrmaoDe == null).OrderBy(x => x.Numero, OrdemIdentificadores.Natural))
@@ -426,8 +434,9 @@ namespace OrcamentoNanoCAD.UI
                 var ordenadas = _postesDecrescente
                     ? porTipo.ThenByDescending(l => l.Celulas[1], OrdemIdentificadores.Natural)
                     : porTipo.ThenBy(l => l.Celulas[1], OrdemIdentificadores.Natural);
-                Popular(_outros, ordenadas.ToList());
-                Popular(_cabos, LinhasManuais(Relatorios.Cabos(o,null), o, _cabos, true).Where(x => mostrar.Contains(x.Chave)).Concat(cabosMapa).ToList());
+                bool marcar = o.Modo == "construir" || o.RevisaoEmPontos;
+                Popular(_outros, ComMarcas(ordenadas.ToList(), marcar));
+                Popular(_cabos, ComMarcas(LinhasManuais(Relatorios.Cabos(o,null), o, _cabos, true).Where(x => mostrar.Contains(x.Chave)).Concat(cabosMapa).ToList(), marcar));
                 Popular(_ignorados, fora);
                 List<Elemento> cabos, outros;
                 ObraArquivo.ElementosDasLinhas(o, out cabos, out outros);
@@ -437,7 +446,72 @@ namespace OrcamentoNanoCAD.UI
                 _abas.TabPages[3].Text = "Fora (" + (o.Ignorados.Count + Relatorios.Excluidos(o)) + ")";
             }
             finally { _preenchendo = false; }
+            AtualizarBotaoEnvio();
             Selecao();
+        }
+
+        // ── TASK-058: marcar linhas para enviar só elas ao OrçaCore ──
+        private const string TextoDestino = "Destino · obra aberta no OrçaCore · marque (caixa ou Espaço) para enviar só as linhas escolhidas";
+
+        private List<LinhaTabela> ComMarcas(List<LinhaTabela> linhas, bool marcar)
+        {
+            if (!marcar || _s == null) return linhas;
+            foreach (LinhaTabela l in linhas)
+            {
+                if (l.Icones == null || l.Icones.Length == 0) l.Icones = new string[Math.Max(1, l.Celulas.Length)];
+                l.Icones[0] = Visual.PrefixoMarca + (_s.MarcadasEnvio.Contains(l.Chave) ? "1" : "0") + "|" + (l.Icones[0] ?? "");
+            }
+            return linhas;
+        }
+
+        private bool PodeMarcar(ListView lista)
+        {
+            return Ativa && !_s.EnviandoAnotacoes && (lista == _outros || lista == _cabos) && _rodapeManual.Visible;
+        }
+
+        private void CliqueNaMarca(ListView lista, MouseEventArgs e)
+        {
+            if (!PodeMarcar(lista) || e.Button != MouseButtons.Left) return;
+            ListViewHitTestInfo h = lista.HitTest(e.Location);
+            if (h.Item == null || h.SubItem == null || h.Item.SubItems.IndexOf(h.SubItem) != 0) return;
+            if (e.X - h.Item.Bounds.X > Visual.LarguraMarca) return;
+            Marcar(lista, new[] { h.Item }, !_s.MarcadasEnvio.Contains((string)h.Item.Tag));
+        }
+
+        private void AlternarSelecionadas(ListView lista)
+        {
+            var itens = lista.SelectedItems.Cast<ListViewItem>().ToList();
+            if (itens.Count == 0) return;
+            Marcar(lista, itens, itens.Any(i => !_s.MarcadasEnvio.Contains((string)i.Tag)));
+        }
+
+        private void Marcar(ListView lista, IEnumerable<ListViewItem> itens, bool marcar)
+        {
+            foreach (ListViewItem i in itens)
+            {
+                string chave = (string)i.Tag;
+                if (marcar) _s.MarcadasEnvio.Add(chave); else _s.MarcadasEnvio.Remove(chave);
+                string t = i.SubItems[0].Tag as string ?? "";
+                int sep = t.IndexOf('|');
+                string resto = t.StartsWith(Visual.PrefixoMarca) ? (sep < 0 ? "" : t.Substring(sep + 1)) : t;
+                i.SubItems[0].Tag = Visual.PrefixoMarca + (marcar ? "1" : "0") + "|" + resto;
+            }
+            lista.Invalidate();
+            AtualizarBotaoEnvio();
+        }
+
+        private void LimparMarcas()
+        {
+            if (_s == null) return;
+            _s.MarcadasEnvio.Clear();
+            Preencher();
+        }
+
+        private void AtualizarBotaoEnvio()
+        {
+            int n = _s == null ? 0 : _s.MarcadasEnvio.Count;
+            _enviarManual.Text = n == 0 ? "Adicionar anotações ao OrçaCore" : "Adicionar marcadas (" + n + ") ao OrçaCore";
+            _limparMarcas.Visible = n > 0;
         }
 
         private static string AssinaturaIgnorado(TextoIgnorado t)
@@ -623,11 +697,26 @@ namespace OrcamentoNanoCAD.UI
             Obra atual = s.Obra;
             List<Elemento> cabos, outros;
             ObraArquivo.ElementosDasLinhas(atual, out cabos, out outros);
-            var novas = new HashSet<Elemento>(cabos.Concat(outros).Where(e => !e.EnviadaNaMontagem));
-            var pontosNovos = atual.PontosMapa.Where(p => !p.Enviado).ToList();                         // TASK-038
-            var cabosNovos = atual.CabosMapa.Where(c => !c.Enviado).ToList();
+            HashSet<Elemento> novas;
+            List<PontoMapa> pontosNovos;
+            List<CaboMapa> cabosNovos;
+            bool soMarcadas = s.MarcadasEnvio.Count > 0;                                              // TASK-058
+            if (soMarcadas)
+            {
+                ObraArquivo.ResolverMarcadas(atual, s.MarcadasEnvio, out novas, out pontosNovos, out cabosNovos);
+                int repetidas = novas.Count(e => e.EnviadaNaMontagem) + pontosNovos.Count(p => p.Enviado) + cabosNovos.Count(c => c.Enviado);
+                if (novas.Count + pontosNovos.Count + cabosNovos.Count == 0) { _entregaManual.Text = "As linhas marcadas não têm anotação para enviar."; return; }
+                if (repetidas > 0 && MessageBox.Show(this, repetidas + " das linhas marcadas já foram enviadas antes e serão acrescentadas de novo à obra aberta (o OrçaCore não substitui a anterior).\n\nEnviar mesmo assim?",
+                        "OrçaCore", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            }
+            else
+            {
+                novas = new HashSet<Elemento>(cabos.Concat(outros).Where(e => !e.EnviadaNaMontagem));
+                pontosNovos = atual.PontosMapa.Where(p => !p.Enviado).ToList();                         // TASK-038
+                cabosNovos = atual.CabosMapa.Where(c => !c.Enviado).ToList();
+            }
             int total = novas.Count + pontosNovos.Count + cabosNovos.Count;
-            if (total == 0) { _entregaManual.Text = "Nenhuma anotação nova para enviar."; return; }
+            if (total == 0) { _entregaManual.Text = "Nenhuma anotação nova para enviar. Marque as linhas que quer reenviar."; return; }
             var obra = new Obra { Projeto = atual.Projeto, Nome = atual.Nome, Modo = atual.Modo, AlturaTexto = atual.AlturaTexto,
                 LeituraCadSuite = atual.LeituraCadSuite, LeituraCombinada = atual.LeituraCombinada,
                 RegrasDaRede = s.Regras, AjustesVinculo = atual.AjustesVinculo,
@@ -661,6 +750,7 @@ namespace OrcamentoNanoCAD.UI
                             foreach (Elemento linha in novas) linha.EnviadaNaMontagem = true;
                             foreach (PontoMapa p in pontosNovos) p.Enviado = true;
                             foreach (CaboMapa c in cabosNovos) c.Enviado = true;
+                            if (soMarcadas) s.MarcadasEnvio.Clear();
                         }
                         if (_s != s || s.Obra != atual) return;
                         Mostrar(s);

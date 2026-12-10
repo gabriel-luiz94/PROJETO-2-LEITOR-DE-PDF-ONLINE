@@ -190,10 +190,39 @@ namespace OrcamentoNanoCAD.UI
                 Color cor = e.Item.ForeColor == lv.ForeColor || e.Item.ForeColor.IsEmpty ? Texto : e.Item.ForeColor;
                 if (e.ColumnIndex == 0 && !sel) cor = e.Item.ForeColor == lv.ForeColor ? Texto : cor;
                 string icone = e.SubItem.Tag as string;
-                if (icone != null && Icones.Desenhar(e.Graphics, e.Bounds, icone)) return;
+                Rectangle area = e.Bounds;
+                if (icone != null && icone.StartsWith(PrefixoMarca))                 // TASK-058: caixa «enviar» antes do ícone
+                {
+                    bool marcada = icone.Length > PrefixoMarca.Length && icone[PrefixoMarca.Length] == '1';
+                    Rectangle caixa = new Rectangle(area.X + 5, area.Y + (area.Height - 14) / 2, 14, 14);
+                    using (Pen p = new Pen(marcada ? Destaque : Suave)) e.Graphics.DrawRectangle(p, caixa);
+                    if (marcada)
+                    {
+                        using (SolidBrush f = new SolidBrush(Destaque)) e.Graphics.FillRectangle(f, caixa.X + 3, caixa.Y + 3, caixa.Width - 5, caixa.Height - 5);
+                    }
+                    int sep = icone.IndexOf('|');
+                    icone = sep < 0 ? null : icone.Substring(sep + 1);
+                    area = new Rectangle(area.X + LarguraMarca, area.Y, Math.Max(0, area.Width - LarguraMarca), area.Height);
+                    if (string.IsNullOrEmpty(icone)) return;
+                }
+                if (icone != null && Icones.Desenhar(e.Graphics, area, icone)) return;
                 TextRenderer.DrawText(e.Graphics, e.SubItem.Text, lv.Font, new Rectangle(e.Bounds.X + 4, e.Bounds.Y, e.Bounds.Width - 4, e.Bounds.Height), cor,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             };
+        }
+
+        /// <summary>TASK-058: ícone da coluna 0 começando com «marca:1|» ou «marca:0|» desenha a caixa de marcação para envio.</summary>
+        public const string PrefixoMarca = "marca:";
+        public const int LarguraMarca = 22;
+
+        public static bool TemMarca(ListView lv)
+        {
+            foreach (ListViewItem it in lv.Items)
+            {
+                string t = it.SubItems.Count > 0 ? it.SubItems[0].Tag as string : null;
+                if (t != null && t.StartsWith(PrefixoMarca)) return true;
+            }
+            return false;
         }
 
         public static void Preencher(ListView lv, List<LinhaTabela> linhas)
@@ -214,7 +243,7 @@ namespace OrcamentoNanoCAD.UI
             {
                 ColumnHeader c = lv.Columns[i];
                 bool soIcone = c.Text.Length == 0;
-                if (soIcone) c.Width = 30;                                  // coluna do estado (só o ícone)
+                if (soIcone) c.Width = 30 + (i == 0 && TemMarca(lv) ? LarguraMarca : 0);   // coluna do estado (só o ícone; + caixa «enviar»)
                 else if (c.Width < 60) c.Width = 60;
                 if (c.Width > 320) c.Width = 320;
             }
