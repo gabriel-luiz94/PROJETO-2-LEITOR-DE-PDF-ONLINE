@@ -102,7 +102,7 @@
   "cad": {
     "versao": 1,
     "origem": "plugin-nanocad",
-    "plugin": "0.19.16",
+    "plugin": "0.19.17",
     "desenho": "C:\\Projetos\\Montagem_Manual.dwg",
     "regras": "Pernambuco (081) — Leitor",
     "modo": "construir",
