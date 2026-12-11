@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-11 — Cava em rocha igual à ICP e aviso no Montar Orçamento (TASK-311)
+
+- `cava_rocha.cavas` / `CavaRocha.cavas`: de volta à fórmula da aba (ARREDMULTB(MARRED(F × índice; 0,1); 1), máx. F); a grade de 5.687 pontos bate com a ICP.
+- Localidade = **município** dos dados do projeto (o bairro não entra; sufixo «(PAL)» da aba ignorado). O modal não deixa trocar.
+- Montar Orçamento (projeto com a parte `cava_rocha`): se a ICP prevê cavas e Outros não tem a linha do ativo, confirma antes de seguir (Cancelar abre o modal).
+
+---
+
 ## 2026-12-09 — Plugin nanoCAD 0.19.16: vão pela linha guia, HANDLE do XData e aviso com o motivo
 
 Cabos cuja linha está em layer fora das layers de rede (`0`, biblioteca do CAD) viravam avulsos «A»; agora a guia cria o vão para conferir (comprimento bate + poste na ponta). Também: `HANDLE` do XData CADSUITE lido, motivo no aviso do avulso e «NN m» pareado ao rótulo pela posição. [TASK-057 do plugin](../plugin_nanocad/.ai/tasks/TASK-057-09-12-2026.md).

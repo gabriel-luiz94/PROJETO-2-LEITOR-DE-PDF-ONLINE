@@ -138,7 +138,8 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 - [x] [TASK-261](tasks/TASK-261-01-12-2026.md) — OrçaView: «Montar projeto» (pontos/cabos, I/R/M e linha viva, do zero ou pela leitura Leitor/RN, cores AuditaLayers, saída .obra). Validação no uso real pendente.
 - [x] [TASK-262](tasks/TASK-262-01-12-2026.md) — OrçaView: Montar projeto estilo plugin (só texto; texto + poste/cabo com Enter; cores na hora). Validação no uso real pendente.
 - [x] [TASK-263](tasks/TASK-263-01-12-2026.md) — OrçaView: PDF do Visualizador abre perguntando a página; «Ir para o OrçaCore» enche o Resumo com a montagem.
-- [x] [TASK-265](tasks/TASK-265-01-12-2026.md) — Cava em rocha: arredondamento para cima (⌈F × índice⌉, máx. F).
+- [x] [TASK-265](tasks/TASK-265-01-12-2026.md) — Cava em rocha: arredondamento para cima (⌈F × índice⌉, máx. F). Desfeito pela TASK-311.
+- [x] [TASK-311](tasks/TASK-311-11-12-2026.md) — Cava em rocha igual à ICP (0,1 e trunca); localidade = município dos dados do projeto; Montar Orçamento avisa cava não calculada.
 - [x] [TASK-272](tasks/TASK-272-01-12-2026.md) — OrçaView: aba Suspeitos no Layers (AL) (4 motivos, aceitar/ignorar/todas, aviso antes de enviar). Validação em desenho real do 081 pendente.
 - [x] [TASK-273](tasks/TASK-273-01-12-2026.md) — Conferir com a ICP: diferenças estruturadas com os ativos de origem, `POST /conferir-icp`, ICP guardada por projeto (IndexedDB), tabela/CSV no Resultado do orçamento. Medir com a ICP real pendente.
 - [x] [TASK-274](tasks/TASK-274-02-12-2026.md) — OrçaView: Ler com o OrçaCore lê a tela (PDF/DXF/DWG) e pergunta Ir para o OrçaCore / Criar .obra; PDF com todas as folhas lado a lado.
