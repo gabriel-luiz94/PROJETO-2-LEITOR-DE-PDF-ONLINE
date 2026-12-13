@@ -1,0 +1,175 @@
+"""
+services/mcp_orcacore/servidor.py — Registro das ferramentas no servidor MCP (TASK-312/313/314). Só este módulo importa a biblioteca `mcp`
+(requirements-mcp.txt), então o resto do OrçaCore roda igual sem ela.
+
+Quem usa: o usuário que entrou no OrçaCore deste computador (tabela `sessoes`), escolhido por ORCACORE_MCP_EMAIL quando há mais de um,
+ou o dono de um token do OrçaCore em ORCACORE_MCP_TOKEN. Projeto: ORCACORE_MCP_PROJETO (código, ex.: 081) ou o parâmetro `projeto` de cada ferramenta.
+Escrita: só com ORCACORE_MCP_ESCRITA=1 (sem isso, as ferramentas de escrita nem aparecem para o agente).
+"""
+import os
+
+from services.mcp_orcacore import nucleo
+from services.mcp_orcacore.nucleo import ErroMCP, Sessao
+
+INSTRUCOES = (
+    "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas(). "
+    "Fluxo: listar_obras → abrir_obra → validar_obra → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
+    "calcular_orcamento → comparar_com_icp → classificar cada diferença em explicada (decisão registrada), corrigível ou dúvida → "
+    "perguntar as dúvidas ao usuário → exportar. Nunca invente código de material; nunca altere a base; pare e pergunte quando o manual mandar. "
+    "Linhas são identificadas por C<n> (Cabos) e O<n> (Demais Ativos), como abrir_obra devolve."
+)
+
+PROMPT_ORCAR = """Faça o orçamento da obra {obra} no OrçaCore seguindo o manual do agente.
+
+1. Leia decisoes_registradas() inteiro.
+2. abrir_obra e validar_obra. Corrija só o que é mecânico (nome fora do padrão, parâmetro que o ponto indica, linha duplicada),
+   em lotes de no máximo 10 linhas, mostrando o antes e o depois. Valide de novo até não sobrar aviso que você possa corrigir.
+3. prever_cava com o município da nota ({municipio}); se houver cavas previstas e a obra não tiver a linha, lancar_cava.
+4. calcular_orcamento e comparar_com_icp (ICP de referência: {caminho_icp}).
+5. Separe cada diferença em: explicada (cite a decisão registrada), corrigível (corrija e volte ao passo 2) ou dúvida.
+6. Liste as dúvidas para mim e espere a resposta antes de exportar.
+7. Só então exportar para a pasta {pasta}. Termine com um resumo: linhas corrigidas, cavas lançadas, diferenças restantes e por quê.
+"""
+
+
+def usuario_do_ambiente() -> dict:
+    """O usuário do agente: o dono de ORCACORE_MCP_TOKEN, ou a sessão do OrçaCore deste computador (ORCACORE_MCP_EMAIL escolhe entre várias)."""
+    token = str(os.environ.get("ORCACORE_MCP_TOKEN") or "").strip()
+    if token:
+        from middleware.auth_middleware import decode_jwt_token
+        p = decode_jwt_token(token)
+        if not p or p.get("type") == "refresh" or not p.get("sub"):
+            raise ErroMCP("ORCACORE_MCP_TOKEN inválido ou vencido.")
+        return {"user_id": p["sub"], "email": p.get("email") or "", "role": p.get("role") or "viewer"}
+    import database
+    email = str(os.environ.get("ORCACORE_MCP_EMAIL") or "").strip().lower()
+    conn = database.get_connection()
+    try:
+        linhas = conn.execute("SELECT user_id, email, role FROM sessoes ORDER BY ultimo_login DESC").fetchall()
+    finally:
+        conn.close()
+    if email:
+        linhas = [r for r in linhas if str(r[1] or "").strip().lower() == email]
+    if not linhas:
+        raise ErroMCP("Nenhum usuário do OrçaCore encontrado neste computador: entre no OrçaCore uma vez (ou configure ORCACORE_MCP_EMAIL/ORCACORE_MCP_TOKEN).")
+    if len(linhas) > 1 and not email:
+        raise ErroMCP("Há mais de um usuário do OrçaCore neste computador: configure ORCACORE_MCP_EMAIL com o seu e-mail.")
+    r = linhas[0]
+    return {"user_id": r[0], "email": r[1] or "", "role": r[2] or "viewer"}
+
+
+def criar_servidor(fonte=None):
+    from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError
+    from mcp.types import ToolAnnotations
+
+    def _chamar(f):
+        """Recusa do OrçaCore (ErroMCP) → erro da ferramenta com a mensagem, que chega ao agente (um erro inesperado continua genérico)."""
+        try:
+            return f()
+        except ErroMCP as e:
+            raise ToolError(str(e)) from e
+
+    fonte = fonte or nucleo.FONTE
+    app = MCPServer(name="OrçaCore", instructions=INSTRUCOES)
+    estado = {"user": None, "sessoes": {}}
+
+    def sessao(projeto: str = None) -> Sessao:
+        if estado["user"] is None:
+            estado["user"] = usuario_do_ambiente()
+        codigo = str(projeto or os.environ.get("ORCACORE_MCP_PROJETO") or "").strip()
+        if not codigo:
+            raise ErroMCP("Informe o projeto (código, ex.: 081) no parâmetro projeto ou em ORCACORE_MCP_PROJETO.")
+        if codigo not in estado["sessoes"]:
+            estado["sessoes"][codigo] = Sessao(user=estado["user"], projeto=codigo)
+        return estado["sessoes"][codigo]
+
+    leitura = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
+    escrita = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
+    apaga = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
+
+    # ── leitura ──
+    @app.tool(annotations=leitura)
+    def listar_obras(filtro: str = "", projeto: str = None) -> dict:
+        """Obras do projeto que o usuário pode ver (as dele e as públicas). `filtro` = trecho do nome ou do id."""
+        return _chamar(lambda: nucleo.listar_obras(sessao(projeto), filtro, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def abrir_obra(obra: str, limite: int = 400, projeto: str = None) -> dict:
+        """Linhas de Cabos (C1, C2…) e Demais Ativos (O1, O2…) de uma obra, com operação e ativo. `obra` = id ou trecho único do nome."""
+        return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), obra, limite, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def validar_obra(obra: str, projeto: str = None) -> dict:
+        """Os avisos que o OrçaCore mostra para a obra: linha inválida, ativo não encontrado, parâmetro faltando, vínculo e regras do projeto."""
+        return _chamar(lambda: nucleo.validar_obra(sessao(projeto), obra, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def calcular_orcamento(obra: str, municipio: str = None, projeto: str = None) -> dict:
+        """Monta o orçamento como o botão Montar Orçamento e devolve o resumo (linhas ODI/ODD, ativos não encontrados)."""
+        return _chamar(lambda: nucleo.calcular_orcamento(sessao(projeto), obra, municipio, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def detalhar_resultado(obra: str, codigo: str = None, ativo: str = None, lista: str = None, municipio: str = None, projeto: str = None) -> dict:
+        """Linhas do resultado: de um `codigo`, da `lista` odi/odd, ou o que um `ativo` (ex.: 'N3(cabo=S04)') gera sozinho na instalação e na retirada."""
+        return _chamar(lambda: nucleo.detalhar_resultado(sessao(projeto), obra, codigo, ativo, lista, municipio, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def consultar_ativo(nome: str, projeto: str = None) -> dict:
+        """Como a base do projeto define um ativo: parâmetros, apelidos e as linhas de material/serviço com condição e fatores."""
+        return _chamar(lambda: nucleo.consultar_ativo(sessao(projeto), nome, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def prever_cava(obra: str, municipio: str = None, projeto: str = None) -> dict:
+        """Cavas em rocha que a ICP vai prever (pelo município da nota) e se a obra já tem a linha da cava."""
+        return _chamar(lambda: nucleo.prever_cava(sessao(projeto), obra, municipio, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def comparar_com_icp(obra: str, caminho_icp: str, municipio: str = None, projeto: str = None) -> dict:
+        """Confere o orçamento com a ICP (.xlsb deste computador): diferenças com código, quantidades e ativos de origem. Não grava arquivo."""
+        return _chamar(lambda: nucleo.comparar_com_icp(sessao(projeto), obra, caminho_icp, municipio, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def decisoes_registradas(tema: str = "") -> dict:
+        """O manual do agente: convenções, decisões já tomadas, o que nunca fazer e quando perguntar. Leia antes de corrigir."""
+        return _chamar(lambda: nucleo.decisoes_registradas(tema))
+
+    # ── escrita (TASK-313): só aparece com ORCACORE_MCP_ESCRITA=1 ──
+    if nucleo.escrita_ligada():
+        @app.tool(annotations=escrita)
+        def adicionar_linhas(obra: str, tabela: str, linhas: list[dict], projeto: str = None) -> dict:
+            """Acrescenta até 10 linhas [{operacao, ativo}] no fim de 'cabos' ou 'outros'. Guarda a versão anterior (desfazer)."""
+            return _chamar(lambda: nucleo.adicionar_linhas(sessao(projeto), obra, tabela, linhas, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def editar_linha(obra: str, id_linha: str, ativo: str = None, operacao: str = None, projeto: str = None) -> dict:
+            """Troca o ativo e/ou a operação de uma linha (C<n>/O<n>). Devolve o antes e o depois."""
+            return _chamar(lambda: nucleo.editar_linha(sessao(projeto), obra, id_linha, ativo, operacao, fonte=fonte))
+
+        @app.tool(annotations=apaga)
+        def remover_linhas(obra: str, ids: list[str], projeto: str = None) -> dict:
+            """Remove até 10 linhas (C<n>/O<n>). Os ids seguintes mudam: abra a obra de novo antes de outra edição."""
+            return _chamar(lambda: nucleo.remover_linhas(sessao(projeto), obra, ids, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def lancar_cava(obra: str, municipio: str = None, projeto: str = None) -> dict:
+            """Escreve ou atualiza a linha da cava em rocha (ex.: 4-CAVA_ROCHA) em Demais Ativos, pela conta da ICP."""
+            return _chamar(lambda: nucleo.lancar_cava(sessao(projeto), obra, municipio, fonte=fonte))
+
+        @app.tool(annotations=apaga)
+        def desfazer(obra: str, projeto: str = None) -> dict:
+            """Volta a obra para antes da última alteração feita pelo agente."""
+            return _chamar(lambda: nucleo.desfazer(sessao(projeto), obra, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def exportar(obra: str, pasta: str, caminho_icp: str = None, municipio: str = None, nota: str = None, projeto: str = None) -> dict:
+            """Grava numa pasta deste computador o relatório de orçamento (.xlsx) e, com caminho_icp, a ICP preenchida (.xlsb). Não envia nada."""
+            return _chamar(lambda: nucleo.exportar(sessao(projeto), obra, pasta, caminho_icp, municipio, nota, fonte=fonte))
+
+    @app.prompt()
+    def orcar_obra(obra: str, municipio: str = "", caminho_icp: str = "", pasta: str = "") -> str:
+        """Roteiro completo do agente para orçar uma obra (etapa 3)."""
+        return PROMPT_ORCAR.format(obra=obra, municipio=municipio or "o dos dados do projeto", caminho_icp=caminho_icp or "a informada pelo usuário",
+                                   pasta=pasta or "a informada pelo usuário")
+
+    return app
