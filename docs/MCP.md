@@ -42,7 +42,9 @@ No Claude Code: `claude mcp add orcacore -e ORCACORE_MCP_PROJETO=081 -- python /
 ## Ferramentas
 
 Leitura (sempre): `listar_obras`, `abrir_obra`, `validar_obra`, `calcular_orcamento`, `detalhar_resultado`, `consultar_ativo`, `prever_cava`,
-`comparar_com_icp`, `decisoes_registradas`.
+`comparar_com_icp`, `decisoes_registradas`, `listar_aprendizados`.
+
+Aprendizado (sempre): `registrar_aprendizado` (cria uma proposta), `decidir_aprendizado` (aprovar, rejeitar, arquivar).
 
 Escrita (com `ORCACORE_MCP_ESCRITA=1`): `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`.
 
@@ -52,10 +54,26 @@ Escrita (com `ORCACORE_MCP_ESCRITA=1`): `adicionar_linhas`, `editar_linha`, `rem
 - `exportar` só grava arquivos numa pasta deste computador (relatório .xlsx e, com a ICP, a ICP preenchida .xlsb). Não envia nada.
 - O agente nunca altera a base, a vinculação ou a configuração do projeto.
 
-## Manual do agente
+## Manual do agente, por projeto
 
-`data/mcp/manual_agente.md`: fluxo, convenções, decisões de base já tomadas, diferenças esperadas com a ICP, o que nunca fazer e quando perguntar.
-O agente lê pela ferramenta `decisoes_registradas`. Mantenha este arquivo atualizado quando uma decisão nova for tomada.
+- `data/mcp/manual_agente.md`: a parte comum (fluxo, convenções gerais, aprendizado, o que nunca fazer, quando perguntar).
+- `data/mcp/projetos/<código>.md`: o que vale só naquele projeto (hoje `081.md`, Neoenergia Pernambuco: escrita dos ativos, decisões de base,
+  diferenças esperadas com a ICP). Projeto sem arquivo usa só a parte comum. Para um projeto novo, crie `<código>.md` com seções `## `.
+
+O agente lê tudo pela ferramenta `decisoes_registradas`, que junta a parte comum, o manual do projeto e os aprendizados aprovados do projeto.
+
+## Aprendizado contínuo
+
+Cada decisão nova que o usuário toma durante um orçamento (um código para um par de cabos, uma diferença aceita, uma escrita) o agente registra
+como **proposta** do projeto (`registrar_aprendizado`: tema, regra em uma ou duas frases, evidência). A proposta não vale como regra: só depois que
+o usuário aprova (`decidir_aprendizado`) ela entra em `decisoes_registradas` e passa a valer nos próximos orçamentos do mesmo projeto.
+
+- Por projeto: o que se aprende no 081 não vale no 229.
+- Sem duplicar: o mesmo texto (ignorando acento, caixa e pontuação) proposto de novo devolve o existente.
+- Estados: proposta → aprovado ou rejeitado; aprovado → arquivado (deixa de valer, fica no histórico com o motivo).
+- O agente só aprova, rejeita ou arquiva quando o usuário pede; a ferramenta é marcada como destrutiva, e os clientes MCP que respeitam essa marca pedem confirmação antes de rodar.
+- Fica na tabela `mcp_aprendizado` do banco do OrçaCore deste computador. Quando um aprendizado se firmar, vale passá-lo para o
+  `data/mcp/projetos/<código>.md` (e arquivar o aprendizado), para valer em todos os computadores.
 
 ## Roteiro completo (etapa 3)
 

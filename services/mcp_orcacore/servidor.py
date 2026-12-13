@@ -15,7 +15,8 @@ INSTRUCOES = (
     "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas(). "
     "Fluxo: listar_obras → abrir_obra → validar_obra → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
     "calcular_orcamento → comparar_com_icp → classificar cada diferença em explicada (decisão registrada), corrigível ou dúvida → "
-    "perguntar as dúvidas ao usuário → exportar. Nunca invente código de material; nunca altere a base; pare e pergunte quando o manual mandar. "
+    "perguntar as dúvidas ao usuário → exportar → registrar_aprendizado com cada decisão nova do usuário (proposta; só vale depois de aprovada). "
+    "Nunca invente código de material; nunca altere a base; nunca aprove um aprendizado sem o usuário pedir; pare e pergunte quando o manual mandar. "
     "Linhas são identificadas por C<n> (Cabos) e O<n> (Demais Ativos), como abrir_obra devolve."
 )
 
@@ -29,6 +30,7 @@ PROMPT_ORCAR = """Faça o orçamento da obra {obra} no OrçaCore seguindo o manu
 5. Separe cada diferença em: explicada (cite a decisão registrada), corrigível (corrija e volte ao passo 2) ou dúvida.
 6. Liste as dúvidas para mim e espere a resposta antes de exportar.
 7. Só então exportar para a pasta {pasta}. Termine com um resumo: linhas corrigidas, cavas lançadas, diferenças restantes e por quê.
+8. Para cada decisão nova que eu tomei nas respostas, registrar_aprendizado (fica como proposta) e me mostre a lista para eu aprovar ou rejeitar.
 """
 
 
@@ -130,9 +132,27 @@ def criar_servidor(fonte=None):
         return _chamar(lambda: nucleo.comparar_com_icp(sessao(projeto), obra, caminho_icp, municipio, fonte=fonte))
 
     @app.tool(annotations=leitura)
-    def decisoes_registradas(tema: str = "") -> dict:
-        """O manual do agente: convenções, decisões já tomadas, o que nunca fazer e quando perguntar. Leia antes de corrigir."""
-        return _chamar(lambda: nucleo.decisoes_registradas(tema))
+    def decisoes_registradas(tema: str = "", projeto: str = None) -> dict:
+        """O que seguir no projeto: manual comum + manual do projeto + aprendizados APROVADOS do projeto (e a lista de propostas pendentes).
+        Leia antes de corrigir."""
+        return _chamar(lambda: nucleo.decisoes_registradas(sessao(projeto), tema))
+
+    # ── aprendizado contínuo por projeto (TASK-315) ──
+    @app.tool(annotations=escrita)
+    def registrar_aprendizado(tema: str, texto: str, evidencia: str = "", projeto: str = None) -> dict:
+        """Registra como PROPOSTA uma decisão nova que o usuário tomou (tema curto, a regra em 1–2 frases, evidência: obra e linhas).
+        Não vale como regra até o usuário aprovar. Não duplica texto já registrado."""
+        return _chamar(lambda: nucleo.registrar_aprendizado(sessao(projeto), tema, texto, evidencia))
+
+    @app.tool(annotations=leitura)
+    def listar_aprendizados(status: str = None, projeto: str = None) -> dict:
+        """Aprendizados do projeto (status: proposta, aprovado, rejeitado, arquivado; vazio = todos)."""
+        return _chamar(lambda: nucleo.listar_aprendizados(sessao(projeto), status))
+
+    @app.tool(annotations=apaga)
+    def decidir_aprendizado(id_aprendizado: int, decisao: str, motivo: str = "", projeto: str = None) -> dict:
+        """aprovar ou rejeitar uma proposta; arquivar um aprovado que deixou de valer. SÓ quando o usuário pedir, para este aprendizado."""
+        return _chamar(lambda: nucleo.decidir_aprendizado(sessao(projeto), id_aprendizado, decisao, motivo))
 
     # ── escrita (TASK-313): só aparece com ORCACORE_MCP_ESCRITA=1 ──
     if nucleo.escrita_ligada():

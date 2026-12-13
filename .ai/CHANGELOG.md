@@ -12,6 +12,7 @@
 
 - `orcacore_mcp.py` + `services/mcp_orcacore/`: servidor MCP local (stdio) sobre o código do OrçaCore; 9 ferramentas de leitura, 6 de escrita (só com `ORCACORE_MCP_ESCRITA=1`, lotes de 10 linhas, obra própria, histórico `mcp_historico` com desfazer), prompt `orcar_obra`.
 - Manual do agente em `data/mcp/manual_agente.md`; guia em `docs/MCP.md`; dependência `mcp` em `requirements-mcp.txt` (fora do requirements.txt). Nada do OrçaCore importa o pacote.
+- TASK-315: manual separado por projeto (`data/mcp/projetos/<código>.md`) e aprendizado contínuo por projeto (`mcp_aprendizado`: proposta → aprovado/rejeitado → arquivado; só aprovados entram em `decisoes_registradas`).
 
 ---
 

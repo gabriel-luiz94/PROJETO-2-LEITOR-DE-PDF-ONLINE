@@ -13,7 +13,7 @@ import pytest
 
 from services.autonomo.pipeline import Contexto
 from services.autonomo.totalizadora import REGRA_PADRAO
-from services.mcp_orcacore import historico, nucleo
+from services.mcp_orcacore import aprendizado, historico, nucleo
 from services.mcp_orcacore.nucleo import ErroMCP, Sessao
 from test_icp_preencher_266 import mapa_falso, mini_icp  # noqa: F401  (mini-ICP e mapeamento falso da TASK-266)
 
@@ -92,6 +92,14 @@ def fonte(tmp_path, monkeypatch):
                      criado_em TEXT NOT NULL, descricao TEXT NOT NULL, dados_json TEXT NOT NULL)""")
         return c
     monkeypatch.setattr(historico, "_conn", conn)
+    banco_apr = str(tmp_path / "apr.db")
+    original = aprendizado._conn
+
+    def conn_apr():
+        import database
+        monkeypatch.setattr(database, "DB_PATH", banco_apr)
+        return original()
+    monkeypatch.setattr(aprendizado, "_conn", conn_apr)
     monkeypatch.delenv("ORCACORE_MCP_ESCRITA", raising=False)
     f = FonteFalsa()
     _obra(f, "obra_1", "9101578692 RUA DAS FLORES", [_linha("I", "12600D"), _linha("I", "12600D"), _linha("I", "ESTAI")])
@@ -155,9 +163,53 @@ def test_consultar_ativo_e_manual(fonte):
     assert {x["codigo"] for x in c["linhas"]} == {"SDEMU3002II", "4401002"}
     with pytest.raises(ErroMCP):
         nucleo.consultar_ativo(_s(), "NAO_EXISTE", fonte=fonte)
-    secoes = nucleo.decisoes_registradas("cava")["secoes"]
+    secoes = nucleo.decisoes_registradas(_s(), "cava")["secoes"]
     assert secoes and all("cava" in x.lower() for x in secoes)
-    assert len(nucleo.decisoes_registradas()["secoes"]) >= 6
+    d = nucleo.decisoes_registradas(_s())
+    assert d["manual_do_projeto"] and any("INTEIRO_MIN1" in x for x in d["secoes"])          # parte comum + 081
+
+
+def test_manual_separado_por_projeto(fonte):
+    outro = Sessao(user={"user_id": "u1"}, projeto="229")
+    d = nucleo.decisoes_registradas(outro)
+    assert not d["manual_do_projeto"] and d["secoes"]                                          # só a parte comum
+    assert not any("INTEIRO_MIN1" in x or "A70P" in x for x in d["secoes"])                    # nada de Pernambuco em outro projeto
+    assert nucleo._manual_do_projeto("../segredo") == "" and nucleo._manual_do_projeto("081").endswith(os.path.join("projetos", "081.md"))
+
+
+# ── aprendizado contínuo (TASK-315) ──
+def test_aprendizado_so_vale_depois_de_aprovado_e_e_por_projeto(fonte):
+    s081, s229 = _s(), Sessao(user={"user_id": "u1"}, projeto="229")
+    r = nucleo.registrar_aprendizado(s081, "Conector", "Em S1/0 x A35P usar o conector 2400042.", "obra_1, linha O3")
+    assert r["status"] == "proposta" and "proposta" in r["mensagem"]
+    again = nucleo.registrar_aprendizado(s081, "Conector", "em s1/0 X a35p, usar o conector 2400042", "")
+    assert again["id"] == r["id"] and "Já estava" in again["mensagem"]                         # não duplica (sem caixa/pontuação)
+    d = nucleo.decisoes_registradas(s081)
+    assert not any("2400042" in x for x in d["secoes"]) and d["propostas_pendentes"][0]["id"] == r["id"]
+    nucleo.decidir_aprendizado(s081, r["id"], "aprovar")
+    d = nucleo.decisoes_registradas(s081, "conector")
+    assert any("2400042" in x and f"Aprendizado {r['id']}" in x for x in d["secoes"]) and not d["propostas_pendentes"]
+    assert not any("2400042" in x for x in nucleo.decisoes_registradas(s229)["secoes"])         # outro projeto não herda
+    with pytest.raises(ErroMCP, match="não encontrado"):
+        nucleo.decidir_aprendizado(s229, r["id"], "arquivar")
+    nucleo.decidir_aprendizado(s081, r["id"], "arquivar", "mudou a norma")
+    assert not any("2400042" in x for x in nucleo.decisoes_registradas(s081)["secoes"])
+    assert nucleo.listar_aprendizados(s081, "arquivado")["aprendizados"][0]["motivo"] == "mudou a norma"
+
+
+def test_aprendizado_transicoes_e_limites(fonte):
+    s = _s()
+    r = nucleo.registrar_aprendizado(s, "Tema", "Regra A")
+    nucleo.decidir_aprendizado(s, r["id"], "rejeitar")
+    with pytest.raises(ErroMCP, match="não pode passar"):
+        nucleo.decidir_aprendizado(s, r["id"], "aprovar")                                      # rejeitado não volta
+    with pytest.raises(ErroMCP, match="Decisão"):
+        nucleo.decidir_aprendizado(s, r["id"], "talvez")
+    with pytest.raises(ErroMCP, match="tema e o texto"):
+        nucleo.registrar_aprendizado(s, "", "x")
+    with pytest.raises(ErroMCP, match="até"):
+        nucleo.registrar_aprendizado(s, "T", "x" * 1001)
+    assert nucleo.registrar_aprendizado(s, "Tema", "Regra A")["id"] != r["id"]               # o rejeitado pode ser proposto de novo
 
 
 # ── escrita ──
@@ -229,16 +281,16 @@ def _nomes(app):
     return {t.name for t in asyncio.run(app.list_tools())}
 
 
-LEITURA = {"listar_obras", "abrir_obra", "validar_obra", "calcular_orcamento", "detalhar_resultado", "consultar_ativo", "prever_cava",
-           "comparar_com_icp", "decisoes_registradas"}
+SEMPRE = {"listar_obras", "abrir_obra", "validar_obra", "calcular_orcamento", "detalhar_resultado", "consultar_ativo", "prever_cava",
+           "comparar_com_icp", "decisoes_registradas", "registrar_aprendizado", "listar_aprendizados", "decidir_aprendizado"}
 ESCRITA = {"adicionar_linhas", "editar_linha", "remover_linhas", "lancar_cava", "desfazer", "exportar"}
 
 
 def test_servidor_so_mostra_escrita_quando_ligada(fonte, monkeypatch):
     from services.mcp_orcacore.servidor import criar_servidor
-    assert _nomes(criar_servidor(fonte)) == LEITURA
+    assert _nomes(criar_servidor(fonte)) == SEMPRE
     monkeypatch.setenv("ORCACORE_MCP_ESCRITA", "1")
-    assert _nomes(criar_servidor(fonte)) == LEITURA | ESCRITA
+    assert _nomes(criar_servidor(fonte)) == SEMPRE | ESCRITA
 
 
 def test_ferramenta_chamada_pelo_servidor(fonte, monkeypatch):
@@ -269,7 +321,7 @@ def test_stdio_responde_sem_sujar_a_saida():
                 erro = await sessao.call_tool("listar_obras", {})
                 return nomes, erro
     nomes, erro = asyncio.run(asyncio.wait_for(rodar(), 60))
-    assert nomes == LEITURA
+    assert nomes == SEMPRE
     assert erro.is_error and "Nenhum usuário do OrçaCore" in erro.content[0].text          # usuário desconhecido: recusa clara, nada lido
 
 

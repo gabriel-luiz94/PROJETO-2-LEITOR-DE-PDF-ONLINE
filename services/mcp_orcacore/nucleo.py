@@ -21,7 +21,9 @@ from datetime import datetime
 LIMITE_LINHAS = 10                 # linhas alteradas por chamada de escrita
 LIMITE_LISTA = 400                 # linhas devolvidas por abrir_obra (o agente pede mais com `limite`)
 OPERACOES = ("I", "R", "M", "F", "*I", "*R", "*M")
-MANUAL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "mcp", "manual_agente.md")
+_RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MANUAL = os.path.join(_RAIZ, "data", "mcp", "manual_agente.md")                 # parte comum a todos os projetos
+PASTA_PROJETOS = os.path.join(_RAIZ, "data", "mcp", "projetos")                  # TASK-315: <código>.md = o que vale só naquele projeto
 
 
 class ErroMCP(ValueError):
@@ -377,18 +379,66 @@ def comparar_com_icp(s: Sessao, obra: str, caminho_icp: str, municipio: str = No
     return {"total": len(difs), "por_tipo": contagem, "diferencas": difs[:max(1, limite)], "avisos": (icp.get("avisos") or [])[:40]}
 
 
-def decisoes_registradas(tema: str = "") -> dict:
-    """O manual do agente (data/mcp/manual_agente.md): convenções, decisões já tomadas, limites. Com `tema`, só as seções que o citam."""
+def _secoes(caminho) -> list:
     try:
-        with open(MANUAL, encoding="utf-8") as f:
+        with open(caminho, encoding="utf-8") as f:
             texto = f.read()
     except OSError:
-        return {"secoes": [], "mensagem": "Manual do agente não encontrado."}
-    secoes = [("## " + p).strip() for p in re.split(r"(?m)^## ", texto)[1:]]
+        return []
+    return [("## " + p).strip() for p in re.split(r"(?m)^## ", texto)[1:]]
+
+
+def _manual_do_projeto(projeto) -> str:
+    """data/mcp/projetos/<código>.md — só código simples (letras, números, _ e -), nunca um caminho."""
+    codigo = str(projeto or "").strip()
+    return os.path.join(PASTA_PROJETOS, f"{codigo}.md") if re.fullmatch(r"[A-Za-z0-9_-]{1,40}", codigo) else ""
+
+
+def decisoes_registradas(s: Sessao, tema: str = "") -> dict:
+    """O que o agente deve seguir no projeto: o manual comum, o manual do projeto e os aprendizados APROVADOS do projeto (TASK-315).
+    Com `tema`, só as seções que o citam. As propostas ainda não aprovadas vêm à parte, só como lembrete (não valem como regra)."""
+    from services.mcp_orcacore import aprendizado
+    comum = _secoes(MANUAL)
+    caminho = _manual_do_projeto(s.projeto)
+    do_projeto = _secoes(caminho) if caminho else []
+    aprovados = [f"## Aprendizado {a['id']} — {a['tema']} (aprovado em {(a['decidido_em'] or '')[:10]})\n{a['texto']}"
+                 for a in reversed(aprendizado.listar(s.projeto, "aprovado", limite=500))]
+    secoes = comum + do_projeto + aprovados
     if tema:
         alvo = _norm(tema)
         secoes = [x for x in secoes if alvo in _norm(x)]
-    return {"secoes": secoes}
+    pendentes = aprendizado.listar(s.projeto, "proposta", limite=50)
+    return {"projeto": s.projeto, "secoes": secoes, "manual_do_projeto": bool(do_projeto), "aprendizados_aprovados": len(aprovados),
+            "propostas_pendentes": [{"id": a["id"], "tema": a["tema"], "texto": a["texto"]} for a in pendentes]}
+
+
+# ── aprendizado contínuo (TASK-315) ──────────────────────────────────────────────────────────────────
+def registrar_aprendizado(s: Sessao, tema: str, texto: str, evidencia: str = "") -> dict:
+    """Uma decisão nova do usuário vira PROPOSTA do projeto. Não vale como regra até ser aprovada."""
+    from services.mcp_orcacore import aprendizado
+    try:
+        a = aprendizado.registrar(s.projeto, tema, texto, evidencia, autor=s.uid)
+    except aprendizado.ErroAprendizado as e:
+        raise ErroMCP(str(e))
+    msg = "Já estava registrado." if a.pop("ja_existia") else "Registrado como proposta: vale só depois que o usuário aprovar."
+    return dict(a, mensagem=msg)
+
+
+def listar_aprendizados(s: Sessao, status: str = None) -> dict:
+    from services.mcp_orcacore import aprendizado
+    try:
+        return {"projeto": s.projeto, "aprendizados": aprendizado.listar(s.projeto, status or None)}
+    except aprendizado.ErroAprendizado as e:
+        raise ErroMCP(str(e))
+
+
+def decidir_aprendizado(s: Sessao, id_aprendizado: int, decisao: str, motivo: str = "") -> dict:
+    """aprovar | rejeitar (uma proposta) · arquivar (um aprovado que deixou de valer). Só quando o usuário pedir."""
+    from services.mcp_orcacore import aprendizado
+    try:
+        return aprendizado.decidir(s.projeto, id_aprendizado, decisao, motivo, por=s.uid)
+    except (aprendizado.ErroAprendizado, ValueError, TypeError) as e:
+        raise ErroMCP(str(e))
 
 
 # ── escrita (TASK-313) ───────────────────────────────────────────────────────────────────────────────
