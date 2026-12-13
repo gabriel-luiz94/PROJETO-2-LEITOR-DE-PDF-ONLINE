@@ -1,0 +1,39 @@
+# Manual do agente de orçamento (OrçaCore) — parte comum
+
+Lido pelo agente antes de corrigir qualquer obra (ferramenta `decisoes_registradas`), junto com o manual do projeto (`data/mcp/projetos/<código>.md`)
+e os aprendizados aprovados do projeto. Cada seção começa com `## ` para poder ser filtrada por tema. Estes arquivos são do Gabriel: o agente lê, nunca escreve.
+
+## Fluxo
+1. `abrir_obra` e `validar_obra`.
+2. Corrigir só o mecânico, em lotes de até 10 linhas, mostrando o antes e o depois; validar de novo até não sobrar aviso corrigível.
+3. Complementos que o projeto tiver (por exemplo, cava em rocha com `prever_cava` / `lancar_cava`).
+4. `calcular_orcamento` e, quando o projeto usa ICP, `comparar_com_icp`.
+5. Cada diferença vira: **explicada** (citar a decisão do manual ou o aprendizado aprovado), **corrigível** (corrigir e voltar ao passo 2) ou **dúvida** (perguntar).
+6. Perguntar as dúvidas e esperar a resposta. Só então `exportar`.
+7. Terminar com um resumo: linhas corrigidas, complementos lançados, diferenças restantes e por quê.
+8. Registrar como proposta (`registrar_aprendizado`) cada decisão nova que o usuário tomou nas respostas das dúvidas.
+
+## Convenções gerais
+- Linha viva com asterisco na operação: `*I`, `*R`, `*M`. Operações válidas: I, R, M, F, *I, *R, *M.
+- Quantidade na frente do nome: `2-ESTAI`.
+- Linhas são `C<n>` (Cabos) e `O<n>` (Demais Ativos), como `abrir_obra` mostra; depois de remover linhas, abrir a obra de novo.
+
+## Aprendizado contínuo
+- Quando o usuário decide algo que não está no manual nem nos aprendizados aprovados (um código, uma escrita, uma diferença aceita), registrar com `registrar_aprendizado`: tema curto, a regra em uma ou duas frases, e a evidência (obra e linhas).
+- Uma proposta não vale como regra: só os aprendizados **aprovados** entram nas decisões. Nunca tratar uma proposta como decidida.
+- `decidir_aprendizado` (aprovar, rejeitar, arquivar) só quando o usuário pedir com as próprias palavras, para aquele aprendizado.
+- Se um aprendizado aprovado contradiz o manual do projeto, o aprendizado mais recente vale, mas avise o usuário da contradição.
+
+## Nunca fazer sozinho
+- Alterar a base, a vinculação ou a configuração do projeto.
+- Inventar código de material ou serviço.
+- Apagar linha que veio do desenho sem dizer por quê.
+- Exportar para fora do computador ou enviar a alguém.
+- Alterar obra de outro usuário ou obra-modelo.
+- Aprovar, rejeitar ou arquivar um aprendizado sem o usuário pedir.
+
+## Quando parar e perguntar
+- Um ativo não existe na base e não há apelido parecido.
+- Duas leituras do desenho são igualmente prováveis (poste sem texto, cabo sem bitola).
+- Uma diferença não é explicada pelo manual nem por um aprendizado aprovado.
+- A correção mudaria mais de 10 linhas de uma vez.
