@@ -50,15 +50,20 @@ Base de orçamento (sempre, sem gravar): `buscar_na_base` (nome, apelido, descri
 assinatura), `verificar_ativo` (confere um ativo com parâmetros como seria escrito na obra e mostra o que gera), `propor_mudanca_base` (prévia de uma
 mudança ou de um ativo novo: validação igual à importação da base, diff, quem chama o ativo e simulação nas obras do projeto que o usam).
 
+Regras de vínculo (sempre, sem gravar): `ler_regras_vinculo` (Tabela de Estruturas; com `estrutura`, diz qual regra vale para ela) e
+`propor_regra_vinculo` (adicionar/alterar/remover uma regra: validação da tela, antes/depois e simulação nas obras que têm a estrutura —
+ativos com os parâmetros preenchidos, avisos de vínculo e orçamento).
+
 Escrita (com `ORCACORE_MCP_ESCRITA=1`): `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
 e, **só para administradores**, `publicar_mudanca_base` (grava o ativo na base oficial, local + nuvem, exigindo a assinatura da prévia) e
 `desfazer_mudanca_base` (volta à versão anterior; de novo, refaz). Cada publicação vai para o registro de auditoria.
+Também só para administradores: `publicar_regra_vinculo` (exige a assinatura da prévia; recusa se a tabela mudou) e `desfazer_regra_vinculo`.
 
 - Linhas são `C<n>` (Cabos) e `O<n>` (Demais Ativos), como `abrir_obra` mostra.
 - No máximo 10 linhas por chamada; só obras do próprio usuário; nunca obra-modelo.
 - Antes de cada escrita a obra inteira é guardada (`mcp_historico`); `desfazer` volta uma escrita por vez.
 - `exportar` só grava arquivos numa pasta deste computador (relatório .xlsx e, com a ICP, a ICP preenchida .xlsb). Não envia nada.
-- A base só muda por `publicar_mudanca_base`, depois que o usuário aprova a prévia; o agente nunca altera a vinculação nem a configuração do projeto.
+- A base e as regras de vínculo só mudam por `publicar_mudanca_base`/`publicar_regra_vinculo`, depois que o usuário aprova a prévia; o resto da configuração do projeto (cabos, scripts, postes, exportação) o agente não altera.
 
 ## Manual do agente, por projeto
 

@@ -19,6 +19,7 @@ INSTRUCOES = (
     "Nunca invente código de material; nunca aprove um aprendizado sem o usuário pedir; pare e pergunte quando o manual mandar. "
     "Base de orçamento: buscar_na_base/ler_ativo_base/verificar_ativo para consultar; para mudar ou criar um ativo, SEMPRE propor_mudanca_base primeiro, "
     "mostrar ao usuário o diff e a simulação e só publicar_mudanca_base depois que ele aprovar aquela prévia, com as mesmas linhas e a assinatura. "
+    "Regras de vínculo: ler_regras_vinculo → propor_regra_vinculo → aprovação do usuário → publicar_regra_vinculo (mesmo cuidado). "
     "Linhas são identificadas por C<n> (Cabos) e O<n> (Demais Ativos), como abrir_obra devolve."
 )
 
@@ -183,6 +184,18 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         Para criar um ativo, mande as linhas dele (com a linha de cadastro NOME=NOME(parâmetros), apelidos). Devolve a assinatura para publicar."""
         return _chamar(lambda: nucleo.propor_mudanca_base(sessao(projeto), nome, linhas, renomear_de, obras, limite_obras, fonte=fonte))
 
+    # ── regras de vínculo (TASK-319): ler e propor sempre; publicar só com escrita + admin ──
+    @app.tool(annotations=leitura)
+    def ler_regras_vinculo(filtro: str = "", estrutura: str = None, projeto: str = None) -> dict:
+        """Tabela de Estruturas da vinculação (regra #n; vale a primeira que casa). `estrutura` (ex.: SUH_REAP) diz qual regra se aplica e o efeito."""
+        return _chamar(lambda: nucleo.ler_regras_vinculo(sessao(projeto), filtro, estrutura, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def propor_regra_vinculo(acao: str, numero: int = None, regra: dict = None, obras: list[str] = None, limite_obras: int = 5,
+                             projeto: str = None) -> dict:
+        """Prévia SEM gravar: acao adicionar (na posição numero ou no fim) / alterar / remover a regra #numero. Valida, mostra antes/depois e simula nas obras."""
+        return _chamar(lambda: nucleo.propor_regra_vinculo(sessao(projeto), acao, numero, regra, obras, limite_obras, fonte=fonte))
+
     # ── escrita (TASK-313): só aparece com ORCACORE_MCP_ESCRITA=1 ──
     if nucleo.escrita_ligada():
         @app.tool(annotations=escrita)
@@ -219,6 +232,16 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         def desfazer_mudanca_base(nome: str, projeto: str = None) -> dict:
             """(Admin) Volta o ativo à versão anterior à última publicação (chamar de novo refaz)."""
             return _chamar(lambda: nucleo.desfazer_mudanca_base(sessao(projeto), nome, fonte=fonte))
+
+        @app.tool(annotations=apaga)
+        def publicar_regra_vinculo(acao: str, assinatura: str, numero: int = None, regra: dict = None, projeto: str = None) -> dict:
+            """(Admin) Grava a mudança da prévia na vinculação do projeto. SÓ depois que o usuário aprovar, com a mesma acao/numero/regra e a assinatura."""
+            return _chamar(lambda: nucleo.publicar_regra_vinculo(sessao(projeto), acao, assinatura, numero, regra, fonte=fonte))
+
+        @app.tool(annotations=apaga)
+        def desfazer_regra_vinculo(projeto: str = None) -> dict:
+            """(Admin) Volta a vinculação do projeto à versão anterior à última publicação pelo agente (de novo, refaz)."""
+            return _chamar(lambda: nucleo.desfazer_regra_vinculo(sessao(projeto), fonte=fonte))
 
         @app.tool(annotations=escrita)
         def exportar(obra: str, pasta: str, caminho_icp: str = None, municipio: str = None, nota: str = None, projeto: str = None) -> dict:

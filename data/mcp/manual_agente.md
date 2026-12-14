@@ -32,8 +32,14 @@ e os aprendizados aprovados do projeto. Cada seção começa com `## ` para pode
 - Só administradores publicam. Errou: `desfazer_mudanca_base` volta à versão anterior.
 - Depois de publicar, registrar a decisão com `registrar_aprendizado`.
 
+## Mudança nas regras de vínculo
+- `ler_regras_vinculo(estrutura=…)` diz qual regra da Tabela de Estruturas vale para uma estrutura (a primeira que casa) e o que ela faz.
+- Adicionar, alterar ou remover uma regra: `propor_regra_vinculo` (valida, mostra antes/depois e simula nas obras: ativos com parâmetros, avisos e orçamento) → mostrar ao usuário → só com a aprovação dele, `publicar_regra_vinculo` com a mesma ação, número, regra e a assinatura.
+- Cuidado com a ordem: uma regra nova inserida antes de outra passa a valer no lugar dela para as estruturas que as duas casam.
+- Errou: `desfazer_regra_vinculo` volta à versão anterior.
+
 ## Nunca fazer sozinho
-- Publicar mudança na base sem o usuário aprovar aquela prévia; alterar a vinculação ou a configuração do projeto.
+- Publicar mudança na base ou nas regras de vínculo sem o usuário aprovar aquela prévia; alterar a configuração do projeto fora disso.
 - Inventar código de material ou serviço.
 - Apagar linha que veio do desenho sem dizer por quê.
 - Exportar para fora do computador ou enviar a alguém.
