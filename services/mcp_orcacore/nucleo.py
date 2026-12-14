@@ -89,6 +89,22 @@ class Fonte:
         from services import cava_rocha
         return cava_rocha.dados_do_projeto(projeto)
 
+    def vinculo_config(self, projeto_codigo):
+        """(config efetiva normalizada, origem) da vinculação do projeto — TASK-319."""
+        from routers.vinculacao_config import obter_config_com_origem
+        return obter_config_com_origem(projeto_codigo)
+
+    def salvar_vinculo(self, projeto_codigo, cfg):
+        from fastapi import HTTPException
+        from routers.vinculacao_config import salvar_config
+        try:
+            salvar_config(projeto_codigo, cfg)
+        except HTTPException as e:
+            det = e.detail
+            if e.status_code >= 500:
+                raise ErroMCP(str(det))                                     # gravada no computador; a nuvem falhou (a mensagem diz isso)
+            raise ErroMCP("A vinculação não foi gravada: " + ("; ".join(det.get("erros", [])) if isinstance(det, dict) else str(det)))
+
     def publicacao(self):
         """O módulo que publica um ativo na base oficial (local + nuvem, com versão anterior) — TASK-318."""
         try:
@@ -841,3 +857,233 @@ def _auditar(s: Sessao, acao, projeto, nome, detalhe):
                f"{str(projeto).strip().upper()}|{str(nome).strip().upper()}", detalhe + " (via agente MCP)")
     except Exception:                                                       # noqa: BLE001 — auditoria nunca impede a gravação
         logger.warning("Não foi possível auditar %s %s", acao, nome)
+
+
+# ───────────────────────── regras de vínculo (TASK-319) ─────────────────────────
+CAMPOS_REGRA_VINCULO = ("padrao: código(s) da estrutura, lista 'N1, B1MT' ou regex; qtd_cabos ou qtd_min/qtd_max; lados IGUAIS|LIVRE|DERIVACAO; "
+                        "amarracao; aceita_i; cabos (regex/lista de cabos aceitos); parametros ('cabo=ativo, tipocabo=valor_cabo'); "
+                        "se_diferem BLOQUEAR|MAIOR|AVISAR; se_faltar AVISAR|BLOQUEAR; ocupa; herda POSTE; nivel MT|BT; ordem ORIGEM|MAIOR_PRIMEIRO; "
+                        "distintos; cabos_vaos (uma regex por vão); define [{linha_tem|cabo, param: nome=valor}]; max_reais; obs; ativa")
+
+
+def _assinatura_vinculo(estruturas) -> str:
+    import hashlib
+    return hashlib.sha1(json.dumps(estruturas, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def _cfg_vinculo_atual(s: Sessao, fonte: Fonte):
+    cfg, origem = fonte.vinculo_config(s.projeto)
+    from services.vinculacao_regras import normalizar_config
+    return normalizar_config(cfg), origem
+
+
+def ler_regras_vinculo(s: Sessao, filtro: str = "", estrutura: str = None, fonte: Fonte = FONTE) -> dict:
+    """A Tabela de Estruturas da vinculação do projeto (regra #n = posição; vale a PRIMEIRA que casa). `estrutura` = código
+    (ex.: N3, SUH_REAP) → diz qual regra se aplica a ele; `filtro` = trecho do padrão ou da observação."""
+    from services.vinculacao_regras import info_estrutura
+    cfg, origem = _cfg_vinculo_atual(s, fonte)
+    regras = [dict(r, n=i + 1) for i, r in enumerate(cfg["estruturas"])]
+    saida = {"projeto": s.projeto, "origem": origem, "total": len(regras), "assinatura": _assinatura_vinculo(cfg["estruturas"]),
+             "campos": CAMPOS_REGRA_VINCULO}
+    if estrutura:
+        ie = info_estrutura(estrutura, cfg)
+        saida["estrutura"] = {"codigo": ie["codigo"], "regra": (ie["regra"] + 1) if ie["regra"] is not None else None,
+                              "efeito": {k: ie[k] for k in ("qtd", "qtd_min", "lados", "amarracao", "aceita_i", "cabos", "parametro", "parametros",
+                                                           "se_diferem", "ocupa", "herda", "nivel", "se_faltar", "cabos_vaos", "define")}}
+        if ie["regra"] is None:
+            saida["estrutura"]["obs"] = "Nenhuma regra casa com esta estrutura: ela não recebe cabo pela vinculação."
+    alvo = _norm(filtro)
+    if alvo:
+        regras = [r for r in regras if alvo in _norm(json.dumps(r.get("padrao"), ensure_ascii=False)) or alvo in _norm(r.get("obs"))]
+    saida["regras"] = regras[:120]
+    return saida
+
+
+def _cfg_proposto(cfg, acao, numero, regra):
+    import copy
+    novo = copy.deepcopy(cfg)
+    lista = novo["estruturas"]
+    acao = str(acao or "").strip().lower()
+    if acao not in ("adicionar", "alterar", "remover"):
+        raise ErroMCP("acao precisa ser adicionar, alterar ou remover.")
+    if acao in ("alterar", "remover"):
+        if not isinstance(numero, int) or not 1 <= numero <= len(lista):
+            raise ErroMCP(f"Informe o número da regra (1 a {len(lista)}), como ler_regras_vinculo mostra.")
+    if acao in ("adicionar", "alterar"):
+        if not isinstance(regra, dict) or not str(regra.get("padrao") or "").strip():
+            raise ErroMCP("Informe a regra completa (objeto com pelo menos 'padrao').")
+        regra = {k: v for k, v in regra.items() if k != "n"}
+    antes = None
+    if acao == "adicionar":
+        pos = numero if isinstance(numero, int) and 1 <= numero <= len(lista) + 1 else len(lista) + 1
+        lista.insert(pos - 1, regra)
+        depois, numero = regra, pos
+    elif acao == "alterar":
+        antes, depois = lista[numero - 1], regra
+        lista[numero - 1] = regra
+    else:
+        antes, depois = lista.pop(numero - 1), None
+    return novo, {"acao": acao, "regra": numero, "antes": antes, "depois": depois}
+
+
+def _efeito_vinculo(s: Sessao, ctx, snap, fonte):
+    from services.autonomo.pipeline import _achados_vinculo
+    r = _calcular(s, snap["cabos"]["data"], snap["outros"]["data"], _params_obra(snap=snap), fonte)
+    ativos = sorted(str(x.get("ativo") or "") for x in r["payload"]["outros"] if str(x.get("ativo") or "").strip())
+    try:
+        avisos = sorted({str(a.get("mensagem")) for a in _achados_vinculo(ctx, snap["cabos"]["data"], snap["outros"]["data"])})
+    except Exception:                                                       # noqa: BLE001
+        avisos = []
+    return _listas_sap(r["calc"]["resultado"]), ativos, avisos
+
+
+def _obra_tem_estrutura(snap, padroes) -> bool:
+    from services.autonomo.vinculacao import codigos_estrutura
+    from services.vinculacao_regras import casa
+    for r in snap["outros"]["data"]:
+        for cod in codigos_estrutura(str((r or {}).get("ativo") or "")):
+            if any(p not in (None, "", []) and casa(p, cod) for p in padroes):
+                return True
+    return False
+
+
+def _simular_vinculo(s: Sessao, cfg_novo, padroes, obras, limite, fonte: Fonte) -> dict:
+    import dataclasses
+    from collections import Counter
+    ctx = _ctx(s, fonte)
+    if obras:
+        alvo = [str(o).strip() for o in obras if str(o).strip()][:LIMITE_SIMULACAO]
+    else:
+        alvo = []
+        for o in fonte.listar(s.user, s.projeto):
+            if len(alvo) >= max(1, min(limite, LIMITE_SIMULACAO)):
+                break
+            ob = fonte.buscar(s.user, o["id"], s.projeto)
+            try:
+                if ob and _obra_tem_estrutura(_snap(ob), padroes):
+                    alvo.append(o["id"])
+            except ErroMCP:
+                continue
+    ctx_novo = dataclasses.replace(ctx, vinculacao_cfg=cfg_novo)
+    chave = (s.projeto, s.uid)
+    resultado = []
+    for ref in alvo:
+        try:
+            o = _obra(s, ref, fonte)
+            snap = _snap(o)
+            la, aa, va = _efeito_vinculo(s, ctx, snap, fonte)
+            s._ctx[chave] = ctx_novo
+            try:
+                ld, ad, vd = _efeito_vinculo(s, ctx_novo, snap, fonte)
+            finally:
+                s._ctx[chave] = ctx
+            ca, cd = Counter(aa), Counter(ad)
+            mudou = []
+            for lista in ("odi", "odd"):
+                a = {(x["mdo"], x["codigo"]): x for x in la[lista]}
+                d = {(x["mdo"], x["codigo"]): x for x in ld[lista]}
+                for k in sorted(set(a) | set(d)):
+                    qa, qd = (a.get(k) or {}).get("qtd", 0), (d.get(k) or {}).get("qtd", 0)
+                    if abs(qa - qd) > 1e-9:
+                        mudou.append({"lista": lista, "codigo": k[1], "desc": (d.get(k) or a.get(k))["desc"], "antes": qa, "depois": qd})
+            resultado.append({"obra": o["id"], "nome": o.get("nome"),
+                              "ativos_que_saem": sorted((ca - cd).elements())[:40], "ativos_que_entram": sorted((cd - ca).elements())[:40],
+                              "avisos_novos": sorted(set(vd) - set(va))[:30], "avisos_que_somem": sorted(set(va) - set(vd))[:30],
+                              "orcamento": mudou[:60]})
+        except ErroMCP as e:
+            resultado.append({"obra": ref, "erro": str(e)})
+    return {"obras": resultado, "obs": "" if alvo else "Nenhuma obra visível do projeto tem estrutura que case com a regra."}
+
+
+def propor_regra_vinculo(s: Sessao, acao: str, numero: int = None, regra: dict = None, obras: list = None, limite_obras: int = 5,
+                         fonte: Fonte = FONTE) -> dict:
+    """Prévia SEM gravar de uma mudança na Tabela de Estruturas: adicionar (na posição `numero` ou no fim), alterar ou remover a regra #numero.
+    Valida como a tela, mostra o antes/depois e simula nas obras que têm a estrutura (ativos com os parâmetros preenchidos, avisos e orçamento)."""
+    from services.vinculacao_regras import normalizar_config, validar_config
+    cfg, _origem = _cfg_vinculo_atual(s, fonte)
+    novo, mudanca = _cfg_proposto(cfg, acao, numero, regra)
+    erros = validar_config(novo)
+    saida = {"projeto": s.projeto, "mudanca": mudanca, "erros": erros, "assinatura": _assinatura_vinculo(cfg["estruturas"])}
+    if mudanca["acao"] == "adicionar" and mudanca["regra"] < len(novo["estruturas"]):
+        saida["aviso_ordem"] = (f"A regra entra na posição {mudanca['regra']}: vale a PRIMEIRA que casa, então ela passa na frente das regras "
+                                f"{mudanca['regra'] + 1} em diante.")
+    if erros:
+        saida["proximo_passo"] = "Corrija os erros e proponha de novo. Nada foi gravado."
+        return saida
+    padroes = [x.get("padrao") for x in (mudanca["antes"], mudanca["depois"]) if isinstance(x, dict)]
+    saida["simulacao"] = _simular_vinculo(s, normalizar_config(novo), padroes, obras, limite_obras, fonte)
+    saida["proximo_passo"] = ("Mostre ao usuário o antes/depois e a simulação. Só com a aprovação dele (admin), publicar_regra_vinculo com a MESMA "
+                              "acao, numero, regra e esta assinatura. Nada foi gravado.")
+    return saida
+
+
+def _guardar_vinculo_anterior(projeto, cfg, usuario):
+    import database
+    conn = database.get_connection()
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS mcp_vinculo_anterior (projeto TEXT PRIMARY KEY, config_json TEXT NOT NULL,
+                        usuario TEXT, criado_em TEXT NOT NULL)""")
+        conn.execute("INSERT OR REPLACE INTO mcp_vinculo_anterior (projeto, config_json, usuario, criado_em) VALUES (?, ?, ?, ?)",
+                     (projeto, json.dumps(cfg, ensure_ascii=False), usuario, datetime.now().isoformat(timespec="seconds")))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _vinculo_anterior(projeto):
+    import database
+    conn = database.get_connection()
+    try:
+        conn.execute("""CREATE TABLE IF NOT EXISTS mcp_vinculo_anterior (projeto TEXT PRIMARY KEY, config_json TEXT NOT NULL,
+                        usuario TEXT, criado_em TEXT NOT NULL)""")
+        r = conn.execute("SELECT config_json FROM mcp_vinculo_anterior WHERE projeto = ?", (projeto,)).fetchone()
+    finally:
+        conn.close()
+    return json.loads(r[0]) if r else None
+
+
+def publicar_regra_vinculo(s: Sessao, acao: str, assinatura: str, numero: int = None, regra: dict = None, fonte: Fonte = FONTE) -> dict:
+    """(Admin) Grava na vinculação do projeto a mudança vista na prévia. Exige escrita ligada e a assinatura da prévia (a tabela não pode ter mudado)."""
+    from services.vinculacao_regras import validar_config
+    _exigir_escrita()
+    _exigir_admin(s)
+    cfg, _origem = _cfg_vinculo_atual(s, fonte)
+    if not str(assinatura or "").strip():
+        raise ErroMCP("Informe a assinatura devolvida por propor_regra_vinculo (prove que a prévia foi vista).")
+    if str(assinatura).strip() != _assinatura_vinculo(cfg["estruturas"]):
+        raise ErroMCP("A Tabela de Estruturas mudou desde a prévia. Leia de novo (ler_regras_vinculo), refaça a prévia e mostre ao usuário.")
+    novo, mudanca = _cfg_proposto(cfg, acao, numero, regra)
+    erros = validar_config(novo)
+    if erros:
+        raise ErroMCP("A mudança foi recusada: " + " | ".join(erros[:6]))
+    _guardar_vinculo_anterior(s.projeto, cfg, (s.user or {}).get("email"))
+    fonte.salvar_vinculo(s.projeto, novo)
+    _auditar_cfg(s, "VINCULO_MCP", f"{mudanca['acao']} regra {mudanca['regra']}")
+    s._ctx.clear()
+    return {"projeto": s.projeto, "status": "ok", **mudanca, "assinatura": _assinatura_vinculo(novo["estruturas"]),
+            "dica": "Para voltar, desfazer_regra_vinculo(). Registre a decisão com registrar_aprendizado."}
+
+
+def desfazer_regra_vinculo(s: Sessao, fonte: Fonte = FONTE) -> dict:
+    """(Admin) Volta a vinculação do projeto ao que era antes da última publicação pelo agente (de novo, refaz)."""
+    _exigir_escrita()
+    _exigir_admin(s)
+    ant = _vinculo_anterior(s.projeto)
+    if ant is None:
+        raise ErroMCP("Não há versão anterior da vinculação guardada pelo agente neste projeto.")
+    atual, _origem = _cfg_vinculo_atual(s, fonte)
+    _guardar_vinculo_anterior(s.projeto, atual, (s.user or {}).get("email"))
+    fonte.salvar_vinculo(s.projeto, ant)
+    _auditar_cfg(s, "DESFAZER_VINCULO_MCP", "volta à versão anterior")
+    s._ctx.clear()
+    return {"projeto": s.projeto, "status": "ok", "regras": len(ant.get("estruturas") or []),
+            "assinatura": _assinatura_vinculo(ant.get("estruturas") or [])}
+
+
+def _auditar_cfg(s: Sessao, acao, detalhe):
+    try:
+        from routers.admin import _audit
+        _audit({"user_id": s.uid, "email": (s.user or {}).get("email"), "role": "admin"}, acao, "vinculacao_config", str(s.projeto),
+               detalhe + " (via agente MCP)")
+    except Exception:                                                       # noqa: BLE001
+        logger.warning("Não foi possível auditar %s", acao)

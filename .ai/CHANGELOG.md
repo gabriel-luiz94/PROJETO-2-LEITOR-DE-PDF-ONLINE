@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-14 — Agente MCP e as regras de vínculo (TASK-319)
+
+- `ler_regras_vinculo` (Tabela de Estruturas efetiva + qual regra vale para uma estrutura), `propor_regra_vinculo` (adicionar/alterar/remover; `validar_config` + simulação com `vinculacao_cfg` proposta só em memória: ativos com parâmetros, avisos de vínculo, orçamento), e com escrita + admin `publicar_regra_vinculo` (assinatura da Tabela de Estruturas; `salvar_config` local + nuvem) e `desfazer_regra_vinculo` (versão anterior em `mcp_vinculo_anterior`). Auditoria `VINCULO_MCP`.
+
+---
+
 ## 2026-12-14 — Agente MCP e a base de orçamento (TASK-318)
 
 - Ferramentas novas: `buscar_na_base`, `ler_ativo_base`, `verificar_ativo`, `propor_mudanca_base` (prévia via `publicar_ativo.previa` + simulação nas obras que usam o ativo, com a base proposta só em memória) e, com escrita + admin, `publicar_mudanca_base` (via `publicar_ativo.publicar`, exige a assinatura da prévia; 409 se mudou) e `desfazer_mudanca_base`. Auditoria `PUBLICAR_ATIVO_MCP`/`DESFAZER_ATIVO_MCP`.
