@@ -574,6 +574,8 @@ from routers import desktop_arquivos as _desktop_arquivos_router            # TA
 app.include_router(_desktop_arquivos_router.router)
 from routers import conectar_ia as _conectar_ia_router                # TASK-317: «Conectar IA» (MCP + túnel), só no desktop
 app.include_router(_conectar_ia_router.router)
+from routers import tela as _tela_router                             # TASK-324: obra aberta no Resumo ↔ agente (MCP)
+app.include_router(_tela_router.router)
 app.include_router(validacao_prompts.router)
 app.include_router(validacao_regras.router)
 app.include_router(validacao_ajustes.router)

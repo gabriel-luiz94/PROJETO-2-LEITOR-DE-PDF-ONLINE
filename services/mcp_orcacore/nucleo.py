@@ -45,6 +45,10 @@ class Sessao:
         return (self.user or {}).get("user_id")
 
 
+OBRA_TELA = "tela"
+APELIDOS_TELA = {"tela", "aberta", "obra aberta", "obra da tela", "na tela", "resumo"}
+
+
 class Fonte:
     """De onde vêm os dados — a do OrçaCore por padrão; os testes trocam por uma falsa."""
 
@@ -61,15 +65,30 @@ class Fonte:
         return listar_visiveis(user, projeto)
 
     def buscar(self, user, obra_id, projeto):
+        if obra_id == OBRA_TELA:                     # TASK-324: a obra aberta no Resumo (com o que ainda não foi salvo)
+            from services import tela_obra
+            try:
+                return tela_obra.obra(user["user_id"], projeto)
+            except tela_obra.ErroTela as e:
+                raise ErroMCP(str(e))
         from routers.obras import buscar_obra
         return buscar_obra(user, obra_id, projeto)
 
     def dono(self, obra_id):
+        if obra_id == OBRA_TELA:
+            return False, None
         from routers.obras import _existente
         existe, dono, _publica, _tipo = _existente(obra_id)
         return existe, dono
 
     def gravar(self, user, registro):
+        if registro.get("id") == OBRA_TELA:          # TASK-324: vai para a tela (aplicada em ≤ 2 s, com Ctrl+Z); não grava a obra salva
+            from services import tela_obra
+            try:
+                tela_obra.agendar(user["user_id"], registro["dados_json"])
+            except tela_obra.ErroTela as e:
+                raise ErroMCP(str(e))
+            return
         from routers.obras import gravar_obra
         gravar_obra(user, registro)
 
@@ -174,6 +193,8 @@ def _obra(s: Sessao, obra_ref, fonte: Fonte) -> dict:
     ref = str(obra_ref or "").strip()
     if not ref:
         raise ErroMCP("Informe a obra (id ou parte do nome; veja listar_obras).")
+    if _norm(ref) in {_norm(a) for a in APELIDOS_TELA}:
+        ref = OBRA_TELA
     obra = fonte.buscar(s.user, ref, s.projeto)
     if obra:
         return obra

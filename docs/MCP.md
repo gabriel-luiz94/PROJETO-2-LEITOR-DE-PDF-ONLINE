@@ -143,3 +143,10 @@ A mesma URL do Conectar IA (`https://….trycloudflare.com/mcp/<chave>`, sem log
 - Servidor remoto com login (OAuth) e endereço fixo (hoje: túnel rápido de teste com chave no caminho).
 - Rodar o servidor de dentro do `.exe` (hoje precisa do Python e do código-fonte).
 - Conjunto das 10 obras de teste e as metas de cada etapa (documento "Agente de orçamento do OrçaCore via MCP").
+
+
+## Obra aberta na tela (TASK-324)
+
+No OrçaCore instalado, o Resumo publica a cada 2 s o que está na tela (Cabos e Demais Ativos, nome e dados do projeto). O agente lê essa obra como `tela`
+(`ver_obra_aberta`) e pode alterá-la com as ferramentas de escrita: a alteração aparece na tela em até 2 s, com um passo de Ctrl+Z, e só é gravada quando você
+clicar em Salvar. Rotas: `/api/tela/ativo`, `/api/tela/obra`, `/api/tela/pendente`, `/api/tela/pendente/{id}/aplicado` (só fazem efeito no desktop).

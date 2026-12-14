@@ -67,3 +67,11 @@ e os aprendizados aprovados do projeto. Cada seção começa com `## ` para pode
 - Duas leituras do desenho são igualmente prováveis (poste sem texto, cabo sem bitola).
 - Uma diferença não é explicada pelo manual nem por um aprendizado aprovado.
 - A correção mudaria mais de 10 linhas de uma vez.
+
+
+## Obra aberta na tela (`tela`)
+
+- A obra que o usuário está vendo no Resumo do OrçaCore é a obra `tela` (ferramenta `ver_obra_aberta`). Ela inclui o que ainda não foi salvo.
+- Quando ele disser "a obra aberta", "essa obra", "o que está na tela", use `tela` em qualquer ferramenta (validar_obra, analisar_vinculos, vincular, adicionar_linhas, editar_linha, calcular_orcamento…).
+- O que você alterar nela aparece na tela em até 2 s, como um passo do Ctrl+Z. Não vira obra salva: avise que ele precisa **Salvar** no OrçaCore para gravar.
+- Se der "o Resumo não está aberto" ou "outro projeto", peça para ele abrir o Resumo (ou trocar o projeto) e tente de novo.

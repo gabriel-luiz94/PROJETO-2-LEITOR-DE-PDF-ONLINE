@@ -8,6 +8,9 @@
 
 ---
 
+## 14/12/2026 — TASK-324: obra aberta no Resumo ↔ agente
+- Resumo (desktop) publica o que está na tela em `/api/tela/obra` a cada 2 s; o agente usa a obra `tela` (`ver_obra_aberta`) e suas alterações viram pendentes que a tela aplica (Ctrl+Z). Não grava a obra salva.
+
 ## 2026-12-14 — Agente MCP lê DWG/DXF pelo plugin do nanoCAD (TASK-323)
 
 - Fila `plugin_pedidos` (`services/pedidos_plugin.py`); rotas `GET /api/plugin/pedidos` (o plugin pega o próximo pedido do usuário; marca o plugin como conectado) e `POST /api/plugin/pedidos/{id}/resultado` (envelope `.obra` → obra nova do usuário, via `obras_arquivo.validar_importacao`; F congelado).

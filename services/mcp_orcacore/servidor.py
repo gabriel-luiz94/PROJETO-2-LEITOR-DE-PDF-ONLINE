@@ -13,6 +13,8 @@ from services.mcp_orcacore.nucleo import ErroMCP, Sessao
 
 INSTRUCOES = (
     "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas(). "
+    "A obra que o usuário está vendo no Resumo do OrçaCore (mesmo sem salvar) é a obra `tela` (ver_obra_aberta); use obra=\"tela\" em qualquer ferramenta — "
+    "o que você alterar nela aparece na tela em até 2 s (Ctrl+Z desfaz lá) e só vira obra salva quando o usuário salvar. Quando ele falar da obra aberta, use `tela`. "
     "Com o arquivo do desenho (DWG/DXF), comece por ler_desenho_no_plugin. Fluxo: listar_obras → abrir_obra → validar_obra → analisar_vinculos (vincular o que faltar) → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
     "calcular_orcamento → comparar_com_icp → classificar cada diferença em explicada (decisão registrada), corrigível ou dúvida → "
     "perguntar as dúvidas ao usuário → exportar → registrar_aprendizado com cada decisão nova do usuário (proposta; só vale depois de aprovada). "
@@ -107,6 +109,12 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
     def abrir_obra(obra: str, limite: int = 400, projeto: str = None) -> dict:
         """Linhas de Cabos (C1, C2…) e Demais Ativos (O1, O2…) de uma obra, com operação e ativo. `obra` = id ou trecho único do nome."""
         return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), obra, limite, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def ver_obra_aberta(limite: int = 400, projeto: str = None) -> dict:
+        """A obra aberta AGORA no Resumo do OrçaCore, como está na tela (inclusive o que ainda não foi salvo). Nas outras ferramentas ela é a obra `tela`:
+        validar_obra("tela"), analisar_vinculos("tela"), adicionar_linhas("tela", …) etc. O que o agente alterar nela aparece na tela em até 2 s."""
+        return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), "tela", limite, fonte=fonte))
 
     @app.tool(annotations=leitura)
     def validar_obra(obra: str, projeto: str = None) -> dict:
