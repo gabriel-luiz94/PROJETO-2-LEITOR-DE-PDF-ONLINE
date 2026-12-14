@@ -48,6 +48,8 @@ def usuario_do_ambiente() -> dict:
     conn = database.get_connection()
     try:
         linhas = conn.execute("SELECT user_id, email, role FROM sessoes ORDER BY ultimo_login DESC").fetchall()
+    except Exception:                                                       # banco sem a tabela de sessões (OrçaCore nunca usado)
+        linhas = []
     finally:
         conn.close()
     if email:
@@ -60,7 +62,9 @@ def usuario_do_ambiente() -> dict:
     return {"user_id": r[0], "email": r[1] or "", "role": r[2] or "viewer"}
 
 
-def criar_servidor(fonte=None):
+def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None):
+    """`usuario` (user_id, email, role) fixa quem usa o servidor — a tela «Conectar IA» passa o usuário logado; sem ele, vem do ambiente.
+    `projeto_padrao` vale quando a ferramenta não diz o projeto (antes de ORCACORE_MCP_PROJETO)."""
     from mcp.server.mcpserver import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
@@ -74,12 +78,12 @@ def criar_servidor(fonte=None):
 
     fonte = fonte or nucleo.FONTE
     app = MCPServer(name="OrçaCore", instructions=INSTRUCOES)
-    estado = {"user": None, "sessoes": {}}
+    estado = {"user": dict(usuario) if usuario else None, "sessoes": {}}
 
     def sessao(projeto: str = None) -> Sessao:
         if estado["user"] is None:
             estado["user"] = usuario_do_ambiente()
-        codigo = str(projeto or os.environ.get("ORCACORE_MCP_PROJETO") or "").strip()
+        codigo = str(projeto or projeto_padrao or os.environ.get("ORCACORE_MCP_PROJETO") or "").strip()
         if not codigo:
             raise ErroMCP("Informe o projeto (código, ex.: 081) no parâmetro projeto ou em ORCACORE_MCP_PROJETO.")
         if codigo not in estado["sessoes"]:

@@ -572,6 +572,8 @@ from routers import assistente as _assistente_router            # TASK-191: assi
 app.include_router(_assistente_router.router)
 from routers import desktop_arquivos as _desktop_arquivos_router            # TASK-193: bytes do arquivo escolhido na caixa nativa
 app.include_router(_desktop_arquivos_router.router)
+from routers import conectar_ia as _conectar_ia_router                # TASK-317: «Conectar IA» (MCP + túnel), só no desktop
+app.include_router(_conectar_ia_router.router)
 app.include_router(validacao_prompts.router)
 app.include_router(validacao_regras.router)
 app.include_router(validacao_ajustes.router)

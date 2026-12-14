@@ -144,6 +144,8 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 - [x] [TASK-313](tasks/TASK-313-12-12-2026.md) — Agente via MCP, etapa 2: 6 ferramentas de escrita (com `ORCACORE_MCP_ESCRITA=1`), lotes de até 10 linhas, desfazer.
 - [ ] [TASK-314](tasks/TASK-314-12-12-2026.md) — Agente via MCP, etapa 3: prompt `orcar_obra` pronto; servidor remoto e .exe pendentes.
 - [x] [TASK-315](tasks/TASK-315-12-12-2026.md) — Agente via MCP: manual por projeto (`data/mcp/projetos/<código>.md`) e aprendizado contínuo por projeto (propostas que só valem depois de aprovadas).
+- [x] [TASK-316](tasks/TASK-316-14-12-2026.md) — Agente via MCP: modo HTTP de teste (`--http`, chave no caminho, JSON sem SSE, escrita ligada) para o conector do claude.ai pelo túnel da Cloudflare. Teste real com o claude.ai pendente.
+- [x] [TASK-317](tasks/TASK-317-14-12-2026.md) — Botão «Conectar IA» no OrçaCore desktop: liga MCP + túnel da Cloudflare (baixa o cloudflared com SHA-256) e mostra a URL do conector. Testar no .exe real pendente.
 - [x] [TASK-272](tasks/TASK-272-01-12-2026.md) — OrçaView: aba Suspeitos no Layers (AL) (4 motivos, aceitar/ignorar/todas, aviso antes de enviar). Validação em desenho real do 081 pendente.
 - [x] [TASK-273](tasks/TASK-273-01-12-2026.md) — Conferir com a ICP: diferenças estruturadas com os ativos de origem, `POST /conferir-icp`, ICP guardada por projeto (IndexedDB), tabela/CSV no Resultado do orçamento. Medir com a ICP real pendente.
 - [x] [TASK-274](tasks/TASK-274-02-12-2026.md) — OrçaView: Ler com o OrçaCore lê a tela (PDF/DXF/DWG) e pergunta Ir para o OrçaCore / Criar .obra; PDF com todas as folhas lado a lado.

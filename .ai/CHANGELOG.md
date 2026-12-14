@@ -8,6 +8,21 @@
 
 ---
 
+## 2026-12-14 — Botão «Conectar IA» no OrçaCore desktop (TASK-317)
+
+- `routers/conectar_ia.py` (`/api/conectar-ia`, `/ligar`, `/desligar`) + `static/conectar_ia.js` (botão na tela inicial) + `services/mcp_orcacore/conexao.py`: sobe o MCP HTTP (TASK-316) numa thread com o usuário logado e o projeto padrão, abre `cloudflared tunnel --url` (baixado da release oficial com SHA-256 conferido, em `ferramentas/`) e mostra a URL do conector. Só com APP_MODE=desktop; imports de `mcp` só dentro das funções.
+- `.exe`: `build.bat` com `--collect-all mcp --collect-submodules services.mcp_orcacore`; workflow instala `requirements-mcp.txt`. `requirements.txt` (Render) sem mudança.
+- `criar_servidor(usuario=, projeto_padrao=)`.
+
+---
+
+## 2026-12-14 — MCP em HTTP para teste pelo túnel (TASK-316)
+
+- `python orcacore_mcp.py --http`: `services/mcp_orcacore/http.py` serve o MCP em `127.0.0.1:<porta>/mcp/<chave>` (JSON, sem sessão, host do túnel aceito); chave em `mcp_chave.txt` ao lado do banco; escrita ligada por padrão neste modo (`--sem-escrita`). Para o conector do claude.ai via `cloudflared tunnel --url`.
+- `usuario_do_ambiente`: banco sem a tabela `sessoes` dá a mensagem clara em vez de erro genérico.
+
+---
+
 ## 2026-12-12 — Agente de orçamento via MCP (TASK-312/313/314)
 
 - `orcacore_mcp.py` + `services/mcp_orcacore/`: servidor MCP local (stdio) sobre o código do OrçaCore; 9 ferramentas de leitura, 6 de escrita (só com `ORCACORE_MCP_ESCRITA=1`, lotes de 10 linhas, obra própria, histórico `mcp_historico` com desfazer), prompt `orcar_obra`.
