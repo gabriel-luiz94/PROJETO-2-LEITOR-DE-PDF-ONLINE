@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-14 — Agente MCP lê DWG/DXF pelo plugin do nanoCAD (TASK-323)
+
+- Fila `plugin_pedidos` (`services/pedidos_plugin.py`); rotas `GET /api/plugin/pedidos` (o plugin pega o próximo pedido do usuário; marca o plugin como conectado) e `POST /api/plugin/pedidos/{id}/resultado` (envelope `.obra` → obra nova do usuário, via `obras_arquivo.validar_importacao`; F congelado).
+- MCP: `ler_desenho_no_plugin(arquivo, nome, cercas, cadsuite, combinada, por_tracado)` (espera até ~50 s) e `ver_pedido_plugin`. Linhas F criadas/alteradas pelo agente nascem congeladas (como a tela).
+- Plugin 0.19.18: `Nucleo/PedidoAgente.cs`, `ClienteAplicacao.ProximoPedido/ResponderPedido`, `Plugin/AgentePedidos.cs` (consulta a cada 3 s, abre/ativa o DWG, manda `ORC_AGENTE_LER`), comando `ORC_AGENTE_LER` (mesmo `Ler` do ORC_LER com as opções do pedido; responde com `ObraArquivo.Envelope`).
+
+---
+
 ## 2026-12-14 — Agente MCP faz o vínculo da obra (TASK-322)
 
 - `analisar_vinculos` (via `vinculacao_regras.analisar` com a configuração do projeto: estado de cada cabo e de cada unidade de estrutura, regra, parâmetros recebidos, pendências), `vincular` (grava `vinculoEstruturas` no formato da tela: índice da linha, + k/100 para a k-ésima estrutura; substituir/acrescentar/remover; histórico/desfazer) e `vincular_automaticamente` (`pipeline._vincular`, só cabos sem vínculo; sem coordenadas não grava).

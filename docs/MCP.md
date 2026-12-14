@@ -56,7 +56,7 @@ ativos com os parâmetros preenchidos, avisos de vínculo e orçamento).
 
 Vínculo da obra (sempre): `analisar_vinculos` (cabos, pontas, estruturas O<n>/O<n>.<k>, regra, parâmetros recebidos, pendências).
 
-Escrita (com `ORCACORE_MCP_ESCRITA=1`): `vincular` (liga/desliga um cabo às estruturas; substituir, acrescentar, remover), `vincular_automaticamente` (pela geometria do desenho), `criar_obra` (obra nova sua, vazia ou cópia de outra, com até 10 linhas iniciais e o município/bairro), `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
+Escrita (com `ORCACORE_MCP_ESCRITA=1`): `ler_desenho_no_plugin` (o plugin do nanoCAD — aberto e conectado com o mesmo usuário — abre o DWG/DXF, lê com o leitor dele, com o identificador de cercas, e a leitura vira uma obra nova já vinculada; `ver_pedido_plugin` acompanha), `vincular` (liga/desliga um cabo às estruturas; substituir, acrescentar, remover), `vincular_automaticamente` (pela geometria do desenho), `criar_obra` (obra nova sua, vazia ou cópia de outra, com até 10 linhas iniciais e o município/bairro), `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
 e, **só para administradores**, `publicar_mudanca_base` (grava o ativo na base oficial, local + nuvem, exigindo a assinatura da prévia) e
 `desfazer_mudanca_base` (volta à versão anterior; de novo, refaz). Cada publicação vai para o registro de auditoria.
 Também só para administradores: `publicar_regra_vinculo` (exige a assinatura da prévia; recusa se a tabela mudou) e `desfazer_regra_vinculo`.

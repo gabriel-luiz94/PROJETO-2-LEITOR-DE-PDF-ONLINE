@@ -725,3 +725,48 @@ def catalogo(request: Request, projeto: str):
     from services.sync_service import get_merged_orcamento
     p = _projeto(projeto)
     return dict(montar_catalogo(get_merged_orcamento(_user_id(request)), p["nome"]), projeto=p)     # a base guarda o NOME do projeto
+
+
+# ── TASK-323: pedidos do agente (MCP) ao plugin — "leia este DWG com o leitor do plugin" ──
+class RespostaPedido(BaseModel):
+    ok: bool
+    mensagem: str = ""
+    obra: Optional[Dict[str, Any]] = None        # envelope .obra (leitor-obra) gerado pelo plugin
+    resumo: str = ""
+
+
+def _usuario_logado(request: Request) -> dict:
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("user_id"):
+        raise HTTPException(status_code=401, detail="Não autenticado.")
+    return user
+
+
+@router.get("/pedidos")
+def proximo_pedido(request: Request):
+    """O plugin consulta a cada poucos segundos: devolve o próximo pedido do usuário (e marca como 'lendo') ou null."""
+    from services import pedidos_plugin
+    user = _usuario_logado(request)
+    p = pedidos_plugin.proximo(user["user_id"])
+    return {"pedido": None if p is None else {"id": p["id"], "tipo": p["tipo"], "projeto": p["projeto"], **p["parametros"]}}
+
+
+@router.post("/pedidos/{pedido_id}/resultado")
+def resultado_pedido(pedido_id: int, corpo: RespostaPedido, request: Request):
+    """O plugin devolve a leitura: com ok e o envelope .obra, a obra é gravada como obra nova do usuário."""
+    from services import obras_arquivo, pedidos_plugin
+    user = _usuario_logado(request)
+    try:
+        pedido = pedidos_plugin.obter(pedido_id, user["user_id"])
+        if corpo.ok:
+            if not isinstance(corpo.obra, dict):
+                raise pedidos_plugin.ErroPedido("O plugin não mandou a obra lida.")
+            try:
+                gravada = pedidos_plugin.gravar_obra_do_plugin(user, pedido, corpo.obra)
+            except obras_arquivo.ErroArquivoObra as e:
+                pedidos_plugin.concluir(pedido_id, user["user_id"], {"mensagem": "A obra lida foi recusada: " + " ".join(e.mensagens)[:800]}, False)
+                raise HTTPException(status_code=400, detail=" ".join(e.mensagens))
+            return pedidos_plugin.concluir(pedido_id, user["user_id"], {**gravada, "mensagem": corpo.mensagem[:500], "resumo": corpo.resumo[:500]}, True)
+        return pedidos_plugin.concluir(pedido_id, user["user_id"], {"mensagem": (corpo.mensagem or "A leitura falhou no plugin.")[:800]}, False)
+    except pedidos_plugin.ErroPedido as e:
+        raise HTTPException(status_code=409, detail=str(e))

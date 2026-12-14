@@ -285,7 +285,7 @@ SEMPRE = {"listar_obras", "abrir_obra", "validar_obra", "calcular_orcamento", "d
            "comparar_com_icp", "decisoes_registradas", "registrar_aprendizado", "listar_aprendizados", "decidir_aprendizado",
            "buscar_na_base", "ler_ativo_base", "verificar_ativo", "propor_mudanca_base",                        # TASK-318
            "ler_regras_vinculo", "propor_regra_vinculo", "analisar_vinculos"}                                                        # TASK-319
-ESCRITA = {"criar_obra", "adicionar_linhas", "vincular", "vincular_automaticamente", "editar_linha", "remover_linhas", "lancar_cava", "desfazer", "exportar",
+ESCRITA = {"criar_obra", "adicionar_linhas", "vincular", "vincular_automaticamente", "ler_desenho_no_plugin", "ver_pedido_plugin", "editar_linha", "remover_linhas", "lancar_cava", "desfazer", "exportar",
            "publicar_mudanca_base", "desfazer_mudanca_base", "publicar_regra_vinculo", "desfazer_regra_vinculo"}
 
 

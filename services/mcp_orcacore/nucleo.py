@@ -509,6 +509,9 @@ def _linha_nova(tabela, operacao, ativo) -> dict:
     linha = {"operacao": op, "ativo": texto, "texto": "AGENTE (MCP)"}
     if tabela == "outros":
         linha["entidade"] = "0"
+    if op == "F":                                                          # fictício: congelada, fora do orçamento e da validação (como a tela)
+        linha["congelada"] = True
+        linha["_congeladaPorF"] = True
     return linha
 
 
@@ -597,6 +600,10 @@ def editar_linha(s: Sessao, obra: str, id_linha: str, ativo: str = None, operaca
     nova = _linha_nova(t, operacao if operacao is not None else antes["operacao"], ativo if ativo is not None else antes["ativo"])
     linha = dict(snap[t]["data"][i] or {})
     linha["operacao"], linha["ativo"] = nova["operacao"], nova["ativo"]
+    if nova["operacao"] == "F":
+        linha["congelada"] = linha["_congeladaPorF"] = True
+    elif linha.pop("_congeladaPorF", None):                                # deixou de ser F: descongela (só o que o F congelou)
+        linha.pop("congelada", None)
     snap[t]["data"][i] = linha
     _gravar(s, o, snap, f"editar {_id(t, i)}", fonte)
     return {"obra": o["id"], "linha": _id(t, i), "antes": antes, "depois": _linha_txt(linha)}
@@ -1283,3 +1290,58 @@ def vincular_automaticamente(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict
             "pendentes": {"cabos": [c["id"] for c in res["cabos"] if c["estado"] != "ok"],
                           "estruturas": [e["id"] for e in res["estruturas"] if e["estado"] in ("sem cabo", "incompleto", "erro")]},
             "desfazer": "desfazer(obra) volta ao vínculo anterior."}
+
+
+# ───────────────────────── leitura de DWG/DXF pelo plugin do nanoCAD (TASK-323) ─────────────────────────
+def _resumo_pedido(p) -> dict:
+    saida = {"pedido": p["id"], "estado": p["estado"], "arquivo": p["parametros"].get("arquivo"), "criado_em": p["criado_em"]}
+    r = p.get("resultado") or {}
+    if p["estado"] == "concluido":
+        saida.update({"obra": r.get("obra"), "nome": r.get("nome"), "cabos": r.get("cabos"), "outros": r.get("outros"), "resumo": r.get("resumo"),
+                      "proximo_passo": "analisar_vinculos(obra) e validar_obra(obra); corrigir o que faltar."})
+    elif p["estado"] == "erro":
+        saida["mensagem"] = r.get("mensagem")
+    else:
+        saida["proximo_passo"] = "O plugin ainda está lendo: chame ver_pedido_plugin(pedido) daqui a pouco."
+    return saida
+
+
+def _esperar(pedido_id, uid, espera) -> dict:
+    import time
+    from services import pedidos_plugin
+    fim = time.time() + max(0, min(int(espera or 0), 55))
+    while True:
+        p = pedidos_plugin.obter(pedido_id, uid)
+        if p["estado"] in ("concluido", "erro") or time.time() >= fim:
+            return p
+        time.sleep(1)
+
+
+def ler_desenho_no_plugin(s: Sessao, arquivo: str, nome: str = None, cercas: bool = True, cadsuite: bool = False,
+                          combinada: bool = False, por_tracado: bool = False, espera: int = 50) -> dict:
+    """Pede ao plugin do nanoCAD (aberto e conectado, mesmo usuário) que abra o DWG/DXF e leia com o leitor dele; a leitura vira uma obra nova."""
+    from services import pedidos_plugin
+    _exigir_escrita()
+    caminho = os.path.abspath(str(arquivo or "").strip().strip('"'))
+    if not caminho.lower().endswith((".dwg", ".dxf")):
+        raise ErroMCP("Informe o caminho de um arquivo .dwg ou .dxf deste computador.")
+    if not os.path.isfile(caminho):
+        raise ErroMCP(f"Arquivo não encontrado neste computador: {caminho}")
+    if not pedidos_plugin.plugin_ativo(s.uid):
+        raise ErroMCP("O plugin do nanoCAD não está conectado: abra o nanoCAD, carregue o plugin e conecte ao OrçaCore (ORC_CONECTAR) com o mesmo usuário.")
+    parametros = {"arquivo": caminho, "nome": (str(nome).strip()[:120] if nome else None), "cercas": bool(cercas), "cadsuite": bool(cadsuite),
+                  "combinada": bool(combinada and cadsuite), "por_tracado": bool(por_tracado and combinada and cadsuite)}
+    try:
+        p = pedidos_plugin.criar(s.uid, s.projeto, parametros)
+    except pedidos_plugin.ErroPedido as e:
+        raise ErroMCP(str(e))
+    s._ctx.clear()
+    return _resumo_pedido(_esperar(p["id"], s.uid, espera))
+
+
+def ver_pedido_plugin(s: Sessao, pedido: int, espera: int = 40) -> dict:
+    from services import pedidos_plugin
+    try:
+        return _resumo_pedido(_esperar(int(pedido), s.uid, espera))
+    except (pedidos_plugin.ErroPedido, ValueError) as e:
+        raise ErroMCP(str(e))

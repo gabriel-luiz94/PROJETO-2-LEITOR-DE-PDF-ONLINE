@@ -278,6 +278,18 @@ namespace OrcamentoNanoCAD.Nucleo
             return Chamar("GET", "/api/plugin/regras?projeto=" + Q(projeto), null);
         }
 
+        /// <summary>TASK-323: próximo pedido do agente para este usuário (null = nenhum).</summary>
+        public PedidoAgente ProximoPedido()
+        {
+            return PedidoAgente.De(Chamar("GET", "/api/plugin/pedidos", null));
+        }
+
+        /// <summary>TASK-323: devolve a leitura (ok + envelope .obra) ou o erro de um pedido do agente.</summary>
+        public void ResponderPedido(long id, JObj resposta)
+        {
+            Chamar("POST", "/api/plugin/pedidos/" + id.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/resultado", resposta);
+        }
+
         public JObj LerDxf(string projeto, string arquivo, IList<Ponto> regiao = null)
         {
             ITransporteArquivoHttp transporte = _http as ITransporteArquivoHttp;

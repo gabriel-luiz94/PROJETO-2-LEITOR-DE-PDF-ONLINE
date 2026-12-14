@@ -24,6 +24,11 @@ e os aprendizados aprovados do projeto. Cada seção começa com `## ` para pode
 - `decidir_aprendizado` (aprovar, rejeitar, arquivar) só quando o usuário pedir com as próprias palavras, para aquele aprendizado.
 - Se um aprendizado aprovado contradiz o manual do projeto, o aprendizado mais recente vale, mas avise o usuário da contradição.
 
+## Ler um desenho (DWG/DXF)
+- Sempre que houver o arquivo do desenho, ler com `ler_desenho_no_plugin(arquivo, nome, cercas=True)`: usa o leitor do plugin do nanoCAD (Pernambuco: identificador de cercas, CADSUITE), já com os vínculos pela geometria. Precisa do nanoCAD aberto com o plugin conectado (mesmo usuário); o plugin abre o desenho sozinho.
+- Se a resposta vier "lendo", chamar `ver_pedido_plugin(pedido)` até concluir. Depois: `validar_obra` + `analisar_vinculos` e corrigir só o que sobrar.
+- Montar à mão (`criar_obra` + `adicionar_linhas` + `vincular`) só quando não houver o arquivo (ex.: só um PDF).
+
 ## Vínculo cabo ↔ estrutura da obra
 - `analisar_vinculos` mostra cada cabo (pontas ligadas/precisas) e cada estrutura (regra, cabos ligados, parâmetros que recebe, erros). Estruturas: `O<n>` = 1ª da linha, `O<n>.<k>` = k-ésima (`9400D, N1, N4`: O3 = N1, O3.2 = N4).
 - Obra vinda do plugin/Leitor (com coordenadas): primeiro `vincular_automaticamente`; depois resolver o que sobrar à mão.

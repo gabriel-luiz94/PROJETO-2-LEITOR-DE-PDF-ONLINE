@@ -535,8 +535,8 @@ namespace Teigha.DatabaseServices
     }
     public sealed class ResultBuffer : global::Teigha.Runtime.DisposableWrapper, System.Collections.IEnumerable
     {
-        public ResultBuffer() { }
         public ResultBuffer(params global::Teigha.DatabaseServices.TypedValue[] values) { }
+        public ResultBuffer() { }
         public void Add(global::Teigha.DatabaseServices.TypedValue value) { throw null; }
         public global::Teigha.DatabaseServices.ResultBufferEnumerator GetEnumerator() { throw null; }
         public static bool operator ==(global::Teigha.DatabaseServices.ResultBuffer a, global::Teigha.DatabaseServices.ResultBuffer b) { throw null; }

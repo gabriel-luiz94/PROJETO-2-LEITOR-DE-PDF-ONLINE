@@ -33,6 +33,8 @@ namespace OrcamentoNanoCAD
             catch (System.Exception e) { Log("guias de notas: " + e.Message); }
             try { Sincronizador.Iniciar(); }
             catch (System.Exception e) { Msg("Ligação com a aplicação indisponível: " + e.Message); }
+            try { AgentePedidos.Iniciar(); }                                 // TASK-323: pedidos de leitura do agente do OrçaCore
+            catch (System.Exception e) { Log("pedidos do agente: " + e.Message); }
         }
 
         public void Terminate() { }
