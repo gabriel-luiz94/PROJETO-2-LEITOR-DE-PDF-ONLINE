@@ -1192,8 +1192,9 @@ O mapa coloca cada ponto na coordenada do desenho. Quando você **arrasta** um p
 ## Cava em rocha (24/11/2026)
 
 - No projeto que tem a tabela de cava em rocha (Pernambuco), aparece o botão **⛏ CAVA EM ROCHA** na barra, logo depois do **MAPA**.
-- O modal calcula a quantidade de **SDEMU3007II – CAVA EM ROCHA** como a aba CAVA_ROCHA da ICP: soma os **estais em solo** e os **postes de 9 m ou mais** instalados no orçamento do Resumo (mais o que você digitar em **Qtd extra**), multiplica pelo **índice da localidade**, **arredonda para cima** (inteiro; a ICP arredonda a 0,1 e trunca, por isso o resultado pode ficar 1 acima da aba) e não passa do total contado. Poste de 7 e 8 m não entra.
-- A localidade vem do **bairro** da obra (ou do município); dá para trocar digitando o nome. Localidade fora da tabela da ICP = 0 cavas.
+- O modal calcula a quantidade de **SDEMU3007II – CAVA EM ROCHA** como a aba CAVA_ROCHA da ICP: soma os **estais em solo** e os **postes de 9 m ou mais** instalados no orçamento do Resumo (mais o que você digitar em **Qtd extra**), multiplica pelo **índice do município**, **arredonda a 0,1 e trunca**, igual à ICP, e não passa do total contado. Poste de 7 e 8 m não entra. (11/12/2026: antes arredondava para cima.)
+- O município vem sempre dos **dados do projeto** (município da nota) e não se troca no modal. Município fora da tabela da ICP = 0 cavas; sem município, o modal pede para preenchê-lo.
+- **Montar Orçamento** avisa quando a ICP vai prever cavas em rocha (município da tabela e estais ou postes de 9 m ou mais) e a obra ainda não tem a linha CAVA_ROCHA em Outros: **OK** monta assim mesmo; **Cancelar** abre a CAVA EM ROCHA para calcular.
 - **Lançar em Outros** escreve a linha `6-CAVA_ROCHA` (substitui a de um cálculo anterior; Ctrl+Z desfaz). Com 0 cavas, só apaga a anterior.
 - Se a base do projeto não tem o ativo CAVA_ROCHA, o modal avisa antes de lançar.
 

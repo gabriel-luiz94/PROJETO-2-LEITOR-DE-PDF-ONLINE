@@ -1,9 +1,9 @@
 /*
- * cava_rocha.js (TASK-248 + TASK-265) — cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
+ * cava_rocha.js (TASK-248 + TASK-311) — cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com o MESMO arredondamento da ICP.
  * MESMA função de services/cava_rocha.py (paridade testada em tests/test_cava_rocha_248.py). A parte de cálculo não usa DOM;
  * o modal (abrirModal) só existe no navegador.
  *   F     = estais em solo + postes de 9 m para cima (os códigos de `contagem`, na instalação da ODI)
- *   cavas = F × índice arredondado para cima (inteiro), no máximo F   (a ICP arredonda a 0,1 e trunca; aqui é para cima, por pedido)
+ *   cavas = ARREDMULTB(MARRED(F × índice; 0,1); 1), no máximo F   (igual à ICP; localidade = município da obra nos dados do projeto)
  */
 (function (raiz) {
     'use strict';
@@ -44,9 +44,9 @@
     /** Arredonda para cima (inteiro), sobre o número com 15 algarismos. */
     const ceil1 = x => comoNumero(inteiroEscalado(x, 0, 'teto'), 0);
 
-    /** Quantidade de cavas em rocha de UMA localidade (linha da aba): F × índice para cima, no máximo F. */
+    /** Quantidade de cavas em rocha de UMA localidade (linha da aba), como a ICP: F × índice arredondado a 0,1 e truncado, no máximo F. */
     function cavas(postesEstais, indice) {
-        const f = postesEstais, g = ceil1(f * indice);
+        const f = postesEstais, g = floor1(mround(f * indice, 0.1));
         return g > f ? f : g;
     }
 
@@ -64,15 +64,16 @@
     const norm = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim().replace(/\s+/g, ' ').replace(/_/g, ' ');
     const tabelaDe = dados => ((dados && dados.localidades) || []).map(l => [l.localidade, Number(l.indice)]);
 
-    /** Localidade da obra → {localidade, indice, relacao, origem}: pelo bairro; senão pelo município. localidade '' = fora da tabela. */
+    const semSufixo = t => norm(t).replace(/\s*\([^)]*\)\s*$/, '').trim();          // «PALMARES (PAL)» → «PALMARES»
+    /** TASK-311: localidade pelo MUNICÍPIO dos dados do projeto → {localidade, indice, relacao, origem}. localidade '' = fora da tabela (ou sem município). */
     function resolverLocalidade(obra, dados) {
         obra = obra || {};
-        const locs = (dados && dados.localidades) || [];
-        for (const [campo, rotulo] of [['bairro', 'bairro'], ['municipio', 'município']]) {
-            const alvo = norm(obra[campo]);
-            if (!alvo) continue;
-            const l = locs.find(x => norm(x.localidade) === alvo);
-            if (l) return { localidade: l.localidade, indice: l.indice, relacao: l.relacao || '', origem: `${rotulo} ${obra[campo]}` };
+        const locs = (dados && dados.localidades) || [], alvo = norm(obra.municipio);
+        if (alvo) {
+            for (const comparar of [norm, semSufixo]) {
+                const l = locs.find(x => comparar(x.localidade) === alvo);
+                if (l) return { localidade: l.localidade, indice: l.indice, relacao: l.relacao || '', origem: `município ${obra.municipio}` };
+            }
         }
         return { localidade: '', indice: null, relacao: '', origem: '' };
     }
@@ -102,6 +103,14 @@
         return { qtd, descricao };
     }
 
+    /** TASK-311: cavas que a ICP vai prever para esta obra: {localidade, f, cavas}. Sem município da tabela → cavas 0. */
+    function cavasPrevistas(obra, resultado, dados) {
+        const loc = resolverLocalidade(obra, dados);
+        if (!loc.localidade) return { localidade: '', f: 0, cavas: 0 };
+        const r = calcular(loc.localidade, qtdDoResultado(resultado, dados).qtd, tabelaDe(dados), dados.contagem);
+        return { localidade: loc.localidade, f: r.f, cavas: r.cavas };
+    }
+
     // ── modal (só no navegador) ───────────────────────────────────────────────────────────────
     const DESCRICAO_PADRAO = { SDEMU3002II: 'INSTALAR ESTAI EM SOLO', SDEMU1004II: 'INSTALAR POSTE DE 9 A 14 M', SDEMU1005II: 'INSTALAR POSTE DE 14 M OU MAIS' };
     /**
@@ -127,10 +136,10 @@
 
         const fmt = (v, c) => Number(v).toLocaleString('pt-BR', { minimumFractionDigits: c, maximumFractionDigits: c });
         const fmtInd = v => Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
-        const auto = resolverLocalidade(opts.obra, dados);
-        const lista = el('datalist', { id: 'cava-localidades' }, (dados.localidades || []).map(l => el('option', { value: l.localidade, text: `índice ${fmtInd(l.indice)}${l.relacao ? ' · ' + l.relacao : ''}${l.utd ? ' · UTD ' + l.utd : ''}` })));
-        const inpLoc = el('input', { id: 'cava-localidade', list: 'cava-localidades', 'aria-label': 'Localidade da obra', autocomplete: 'off', placeholder: 'digite para buscar…', value: auto.localidade || '',
-            style: 'padding:4px 6px;min-width:240px;background:#1c1f26;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;' });
+        // TASK-311: a localidade é SEMPRE o município da nota (dados do projeto); não se escolhe aqui
+        const auto = resolverLocalidade(opts.obra, dados), municipio = String((opts.obra && opts.obra.municipio) || '').trim();
+        const inpLoc = el('input', { id: 'cava-localidade', readonly: 'readonly', 'aria-label': 'Município da obra (dados do projeto)', value: municipio,
+            placeholder: 'sem município nos dados do projeto', style: 'padding:4px 6px;min-width:240px;background:#161b22;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;' });
         const infoLoc = el('span', { id: 'cava-localidade-info', style: 'color:#8b949e;' });
         const aviso = el('p', { id: 'cava-aviso', role: 'status', style: 'margin:0;color:#d29922;min-height:1em;' });
         const avisoBase = dados.ativo_na_base === false
@@ -161,29 +170,28 @@
             });
         }
         function recalcular() {
-            const loc = localidadePorNome(inpLoc.value, dados);
+            const loc = auto.localidade ? localidadePorNome(auto.localidade, dados) : null;
             const soma = {};
             (dados.contagem || []).forEach(c => { soma[c] = (qtd[c] || 0) + (Number(extra[c]) || 0); });
             corpo.querySelectorAll('tr[data-codigo]').forEach(tr => { tr.querySelector('.cava-total').textContent = fmt(soma[tr.dataset.codigo] || 0, 2); });
             if (loc) {
-                infoLoc.textContent = `Localidade ${loc.localidade} → índice ${fmtInd(loc.indice)}` + (loc.relacao ? ` (${loc.relacao})` : '') + (loc.localidade === auto.localidade && auto.origem ? ` · pelo ${auto.origem}` : ' · escolhida aqui');
+                infoLoc.textContent = `Localidade ${loc.localidade} → índice ${fmtInd(loc.indice)}` + (loc.relacao ? ` (${loc.relacao})` : '') + ' · pelo município dos dados do projeto';
                 infoLoc.style.color = '#8b949e';
             } else {
-                infoLoc.textContent = inpLoc.value.trim() ? 'Esta localidade não tem cava em rocha na ICP: quantidade 0.' : 'Informe o bairro/localidade da obra (sem localidade da tabela, a quantidade é 0).';
+                infoLoc.textContent = municipio ? `O município ${municipio} não tem cava em rocha na ICP: quantidade 0.` : 'Informe o município nos dados do projeto (sem município, a quantidade é 0).';
                 infoLoc.style.color = '#d29922';
             }
             atual = calcular(loc ? loc.localidade : '', soma, tabelaDe(dados), dados.contagem);
             linha = linhaParaOutros(atual.cavas, dados);
             conta.textContent = '';
-            const bruto = loc ? atual.f * Number(loc.indice) : 0, teto = loc ? ceil1(bruto) : 0;
-            conta.append(
+            const bruto = loc ? atual.f * Number(loc.indice) : 0, dec = loc ? mround(bruto, 0.1) : 0, trunc = loc ? floor1(dec) : 0;
+            conta.append(...[
                 el('div', {}, ['F (estais em solo + postes de 9 m ou mais) = ', el('strong', { id: 'cava-f', text: fmt(atual.f, 2) })]),
-                loc ? el('div', {}, [`F × índice = ${fmt(atual.f, 2)} × ${fmtInd(loc.indice)} = ${fmt(bruto, 4)} → arredondado para cima = ${fmt(teto, 0)}` + (teto > atual.f ? ` → limitado a F = ${fmt(atual.f, 2)}` : '')]) : null,
+                loc ? el('div', {}, [`F × índice = ${fmt(atual.f, 2)} × ${fmtInd(loc.indice)} = ${fmt(bruto, 4)} → arredondado a 0,1 = ${fmt(dec, 1)} → truncado = ${fmt(trunc, 0)}` + (trunc > atual.f ? ` → limitado a F = ${fmt(atual.f, 2)}` : '')]) : null,
                 el('div', {}, ['Cavas em rocha (', el('code', { text: dados.servico || '' }), '): ', el('strong', { id: 'cava-qtd', text: fmt(atual.cavas, 0) }),
                     ' → ', linha ? el('code', { id: 'cava-linha', text: linha }) : el('span', { id: 'cava-linha', text: 'nada a lançar (remove a linha anterior, se houver)', style: 'color:#8b949e;' })])
-            );
+            ].filter(Boolean));                                   // sem localidade: sem a linha da conta (antes aparecia «null»)
         }
-        inpLoc.oninput = recalcular;
         btnLancar.onclick = () => {
             if (dados.ativo_na_base === false && linha && !raiz.confirm(`A base deste projeto não tem o ativo ${dados.ativo}. Lançar mesmo assim?`)) return;
             aviso.textContent = opts.lancar(linha, dados) || '';
@@ -191,8 +199,8 @@
 
         caixa.append(
             el('h3', { id: 'cava-titulo', text: 'Cava em rocha', style: 'margin:0;' }),
-            el('p', { style: 'margin:0;color:#8b949e;line-height:1.4;', text: `Estimativa de cavas em rocha (${dados.servico || ''}) pela localidade, pela aba CAVA_ROCHA da ICP: índice da localidade × (estais em solo + postes de 9 m ou mais instalados), arredondado para cima (no máximo o total de estais e postes). A Qtd ODI vem do orçamento do Resumo; a Qtd extra é digitada aqui.` }),
-            el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [el('label', { for: 'cava-localidade', text: 'Localidade:' }), inpLoc, lista, infoLoc]),
+            el('p', { style: 'margin:0;color:#8b949e;line-height:1.4;', text: `Cavas em rocha (${dados.servico || ''}) como na aba CAVA_ROCHA da ICP: índice do município × (estais em solo + postes de 9 m ou mais instalados), arredondado a 0,1 e truncado (no máximo o total de estais e postes). O município vem dos dados do projeto. A Qtd ODI vem do orçamento do Resumo; a Qtd extra é digitada aqui.` }),
+            el('div', { style: 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [el('label', { for: 'cava-localidade', text: 'Município:' }), inpLoc, infoLoc]),
             avisoBase, aviso,
             el('div', { style: 'border:1px solid #30363d;border-radius:6px;overflow:auto;' }, [tabela]),
             el('div', {}, [el('h4', { text: 'Resultado', style: 'margin:0 0 4px;' }), conta]),
@@ -202,7 +210,7 @@
         doc.body.appendChild(fundo);
         aviso.textContent = 'Calculando o orçamento do Resumo…';
         desenharTabela(); recalcular();
-        inpLoc.focus();
+        btnLancar.focus();
         Promise.resolve(opts.obterResultado()).then(r => {
             if (!doc.body.contains(fundo)) return;
             if (r && r.erro) { aviso.textContent = r.erro + ' A Qtd ODI ficou 0.'; return; }
@@ -214,7 +222,7 @@
         return { fechar };
     }
 
-    const api = { calcular, cavas, mround, floor1, ceil1, resolverLocalidade, localidadePorNome, ehLinhaCava, linhaParaOutros, qtdDoResultado, tabelaDe, abrirModal };
+    const api = { calcular, cavas, mround, floor1, ceil1, resolverLocalidade, localidadePorNome, ehLinhaCava, linhaParaOutros, qtdDoResultado, tabelaDe, cavasPrevistas, abrirModal };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else raiz.CavaRocha = api;
 })(typeof window !== 'undefined' ? window : globalThis);

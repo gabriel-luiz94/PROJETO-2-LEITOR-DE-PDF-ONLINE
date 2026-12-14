@@ -3359,6 +3359,26 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
     document.getElementById('btn-cava-rocha')?.addEventListener('click', abrirCavaRocha);
+    /** TASK-311: no Montar Orçamento do projeto que tem a parte `cava_rocha`, avisa quando a ICP vai prever cavas em rocha
+     *  (município da tabela × estais e postes de 9 m ou mais) e a obra não tem a linha CAVA_ROCHA em Outros. true = seguir com o cálculo. */
+    async function checarCavaAntesDeMontar(cabos, outros, projeto) {
+        try {
+            const dados = await _dadosCava(projeto);
+            if (!dados || !dados.formato || !window.CavaRocha) return true;
+            if ((outros || []).some(o => CavaRocha.ehLinhaCava(o.ativo, dados))) return true;
+            const obra = window.ObraParams ? ObraParams.obraDoProjeto() : {};
+            if (!CavaRocha.resolverLocalidade(obra, dados).localidade) return true;          // município fora da tabela (ou sem município): a ICP não prevê cava
+            const r = await fetch('/api/orcamento/calcular', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cabos, outros, projeto, obra }) });
+            if (!r.ok) return true;
+            const prev = CavaRocha.cavasPrevistas(obra, (await r.json().catch(() => ({}))).resultado, dados);
+            if (!prev.cavas) return true;
+            const seguir = window.confirm(`Cava em rocha não calculada: pela ICP, o município ${obra.municipio} (${prev.localidade}) prevê ${prev.cavas} cava(s) em rocha `
+                + `(${prev.f} estais e postes de 9 m ou mais), e a obra não tem a linha ${dados.ativo} em Outros.\n\n`
+                + 'OK = montar o orçamento mesmo assim\nCancelar = abrir a CAVA EM ROCHA para calcular');
+            if (!seguir) abrirCavaRocha();
+            return seguir;
+        } catch (e) { return true; }                                                          // a checagem nunca impede o cálculo por erro dela
+    }
     document.getElementById('select-projeto')?.addEventListener('change', atualizarBotaoCava);
     atualizarBotaoCava();
     setTimeout(atualizarBotaoCava, 1500);
@@ -6895,6 +6915,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     showToast('A obra aberta mudou. Clique em Montar Orçamento para calcular a obra atual.');
                     return;
                 }
+                if (!(await checarCavaAntesDeMontar(payloadCabos, payloadOutros, projVal))) return;     // TASK-311
 
                 const idLocalizacao = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
                 const linhas = new WeakMap();

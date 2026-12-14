@@ -1,11 +1,10 @@
 """
-services/cava_rocha.py — TASK-248 (+ TASK-265): cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com arredondamento PARA CIMA.
+services/cava_rocha.py — TASK-248 (+ TASK-311): cava em rocha (SDEMU3007II) pela aba CAVA_ROCHA da ICP, com o MESMO arredondamento da ICP.
 
 A parte `cava_rocha` do pacote do projeto traz os dados (ativo, serviço, códigos contados e o índice de cada localidade).
     F     = estais em solo + postes de 9 m para cima (os códigos de `contagem`, nos serviços de instalação da ODI)
-    cavas = F × índice arredondado PARA CIMA (inteiro), limitado a F
-A aba da ICP arredonda a 0,1 e depois trunca (ARREDMULTB(MARRED(F × índice; 0,1); 1)); o pedido (TASK-265) é arredondar para cima, então este
-cálculo NÃO dá mais o mesmo número da ICP quando F × índice não é inteiro (o anexo da TASK-248 guarda a conta original).
+    cavas = ARREDMULTB(MARRED(F × índice; 0,1); 1), limitado a F — igual à aba da ICP (a TASK-265 arredondava para cima; a TASK-311 voltou à ICP)
+A localidade é o MUNICÍPIO da obra (dados do projeto), comparado com a coluna A da aba (o sufixo «(PAL)», «(FLO)»… é ignorado).
 Localidade fora da tabela → 0. static/cava_rocha.js tem a mesma função (paridade testada em tests/test_cava_rocha_248.py).
 """
 import re
@@ -37,9 +36,9 @@ def ceil1(x):
 
 
 def cavas(postes_estais, indice):
-    """Quantidade de cavas em rocha de UMA localidade (linha da aba): F × índice para cima, no máximo F."""
+    """Quantidade de cavas em rocha de UMA localidade (linha da aba), como a ICP: F × índice arredondado a 0,1 e truncado, no máximo F."""
     f = postes_estais
-    g = ceil1(f * indice)
+    g = floor1(mround(f * indice, 0.1))
     return f if g > f else g
 
 
@@ -97,17 +96,25 @@ def _norm(t) -> str:
     return normalizar(t).replace("_", " ")
 
 
+_RE_SUFIXO = re.compile(r"\s*\([^)]*\)\s*$")
+
+
+def _sem_sufixo(t) -> str:
+    """«PALMARES (PAL)» → «PALMARES» (já normalizado)."""
+    return _RE_SUFIXO.sub("", _norm(t)).strip()
+
+
 def resolver_localidade(obra, dados) -> dict:
-    """Localidade da obra → {localidade, indice, relacao, origem}: pelo bairro; senão pelo município. localidade '' = fora da tabela."""
+    """TASK-311: localidade da obra pelo MUNICÍPIO dos dados do projeto → {localidade, indice, relacao, origem}. localidade '' = fora da tabela
+    (ou município não informado). O bairro não entra: a ICP calcula pelo município da nota."""
     obra = obra or {}
     locs = (dados or {}).get("localidades") or []
-    for campo, rotulo in (("bairro", "bairro"), ("municipio", "município")):
-        alvo = _norm(obra.get(campo))
-        if not alvo:
-            continue
-        for l in locs:
-            if _norm(l.get("localidade")) == alvo:
-                return {"localidade": l["localidade"], "indice": l["indice"], "relacao": l.get("relacao") or "", "origem": f"{rotulo} {obra.get(campo)}"}
+    alvo = _norm(obra.get("municipio"))
+    if alvo:
+        for comparar in (_norm, _sem_sufixo):                     # exato primeiro; depois sem o sufixo «(PAL)»
+            for l in locs:
+                if comparar(l.get("localidade")) == alvo:
+                    return {"localidade": l["localidade"], "indice": l["indice"], "relacao": l.get("relacao") or "", "origem": f"município {obra.get('municipio')}"}
     return {"localidade": "", "indice": None, "relacao": "", "origem": ""}
 
 
