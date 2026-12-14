@@ -1144,3 +1144,142 @@ def _auditar_cfg(s: Sessao, acao, detalhe):
                detalhe + " (via agente MCP)")
     except Exception:                                                       # noqa: BLE001
         logger.warning("Não foi possível auditar %s", acao)
+
+
+# ───────────────────────── vínculo cabo ↔ estrutura da obra (TASK-322) ─────────────────────────
+ESTADOS_VINCULO = {"k": "sem cabo", "pu": "incompleto", "gr": "ok", "rd": "erro"}
+LIMITE_VINCULO = 10
+
+
+def _id_unidade_txt(id_) -> str:
+    from services.vinculacao_regras import linha_de, slot_de
+    return f"O{linha_de(id_) + 1}" + (f".{slot_de(id_) + 1}" if slot_de(id_) else "")
+
+
+def _unidade(txt, outros):
+    """'O3' → 1ª estrutura da linha 3; 'O3.2' → a 2ª (ex.: `9400D, N1, N4`: O3 = N1, O3.2 = N4)."""
+    from services.autonomo.vinculacao import codigo_estrutura, codigos_estrutura
+    from services.vinculacao_regras import estruturas_disponiveis, id_unidade
+    m = re.fullmatch(r"\s*[Oo]\s*(\d+)(?:\.(\d+))?\s*", str(txt or ""))
+    if not m or int(m.group(1)) < 1 or (m.group(2) and int(m.group(2)) < 1):
+        raise ErroMCP(f"Estrutura '{txt}' inválida: use O<n> (1ª estrutura da linha) ou O<n>.<k> (k-ésima estrutura da linha).")
+    id_ = id_unidade(int(m.group(1)) - 1, int(m.group(2) or 1) - 1)
+    if id_ not in estruturas_disponiveis(outros, lambda a, row=None: codigo_estrutura(a), codigos_estrutura):
+        raise ErroMCP(f"{txt} não é uma estrutura que recebe cabo (linha inexistente, de retirada, congelada, ou a linha não tem tantas estruturas).")
+    return id_
+
+
+def _analise(s: Sessao, snap, fonte: Fonte) -> dict:
+    from services.autonomo.montagem import prefixo_cabo
+    from services.autonomo.pipeline import _cfg_vinculo
+    from services.autonomo.vinculacao import codigo_estrutura, codigos_estrutura
+    from services.vinculacao_regras import analisar
+    cabos, outros = snap["cabos"]["data"], snap["outros"]["data"]
+    return analisar(cabos, outros, _cfg_vinculo(_ctx(s, fonte)), prefixo_cabo, codigo_estrutura, codigos_estrutura)
+
+
+def _resumo_vinculos(snap, a, so_cabos=None, so_ests=None) -> dict:
+    cabos, outros = snap["cabos"]["data"], snap["outros"]["data"]
+    lig = {}
+    for ic, c in enumerate(cabos):
+        for ie in (c or {}).get("vinculoEstruturas") or []:
+            lig.setdefault(ie, []).append(_id("cabos", ic))
+    lista_c = []
+    for ic, r in sorted(a["cabos"].items()):
+        if so_cabos is not None and ic not in so_cabos:
+            continue
+        lista_c.append({"id": _id("cabos", ic), "ativo": cabos[ic].get("ativo"), "operacao": cabos[ic].get("operacao"), "codigo": r["codigo"],
+                        "estado": ESTADOS_VINCULO.get(r["estado"], r["estado"]), "pontas": f"{r['tem']}/{r['precisa']}",
+                        "liga_em": [_id_unidade_txt(x) for x in (cabos[ic].get("vinculoEstruturas") or [])],
+                        **({"erros": r["erros"]} if r["erros"] else {})})
+    lista_e = []
+    for ie, r in sorted(a["estruturas"].items()):
+        if so_ests is not None and ie not in so_ests:
+            continue
+        from services.vinculacao_regras import linha_de
+        item = {"id": _id_unidade_txt(ie), "linha": outros[linha_de(ie)].get("ativo"), "estrutura": r["codigo"],
+                "regra_vinculo": (r["regra"] + 1) if r["regra"] is not None else None, "estado": ESTADOS_VINCULO.get(r["estado"], r["estado"]),
+                "cabos": lig.get(ie, [])}
+        if r["ocupa"]:
+            item["cabos_ligados"] = f"{r['tem']}/{r['precisa'] if r['precisa'] is not None else '-'}"
+        else:
+            item["le_do_poste"] = r.get("le_do_poste")
+        params = r["parametros"] or ({r["parametro"]: r["valor_cabo"]} if r["valor_cabo"] and r["parametro"] else None)
+        if params:
+            item["parametros_recebidos"] = params
+        for k in ("erros", "avisos", "avisos_vinculo"):
+            if r.get(k):
+                item[k] = r[k]
+        if r.get("define_faltou"):
+            item["define_faltou"] = r["define_faltou"]
+        lista_e.append(item)
+    return {"cabos": lista_c, "estruturas": lista_e}
+
+
+def analisar_vinculos(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict:
+    """Situação do vínculo da obra: cada cabo (pontas ligadas/precisas e em quais estruturas) e cada estrutura (regra, cabos, parâmetros
+    que recebe, erros). Estruturas: O<n> = 1ª da linha, O<n>.<k> = k-ésima (ex.: `9400D, N1, N4`)."""
+    o = _obra(s, obra, fonte)
+    snap = _snap(o)
+    a = _analise(s, snap, fonte)
+    r = _resumo_vinculos(snap, a)
+    pend_c = [c["id"] for c in r["cabos"] if c["estado"] != "ok"]
+    pend_e = [e["id"] for e in r["estruturas"] if e["estado"] in ("sem cabo", "incompleto", "erro")]
+    return {"obra": o["id"], **r, "pendentes": {"cabos": pend_c, "estruturas": pend_e},
+            "dica": "vincular(obra, cabo, estruturas) liga um cabo às estruturas das pontas (um vão: as 2 estruturas dos postes das pontas); "
+                    "vincular_automaticamente usa a geometria do desenho quando a obra veio do plugin/Leitor."}
+
+
+def vincular(s: Sessao, obra: str, cabo: str, estruturas: list, modo: str = "substituir", fonte: Fonte = FONTE) -> dict:
+    """Liga (`substituir` ou `acrescentar`) ou desliga (`remover`) o cabo C<n> às estruturas O<n>/O<n>.<k>. Grava com desfazer."""
+    from services.vinculacao_regras import linha_de
+    modo = str(modo or "substituir").strip().lower()
+    if modo not in ("substituir", "acrescentar", "remover"):
+        raise ErroMCP("modo: substituir, acrescentar ou remover.")
+    t, ic = _local(cabo)
+    if t != "cabos":
+        raise ErroMCP("O cabo é uma linha C<n> (tabela Cabos).")
+    if not isinstance(estruturas, list) or (not estruturas and modo != "substituir") or len(estruturas) > LIMITE_VINCULO:
+        raise ErroMCP(f"Informe as estruturas (lista de O<n>, até {LIMITE_VINCULO}); lista vazia só com modo substituir (desliga tudo).")
+    o, snap = _obra_para_escrita(s, obra, fonte)
+    cabos, outros = snap["cabos"]["data"], snap["outros"]["data"]
+    if ic >= len(cabos) or not str((cabos[ic] or {}).get("ativo") or "").strip():
+        raise ErroMCP(f"{cabo} não existe nesta obra (veja abrir_obra).")
+    ids = []
+    for e in estruturas:
+        u = _unidade(e, outros)
+        if u not in ids:
+            ids.append(u)
+    atuais = list(cabos[ic].get("vinculoEstruturas") or [])
+    if modo == "substituir":
+        novos = ids
+    elif modo == "acrescentar":
+        novos = atuais + [u for u in ids if u not in atuais]
+    else:
+        novos = [u for u in atuais if u not in ids]
+    antes_txt = [_id_unidade_txt(x) for x in atuais]
+    cabos[ic]["vinculoEstruturas"] = novos
+    _gravar(s, o, snap, f"vincular {cabo}: {antes_txt} → {[_id_unidade_txt(x) for x in novos]}", fonte)
+    a = _analise(s, snap, fonte)
+    afetadas = set(novos) | set(atuais)
+    r = _resumo_vinculos(snap, a, so_cabos={ic}, so_ests=afetadas)
+    return {"obra": o["id"], "cabo": _id("cabos", ic), "antes": antes_txt, "depois": [_id_unidade_txt(x) for x in novos], **r,
+            "desfazer": "desfazer(obra) volta ao vínculo anterior."}
+
+
+def vincular_automaticamente(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict:
+    """Roda o vínculo automático do projeto (geometria do desenho: cabos e postes com coordenadas) só nos cabos ainda sem vínculo. Grava com desfazer."""
+    from services.autonomo.pipeline import _vincular
+    o, snap = _obra_para_escrita(s, obra, fonte)
+    cabos, outros = snap["cabos"]["data"], snap["outros"]["data"]
+    r = _vincular(_ctx(s, fonte), cabos, outros)
+    if not r["vinculados"]:
+        return {"obra": o["id"], **r, "gravado": False,
+                "obs": "Nada vinculado: a obra não tem coordenadas (criada à mão ou pelo agente) ou os cabos já estavam vinculados. Use vincular."}
+    _gravar(s, o, snap, f"vínculo automático: {r['vinculados']} ligação(ões)", fonte)
+    a = _analise(s, snap, fonte)
+    res = _resumo_vinculos(snap, a)
+    return {"obra": o["id"], **r, "gravado": True,
+            "pendentes": {"cabos": [c["id"] for c in res["cabos"] if c["estado"] != "ok"],
+                          "estruturas": [e["id"] for e in res["estruturas"] if e["estado"] in ("sem cabo", "incompleto", "erro")]},
+            "desfazer": "desfazer(obra) volta ao vínculo anterior."}

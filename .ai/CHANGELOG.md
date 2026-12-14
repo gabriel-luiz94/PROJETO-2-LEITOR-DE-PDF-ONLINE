@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-12-14 — Agente MCP faz o vínculo da obra (TASK-322)
+
+- `analisar_vinculos` (via `vinculacao_regras.analisar` com a configuração do projeto: estado de cada cabo e de cada unidade de estrutura, regra, parâmetros recebidos, pendências), `vincular` (grava `vinculoEstruturas` no formato da tela: índice da linha, + k/100 para a k-ésima estrutura; substituir/acrescentar/remover; histórico/desfazer) e `vincular_automaticamente` (`pipeline._vincular`, só cabos sem vínculo; sem coordenadas não grava).
+- Manual comum: seções de vínculo e de análise/sugestões.
+
+---
+
 ## 2026-12-14 — Agente MCP cria obra (TASK-320)
 
 - `criar_obra(nome, copiar_de, linhas, municipio, bairro)` (escrita): obra nova do usuário no projeto, vazia ou cópia das tabelas de outra (modelo recusado), até 10 linhas iniciais, `projeto_trabalho.sap` com município/bairro, nome sem repetir (" (2)"). Não mexe em nenhuma obra existente.

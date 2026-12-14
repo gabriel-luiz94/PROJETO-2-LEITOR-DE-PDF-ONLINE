@@ -13,7 +13,7 @@ from services.mcp_orcacore.nucleo import ErroMCP, Sessao
 
 INSTRUCOES = (
     "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas(). "
-    "Fluxo: listar_obras → abrir_obra → validar_obra → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
+    "Fluxo: listar_obras → abrir_obra → validar_obra → analisar_vinculos (vincular o que faltar) → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
     "calcular_orcamento → comparar_com_icp → classificar cada diferença em explicada (decisão registrada), corrigível ou dúvida → "
     "perguntar as dúvidas ao usuário → exportar → registrar_aprendizado com cada decisão nova do usuário (proposta; só vale depois de aprovada). "
     "Nunca invente código de material; nunca aprove um aprendizado sem o usuário pedir; pare e pergunte quando o manual mandar. "
@@ -161,6 +161,13 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         """aprovar ou rejeitar uma proposta; arquivar um aprovado que deixou de valer. SÓ quando o usuário pedir, para este aprendizado."""
         return _chamar(lambda: nucleo.decidir_aprendizado(sessao(projeto), id_aprendizado, decisao, motivo))
 
+    # ── vínculo cabo ↔ estrutura da obra (TASK-322) ──
+    @app.tool(annotations=leitura)
+    def analisar_vinculos(obra: str, projeto: str = None) -> dict:
+        """Situação do vínculo da obra: cabos (pontas ligadas/precisas, em quais estruturas) e estruturas (regra, cabos, parâmetros recebidos, erros).
+        Estruturas: O<n> = 1ª da linha, O<n>.<k> = k-ésima (ex.: '9400D, N1, N4' → O3 = N1, O3.2 = N4)."""
+        return _chamar(lambda: nucleo.analisar_vinculos(sessao(projeto), obra, fonte=fonte))
+
     # ── base de orçamento (TASK-318): ler, conferir e propor sempre; publicar só com escrita + admin ──
     @app.tool(annotations=leitura)
     def buscar_na_base(texto: str, limite: int = 30, projeto: str = None) -> dict:
@@ -209,6 +216,16 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         def adicionar_linhas(obra: str, tabela: str, linhas: list[dict], projeto: str = None) -> dict:
             """Acrescenta até 10 linhas [{operacao, ativo}] no fim de 'cabos' ou 'outros'. Guarda a versão anterior (desfazer)."""
             return _chamar(lambda: nucleo.adicionar_linhas(sessao(projeto), obra, tabela, linhas, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def vincular(obra: str, cabo: str, estruturas: list[str], modo: str = "substituir", projeto: str = None) -> dict:
+            """Liga o cabo C<n> às estruturas O<n>/O<n>.<k> (modo substituir | acrescentar) ou desliga (remover). Um vão liga nas estruturas dos 2 postes das pontas."""
+            return _chamar(lambda: nucleo.vincular(sessao(projeto), obra, cabo, estruturas, modo, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def vincular_automaticamente(obra: str, projeto: str = None) -> dict:
+            """Vínculo automático do projeto pela geometria do desenho (obra vinda do plugin/Leitor), só nos cabos ainda sem vínculo."""
+            return _chamar(lambda: nucleo.vincular_automaticamente(sessao(projeto), obra, fonte=fonte))
 
         @app.tool(annotations=escrita)
         def editar_linha(obra: str, id_linha: str, ativo: str = None, operacao: str = None, projeto: str = None) -> dict:
