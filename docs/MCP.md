@@ -80,6 +80,19 @@ o usuário aprova (`decidir_aprendizado`) ela entra em `decisoes_registradas` e 
 O servidor publica o prompt `orcar_obra(obra, municipio, caminho_icp, pasta)`: o agente segue o fluxo inteiro (validar → corrigir o mecânico →
 cava → calcular → comparar com a ICP → classificar as diferenças → perguntar as dúvidas → exportar) e para nas dúvidas.
 
+## Botão «Conectar IA» (OrçaCore instalado) — TASK-317
+
+No OrçaCore desktop, a tela inicial tem o botão **Conectar IA**. Ele faz os passos abaixo sozinho, sem Python nem Prompt de Comando:
+1. escolha o **projeto padrão** e se a IA **pode alterar obras** (vem marcado) e clique em **Ligar**;
+2. o OrçaCore sobe o servidor MCP só em `127.0.0.1`, com o **usuário logado**, e abre o túnel rápido da Cloudflare. Na primeira vez ele baixa o
+   `cloudflared` da release oficial no GitHub e confere o SHA-256 publicado (fica em `ferramentas/`, ao lado do banco). Se o `cloudflared` já estiver
+   no PATH (ex.: `winget install Cloudflare.cloudflared`) ou em `ORCACORE_CLOUDFLARED`, usa esse;
+3. a tela mostra a **URL para o conector** (`https://….trycloudflare.com/mcp/<chave>`) com o botão Copiar. Cole no claude.ai em
+   *Customize → Connectors → Add custom connector*, sem login.
+
+Fechar o OrçaCore ou clicar em **Desligar** encerra o servidor e o túnel. O endereço muda a cada vez que liga; a chave só muda com "Gerar chave nova".
+Na versão online (Render) o botão responde "disponível só no OrçaCore instalado".
+
 ## Teste pelo túnel (conector do claude.ai) — TASK-316
 
 Para conversar com o OrçaCore a partir do claude.ai (web, celular ou app), sem servidor na nuvem:

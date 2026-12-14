@@ -333,7 +333,9 @@ def test_ninguem_do_orcacore_importa_o_pacote_mcp():
             for a in arquivos:
                 if a.endswith(".py"):
                     t = open(os.path.join(raiz, a), encoding="utf-8").read()
-                    assert not re.search(r"^\s*(from|import)\s+(mcp\b|services\.mcp_orcacore)", t, re.M), a
+                    # TASK-317: a rota «Conectar IA» só importa o pacote dentro das funções (nunca no topo do módulo)
+                    padrao = r"^(from|import)\s+(mcp\b|services\.mcp_orcacore)" if a == "conectar_ia.py" else r"^\s*(from|import)\s+(mcp\b|services\.mcp_orcacore)"
+                    assert not re.search(padrao, t, re.M), a
     for a in ("main.py", "app.py", "desktop.py"):
         p = os.path.join(RAIZ, a)
         if os.path.exists(p):
