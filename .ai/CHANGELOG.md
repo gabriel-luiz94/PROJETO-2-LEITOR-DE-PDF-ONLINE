@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-14 — Agente MCP cria obra (TASK-320)
+
+- `criar_obra(nome, copiar_de, linhas, municipio, bairro)` (escrita): obra nova do usuário no projeto, vazia ou cópia das tabelas de outra (modelo recusado), até 10 linhas iniciais, `projeto_trabalho.sap` com município/bairro, nome sem repetir (" (2)"). Não mexe em nenhuma obra existente.
+
+---
+
 ## 2026-12-14 — Agente MCP e as regras de vínculo (TASK-319)
 
 - `ler_regras_vinculo` (Tabela de Estruturas efetiva + qual regra vale para uma estrutura), `propor_regra_vinculo` (adicionar/alterar/remover; `validar_config` + simulação com `vinculacao_cfg` proposta só em memória: ativos com parâmetros, avisos de vínculo, orçamento), e com escrita + admin `publicar_regra_vinculo` (assinatura da Tabela de Estruturas; `salvar_config` local + nuvem) e `desfazer_regra_vinculo` (versão anterior em `mcp_vinculo_anterior`). Auditoria `VINCULO_MCP`.

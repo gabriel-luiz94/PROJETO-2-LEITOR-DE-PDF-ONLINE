@@ -529,6 +529,63 @@ def adicionar_linhas(s: Sessao, obra: str, tabela: str, linhas: list, fonte: Fon
             "desfazer": "desfazer(obra) volta a obra para antes desta chamada."}
 
 
+def criar_obra(s: Sessao, nome: str, copiar_de: str = None, linhas: list = None, municipio: str = None, bairro: str = None,
+               fonte: Fonte = FONTE) -> dict:
+    """Cria uma obra NOVA do usuário no projeto: vazia ou cópia das tabelas de outra obra visível (`copiar_de`), com até 10 linhas iniciais
+    [{tabela: cabos|outros, operacao, ativo}] e o município/bairro dos dados do projeto (usados na cava e no título da ICP). Nada existente muda."""
+    import secrets
+    _exigir_escrita()
+    nome = re.sub(r"\s+", " ", str(nome or "")).strip()[:120]
+    if not nome:
+        raise ErroMCP("Informe o nome da obra (ex.: o número da nota e a rua).")
+    linhas = linhas or []
+    if not isinstance(linhas, list) or len(linhas) > LIMITE_LINHAS:
+        raise ErroMCP(f"No máximo {LIMITE_LINHAS} linhas iniciais; acrescente o resto com adicionar_linhas.")
+    novas = []
+    for x in linhas:
+        t = {"cabos": "cabos", "c": "cabos", "outros": "outros", "o": "outros", "demais ativos": "outros"}.get(_norm((x or {}).get("tabela")).lower())
+        if not t:
+            raise ErroMCP("Cada linha inicial precisa de tabela 'cabos' ou 'outros'.")
+        novas.append((t, _linha_nova(t, (x or {}).get("operacao"), (x or {}).get("ativo"))))
+    if copiar_de:
+        origem = _obra(s, copiar_de, fonte)
+        snap = _snap(origem)
+        snap = {k: snap[k] for k in ("cabos", "outros", "projeto_trabalho") if k in snap}
+        if str(origem.get("tipo") or "obra") == "modelo":
+            raise ErroMCP("Para partir de um modelo, use a tela do OrçaCore (o modelo tem perguntas a responder).")
+    else:
+        snap = {"cabos": {"bodyId": "body-cabos", "data": []}, "outros": {"bodyId": "body-outros", "data": []}}
+    for t, linha in novas:
+        snap[t]["data"].append(linha)
+    if municipio or bairro:
+        pt = snap.get("projeto_trabalho") if isinstance(snap.get("projeto_trabalho"), dict) else {}
+        sap = pt.get("sap") if isinstance(pt.get("sap"), dict) else {}
+        if municipio:
+            sap["municipio"] = str(municipio).strip()[:80]
+        if bairro:
+            sap["bairro"] = str(bairro).strip()[:80]
+        pt["sap"] = sap
+        snap["projeto_trabalho"] = pt
+    existentes = {_norm(o.get("nome")) for o in fonte.listar(s.user, s.projeto) if o.get("minha", True)}
+    final, n = nome, 2
+    while _norm(final) in existentes:
+        final, n = f"{nome} ({n})", n + 1
+    obra_id = f"obra_{int(datetime.now().timestamp() * 1000)}_{secrets.token_hex(2)}"
+    o = {"id": obra_id, "nome": final, "projeto": s.projeto, "publica": False, "dados_json": "{}"}
+    from services.autonomo.montagem import recalcular_qtd_ativos
+    recalcular_qtd_ativos(snap["cabos"]["data"])
+    try:
+        calc = _calcular(s, snap["cabos"]["data"], snap["outros"]["data"], _params_obra(snap=snap), fonte)
+        snap["totalizadora"] = {"bodyId": "body-totalizadora", "data": calc["totalizadora"]}
+    except Exception:  # noqa: BLE001
+        pass
+    fonte.gravar(s.user, {"id": obra_id, "nome": final, "data": datetime.now().strftime("%d/%m/%Y, %H:%M:%S"),
+                          "dados_json": json.dumps(snap, ensure_ascii=False), "projeto": s.projeto, "publica": False, "tipo": "obra"})
+    return {"obra": obra_id, "nome": final, "projeto": s.projeto, "copiada_de": (copiar_de or None),
+            "cabos": len(snap["cabos"]["data"]), "outros": len(snap["outros"]["data"]),
+            "dica": "Continue com adicionar_linhas (até 10 por vez), depois validar_obra e calcular_orcamento. Abra a obra na tela para ver."}
+
+
 def editar_linha(s: Sessao, obra: str, id_linha: str, ativo: str = None, operacao: str = None, fonte: Fonte = FONTE) -> dict:
     if ativo is None and operacao is None:
         raise ErroMCP("Informe o novo ativo e/ou a nova operação.")
