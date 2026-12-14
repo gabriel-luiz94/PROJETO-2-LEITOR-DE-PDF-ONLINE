@@ -300,6 +300,29 @@ namespace OrcamentoNanoCAD
         [CommandMethod("ORC_LER")]
         public void CmdLer() { Rodar("ORC_LER", s => Ler(s, false, null)); }
 
+        /// <summary>TASK-323: lê o pedido do agente do OrçaCore (aberto por AgentePedidos) e devolve a obra lida.</summary>
+        [CommandMethod("ORC_AGENTE_LER")]
+        public void CmdAgenteLer()
+        {
+            PedidoAgente p = AgentePedidos.EmLeitura();
+            if (p == null) { Aplicacao.Msg("Nenhum pedido do agente para ler."); return; }
+            JObj resposta = null;
+            Rodar("ORC_AGENTE_LER", s =>
+            {
+                Obra antiga = s.Obra;
+                Ler(s, false, p.Projeto, cadsuite: p.CadSuite, combinado: p.Combinada, identificarCerca: p.Cercas, porTracado: p.PorTracado);
+                if (s.Obra == null || ReferenceEquals(s.Obra, antiga) || s.Obra.Projeto != p.Projeto)
+                {
+                    resposta = PedidoAgente.Resposta(false, "A leitura não terminou no nanoCAD (veja a linha de comando: regras, conexão ou DXF).");
+                    return;
+                }
+                if (!string.IsNullOrEmpty(p.Nome)) s.Obra.Nome = p.Nome;
+                resposta = PedidoAgente.Resposta(true, "Lido pelo plugin " + ObraArquivo.VersaoPlugin, ObraArquivo.Envelope(s.Obra, DateTime.UtcNow),
+                    Relatorios.Resumo(s.Obra));
+            });
+            AgentePedidos.Terminar(p, resposta ?? PedidoAgente.Resposta(false, "Erro na leitura do plugin (detalhes no log do plugin)."));
+        }
+
         [CommandMethod("ORC_LER_CADSUITE")]
         public void CmdLerCadSuite()
         {

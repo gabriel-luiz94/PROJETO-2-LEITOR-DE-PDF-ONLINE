@@ -13,7 +13,7 @@ from services.mcp_orcacore.nucleo import ErroMCP, Sessao
 
 INSTRUCOES = (
     "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas(). "
-    "Fluxo: listar_obras → abrir_obra → validar_obra → analisar_vinculos (vincular o que faltar) → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
+    "Com o arquivo do desenho (DWG/DXF), comece por ler_desenho_no_plugin. Fluxo: listar_obras → abrir_obra → validar_obra → analisar_vinculos (vincular o que faltar) → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
     "calcular_orcamento → comparar_com_icp → classificar cada diferença em explicada (decisão registrada), corrigível ou dúvida → "
     "perguntar as dúvidas ao usuário → exportar → registrar_aprendizado com cada decisão nova do usuário (proposta; só vale depois de aprovada). "
     "Nunca invente código de material; nunca aprove um aprendizado sem o usuário pedir; pare e pergunte quando o manual mandar. "
@@ -216,6 +216,19 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         def adicionar_linhas(obra: str, tabela: str, linhas: list[dict], projeto: str = None) -> dict:
             """Acrescenta até 10 linhas [{operacao, ativo}] no fim de 'cabos' ou 'outros'. Guarda a versão anterior (desfazer)."""
             return _chamar(lambda: nucleo.adicionar_linhas(sessao(projeto), obra, tabela, linhas, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def ler_desenho_no_plugin(arquivo: str, nome: str = None, cercas: bool = True, cadsuite: bool = False, combinada: bool = False,
+                                  por_tracado: bool = False, projeto: str = None) -> dict:
+            """Lê um DWG/DXF deste computador com o LEITOR DO PLUGIN do nanoCAD (Pernambuco: identificador de cercas, CADSUITE…) e cria uma obra
+            nova com Cabos, Demais Ativos e vínculos. Exige o nanoCAD aberto com o plugin conectado (mesmo usuário); o plugin abre o desenho sozinho.
+            Espera até ~50 s; se ainda estiver lendo, use ver_pedido_plugin."""
+            return _chamar(lambda: nucleo.ler_desenho_no_plugin(sessao(projeto), arquivo, nome, cercas, cadsuite, combinada, por_tracado))
+
+        @app.tool(annotations=leitura)
+        def ver_pedido_plugin(pedido: int, projeto: str = None) -> dict:
+            """Situação de um pedido de leitura ao plugin (pendente, lendo, concluido com a obra criada, ou erro com a mensagem)."""
+            return _chamar(lambda: nucleo.ver_pedido_plugin(sessao(projeto), pedido))
 
         @app.tool(annotations=escrita)
         def vincular(obra: str, cabo: str, estruturas: list[str], modo: str = "substituir", projeto: str = None) -> dict:
