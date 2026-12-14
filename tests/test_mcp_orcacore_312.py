@@ -281,7 +281,7 @@ def _nomes(app):
     return {t.name for t in asyncio.run(app.list_tools())}
 
 
-SEMPRE = {"listar_obras", "abrir_obra", "validar_obra", "calcular_orcamento", "detalhar_resultado", "consultar_ativo", "prever_cava",
+SEMPRE = {"listar_obras", "abrir_obra", "ver_obra_aberta", "validar_obra", "calcular_orcamento", "detalhar_resultado", "consultar_ativo", "prever_cava",
            "comparar_com_icp", "decisoes_registradas", "registrar_aprendizado", "listar_aprendizados", "decidir_aprendizado",
            "buscar_na_base", "ler_ativo_base", "verificar_ativo", "propor_mudanca_base",                        # TASK-318
            "ler_regras_vinculo", "propor_regra_vinculo", "analisar_vinculos"}                                                        # TASK-319
