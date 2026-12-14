@@ -199,6 +199,13 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
     # ── escrita (TASK-313): só aparece com ORCACORE_MCP_ESCRITA=1 ──
     if nucleo.escrita_ligada():
         @app.tool(annotations=escrita)
+        def criar_obra(nome: str, copiar_de: str = None, linhas: list[dict] = None, municipio: str = None, bairro: str = None,
+                       projeto: str = None) -> dict:
+            """Cria uma obra NOVA sua: vazia ou cópia das tabelas de outra obra (copiar_de), com até 10 linhas iniciais
+            [{tabela: cabos|outros, operacao, ativo}] e município/bairro dos dados do projeto. Depois, adicionar_linhas."""
+            return _chamar(lambda: nucleo.criar_obra(sessao(projeto), nome, copiar_de, linhas, municipio, bairro, fonte=fonte))
+
+        @app.tool(annotations=escrita)
         def adicionar_linhas(obra: str, tabela: str, linhas: list[dict], projeto: str = None) -> dict:
             """Acrescenta até 10 linhas [{operacao, ativo}] no fim de 'cabos' ou 'outros'. Guarda a versão anterior (desfazer)."""
             return _chamar(lambda: nucleo.adicionar_linhas(sessao(projeto), obra, tabela, linhas, fonte=fonte))

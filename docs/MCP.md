@@ -54,7 +54,7 @@ Regras de vínculo (sempre, sem gravar): `ler_regras_vinculo` (Tabela de Estrutu
 `propor_regra_vinculo` (adicionar/alterar/remover uma regra: validação da tela, antes/depois e simulação nas obras que têm a estrutura —
 ativos com os parâmetros preenchidos, avisos de vínculo e orçamento).
 
-Escrita (com `ORCACORE_MCP_ESCRITA=1`): `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
+Escrita (com `ORCACORE_MCP_ESCRITA=1`): `criar_obra` (obra nova sua, vazia ou cópia de outra, com até 10 linhas iniciais e o município/bairro), `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
 e, **só para administradores**, `publicar_mudanca_base` (grava o ativo na base oficial, local + nuvem, exigindo a assinatura da prévia) e
 `desfazer_mudanca_base` (volta à versão anterior; de novo, refaz). Cada publicação vai para o registro de auditoria.
 Também só para administradores: `publicar_regra_vinculo` (exige a assinatura da prévia; recusa se a tabela mudou) e `desfazer_regra_vinculo`.
@@ -128,6 +128,13 @@ Cuidados:
 - O túnel rápido é de teste: **o endereço muda** sempre que o `cloudflared` reinicia (atualize a URL do conector) e não tem garantia de funcionamento.
 - Só funciona com o computador ligado e os dois comandos rodando. Qualquer caminho diferente de `/mcp/<chave>` responde 404.
 - O conector vê as obras como estão gravadas no OrçaCore; reabra a obra na tela para ver o que o agente mudou.
+
+## Outros assistentes (MCP é um padrão aberto)
+
+A mesma URL do Conectar IA (`https://….trycloudflare.com/mcp/<chave>`, sem login) serve para:
+- **ChatGPT**, no modo desenvolvedor: *Plugins → + → Add custom MCP server*, autenticação "sem autenticação". As ferramentas de escrita pedem confirmação.
+- **Gemini CLI** (`settings.json` → `mcpServers: {"orcacore": {"httpUrl": "<URL>"}}`) e outros clientes MCP por HTTP.
+- O app do Gemini (Custom apps) hoje só aceita contas pessoais nos EUA.
 
 ## Ainda não feito
 

@@ -148,6 +148,7 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 - [x] [TASK-317](tasks/TASK-317-14-12-2026.md) — Botão «Conectar IA» no OrçaCore desktop: liga MCP + túnel da Cloudflare (baixa o cloudflared com SHA-256) e mostra a URL do conector. Testar no .exe real pendente.
 - [x] [TASK-318](tasks/TASK-318-14-12-2026.md) — Agente MCP e a base: buscar, ler, verificar ativo, propor (prévia + simulação nas obras) e publicar/desfazer (admin, com assinatura da prévia).
 - [x] [TASK-319](tasks/TASK-319-14-12-2026.md) — Agente MCP e as regras de vínculo: ler (qual regra vale para uma estrutura), propor (validação + simulação nas obras), publicar/desfazer (admin).
+- [x] [TASK-320](tasks/TASK-320-14-12-2026.md) — Agente MCP: `criar_obra` (vazia ou cópia, linhas iniciais, município).
 - [x] [TASK-272](tasks/TASK-272-01-12-2026.md) — OrçaView: aba Suspeitos no Layers (AL) (4 motivos, aceitar/ignorar/todas, aviso antes de enviar). Validação em desenho real do 081 pendente.
 - [x] [TASK-273](tasks/TASK-273-01-12-2026.md) — Conferir com a ICP: diferenças estruturadas com os ativos de origem, `POST /conferir-icp`, ICP guardada por projeto (IndexedDB), tabela/CSV no Resultado do orçamento. Medir com a ICP real pendente.
 - [x] [TASK-274](tasks/TASK-274-02-12-2026.md) — OrçaView: Ler com o OrçaCore lê a tela (PDF/DXF/DWG) e pergunta Ir para o OrçaCore / Criar .obra; PDF com todas as folhas lado a lado.
