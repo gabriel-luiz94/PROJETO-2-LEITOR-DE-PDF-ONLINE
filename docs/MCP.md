@@ -80,8 +80,33 @@ o usuário aprova (`decidir_aprendizado`) ela entra em `decisoes_registradas` e 
 O servidor publica o prompt `orcar_obra(obra, municipio, caminho_icp, pasta)`: o agente segue o fluxo inteiro (validar → corrigir o mecânico →
 cava → calcular → comparar com a ICP → classificar as diferenças → perguntar as dúvidas → exportar) e para nas dúvidas.
 
+## Teste pelo túnel (conector do claude.ai) — TASK-316
+
+Para conversar com o OrçaCore a partir do claude.ai (web, celular ou app), sem servidor na nuvem:
+
+1. **Inicie o servidor em modo HTTP** (no computador do OrçaCore, na pasta do código):
+   ```
+   python orcacore_mcp.py --http
+   ```
+   Ele escuta só em `127.0.0.1:8765` (troque com `--porta`), responde em JSON (sem SSE) e mostra o endereço com a **chave secreta**:
+   `http://127.0.0.1:8765/mcp/<chave>`. **A escrita vem ligada** neste modo; `--sem-escrita` desliga.
+   A chave fica em `mcp_chave.txt`, ao lado do banco do OrçaCore; `--nova-chave` troca (o endereço antigo para de funcionar).
+2. **Abra o túnel** em outra janela (precisa do [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)):
+   ```
+   cloudflared tunnel --url http://127.0.0.1:8765
+   ```
+   Ele mostra um endereço `https://<palavras>.trycloudflare.com`.
+3. **No claude.ai**: *Customize → Connectors → Add custom connector*, sem login, com a URL
+   `https://<palavras>.trycloudflare.com/mcp/<chave>`. Ligue o conector na conversa e peça, por exemplo, "liste minhas obras do 081".
+
+Cuidados:
+- **Quem tem o endereço com a chave usa o OrçaCore como você**, inclusive para escrever. Não compartilhe; se vazar, rode com `--nova-chave`.
+- O túnel rápido é de teste: **o endereço muda** sempre que o `cloudflared` reinicia (atualize a URL do conector) e não tem garantia de funcionamento.
+- Só funciona com o computador ligado e os dois comandos rodando. Qualquer caminho diferente de `/mcp/<chave>` responde 404.
+- O conector vê as obras como estão gravadas no OrçaCore; reabra a obra na tela para ver o que o agente mudou.
+
 ## Ainda não feito
 
-- Servidor remoto (HTTP com login, para usar fora deste computador).
+- Servidor remoto com login (OAuth) e endereço fixo (hoje: túnel rápido de teste com chave no caminho).
 - Rodar o servidor de dentro do `.exe` (hoje precisa do Python e do código-fonte).
 - Conjunto das 10 obras de teste e as metas de cada etapa (documento "Agente de orçamento do OrçaCore via MCP").

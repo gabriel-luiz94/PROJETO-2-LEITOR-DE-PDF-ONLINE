@@ -48,6 +48,8 @@ def usuario_do_ambiente() -> dict:
     conn = database.get_connection()
     try:
         linhas = conn.execute("SELECT user_id, email, role FROM sessoes ORDER BY ultimo_login DESC").fetchall()
+    except Exception:                                                       # banco sem a tabela de sessões (OrçaCore nunca usado)
+        linhas = []
     finally:
         conn.close()
     if email:
