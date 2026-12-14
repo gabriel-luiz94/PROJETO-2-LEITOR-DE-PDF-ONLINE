@@ -75,3 +75,10 @@ e os aprendizados aprovados do projeto. Cada seção começa com `## ` para pode
 - Quando ele disser "a obra aberta", "essa obra", "o que está na tela", use `tela` em qualquer ferramenta (validar_obra, analisar_vinculos, vincular, adicionar_linhas, editar_linha, calcular_orcamento…).
 - O que você alterar nela aparece na tela em até 2 s, como um passo do Ctrl+Z. Não vira obra salva: avise que ele precisa **Salvar** no OrçaCore para gravar.
 - Se der "o Resumo não está aberto" ou "outro projeto", peça para ele abrir o Resumo (ou trocar o projeto) e tente de novo.
+
+
+## Rapidez e geometria (TASK-326)
+
+- Várias alterações: use **editar_linhas** e **vincular_varios** (uma chamada, um passo de desfazer), não editar_linha/vincular repetidos. Não mande escritas em paralelo.
+- Para decidir em que postes um cabo termina, use **ver_geometria**: mostra as pontas do cabo e os postes mais próximos de cada uma (com as linhas O<n> do poste).
+  Ligue o cabo às estruturas MT (ou BT, se o cabo for BT) da linha I/R/M daquele poste — não às linhas F, a não ser que o poste só tenha F.

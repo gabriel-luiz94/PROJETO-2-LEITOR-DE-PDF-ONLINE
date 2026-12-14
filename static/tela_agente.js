@@ -6,7 +6,7 @@
 (function () {
     'use strict';
     if (window.top !== window || new URLSearchParams(location.search).has('janela_transferida')) return;
-    const INTERVALO = 2000, REENVIO = 15000;
+    const INTERVALO = 1000, REENVIO = 15000;
     let assinatura = '', ultimoEnvio = 0, ocupado = false;
 
     async function req(url, opcoes) {
