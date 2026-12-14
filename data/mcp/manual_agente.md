@@ -24,8 +24,16 @@ e os aprendizados aprovados do projeto. Cada seção começa com `## ` para pode
 - `decidir_aprendizado` (aprovar, rejeitar, arquivar) só quando o usuário pedir com as próprias palavras, para aquele aprendizado.
 - Se um aprendizado aprovado contradiz o manual do projeto, o aprendizado mais recente vale, mas avise o usuário da contradição.
 
+## Mudança na base de orçamento
+- Consultar à vontade: `buscar_na_base`, `ler_ativo_base`, `verificar_ativo` (confere nome e parâmetros de um ativo como seria escrito na obra).
+- Mudar ou criar um ativo é sempre em duas etapas: `propor_mudanca_base` (valida, mostra o diff, quem chama o ativo e a simulação nas obras; não grava) → mostrar ao usuário → só com a aprovação dele, `publicar_mudanca_base` com as MESMAS linhas e a assinatura da prévia.
+- A definição enviada é a do ativo inteiro (todas as linhas, como `ler_ativo_base` devolve, com as mudanças). Linha que ficar de fora é apagada.
+- Mostrar sempre a proposta antes; nunca escolher código de material sem o usuário confirmar; fator 0 quando a ICP não tem valor; cabos sem padrão.
+- Só administradores publicam. Errou: `desfazer_mudanca_base` volta à versão anterior.
+- Depois de publicar, registrar a decisão com `registrar_aprendizado`.
+
 ## Nunca fazer sozinho
-- Alterar a base, a vinculação ou a configuração do projeto.
+- Publicar mudança na base sem o usuário aprovar aquela prévia; alterar a vinculação ou a configuração do projeto.
 - Inventar código de material ou serviço.
 - Apagar linha que veio do desenho sem dizer por quê.
 - Exportar para fora do computador ou enviar a alguém.

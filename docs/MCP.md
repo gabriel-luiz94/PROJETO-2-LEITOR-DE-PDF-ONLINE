@@ -46,13 +46,19 @@ Leitura (sempre): `listar_obras`, `abrir_obra`, `validar_obra`, `calcular_orcame
 
 Aprendizado (sempre): `registrar_aprendizado` (cria uma proposta), `decidir_aprendizado` (aprovar, rejeitar, arquivar).
 
-Escrita (com `ORCACORE_MCP_ESCRITA=1`): `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`.
+Base de orçamento (sempre, sem gravar): `buscar_na_base` (nome, apelido, descrição, código SAP), `ler_ativo_base` (todas as linhas de um ativo, com a
+assinatura), `verificar_ativo` (confere um ativo com parâmetros como seria escrito na obra e mostra o que gera), `propor_mudanca_base` (prévia de uma
+mudança ou de um ativo novo: validação igual à importação da base, diff, quem chama o ativo e simulação nas obras do projeto que o usam).
+
+Escrita (com `ORCACORE_MCP_ESCRITA=1`): `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
+e, **só para administradores**, `publicar_mudanca_base` (grava o ativo na base oficial, local + nuvem, exigindo a assinatura da prévia) e
+`desfazer_mudanca_base` (volta à versão anterior; de novo, refaz). Cada publicação vai para o registro de auditoria.
 
 - Linhas são `C<n>` (Cabos) e `O<n>` (Demais Ativos), como `abrir_obra` mostra.
 - No máximo 10 linhas por chamada; só obras do próprio usuário; nunca obra-modelo.
 - Antes de cada escrita a obra inteira é guardada (`mcp_historico`); `desfazer` volta uma escrita por vez.
 - `exportar` só grava arquivos numa pasta deste computador (relatório .xlsx e, com a ICP, a ICP preenchida .xlsb). Não envia nada.
-- O agente nunca altera a base, a vinculação ou a configuração do projeto.
+- A base só muda por `publicar_mudanca_base`, depois que o usuário aprova a prévia; o agente nunca altera a vinculação nem a configuração do projeto.
 
 ## Manual do agente, por projeto
 

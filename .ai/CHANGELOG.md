@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-12-14 — Agente MCP e a base de orçamento (TASK-318)
+
+- Ferramentas novas: `buscar_na_base`, `ler_ativo_base`, `verificar_ativo`, `propor_mudanca_base` (prévia via `publicar_ativo.previa` + simulação nas obras que usam o ativo, com a base proposta só em memória) e, com escrita + admin, `publicar_mudanca_base` (via `publicar_ativo.publicar`, exige a assinatura da prévia; 409 se mudou) e `desfazer_mudanca_base`. Auditoria `PUBLICAR_ATIVO_MCP`/`DESFAZER_ATIVO_MCP`.
+- Instruções e manual comum: mudança na base sempre prévia → aprovação do usuário → publicar.
+
+---
+
 ## 2026-12-14 — Botão «Conectar IA» no OrçaCore desktop (TASK-317)
 
 - `routers/conectar_ia.py` (`/api/conectar-ia`, `/ligar`, `/desligar`) + `static/conectar_ia.js` (botão na tela inicial) + `services/mcp_orcacore/conexao.py`: sobe o MCP HTTP (TASK-316) numa thread com o usuário logado e o projeto padrão, abre `cloudflared tunnel --url` (baixado da release oficial com SHA-256 conferido, em `ferramentas/`) e mostra a URL do conector. Só com APP_MODE=desktop; imports de `mcp` só dentro das funções.

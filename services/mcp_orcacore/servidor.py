@@ -16,7 +16,9 @@ INSTRUCOES = (
     "Fluxo: listar_obras → abrir_obra → validar_obra → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
     "calcular_orcamento → comparar_com_icp → classificar cada diferença em explicada (decisão registrada), corrigível ou dúvida → "
     "perguntar as dúvidas ao usuário → exportar → registrar_aprendizado com cada decisão nova do usuário (proposta; só vale depois de aprovada). "
-    "Nunca invente código de material; nunca altere a base; nunca aprove um aprendizado sem o usuário pedir; pare e pergunte quando o manual mandar. "
+    "Nunca invente código de material; nunca aprove um aprendizado sem o usuário pedir; pare e pergunte quando o manual mandar. "
+    "Base de orçamento: buscar_na_base/ler_ativo_base/verificar_ativo para consultar; para mudar ou criar um ativo, SEMPRE propor_mudanca_base primeiro, "
+    "mostrar ao usuário o diff e a simulação e só publicar_mudanca_base depois que ele aprovar aquela prévia, com as mesmas linhas e a assinatura. "
     "Linhas são identificadas por C<n> (Cabos) e O<n> (Demais Ativos), como abrir_obra devolve."
 )
 
@@ -158,6 +160,29 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         """aprovar ou rejeitar uma proposta; arquivar um aprovado que deixou de valer. SÓ quando o usuário pedir, para este aprendizado."""
         return _chamar(lambda: nucleo.decidir_aprendizado(sessao(projeto), id_aprendizado, decisao, motivo))
 
+    # ── base de orçamento (TASK-318): ler, conferir e propor sempre; publicar só com escrita + admin ──
+    @app.tool(annotations=leitura)
+    def buscar_na_base(texto: str, limite: int = 30, projeto: str = None) -> dict:
+        """Procura na base de orçamento do projeto por nome/apelido do ativo, descrição, código SAP ou descrição do código."""
+        return _chamar(lambda: nucleo.buscar_na_base(sessao(projeto), texto, limite, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def ler_ativo_base(nome: str, projeto: str = None) -> dict:
+        """Todas as linhas de um ativo na base OFICIAL (todos os campos), com a assinatura atual e se há versão anterior."""
+        return _chamar(lambda: nucleo.ler_ativo_base(sessao(projeto), nome, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def verificar_ativo(texto: str, projeto: str = None) -> dict:
+        """Confere um ativo como seria escrito na obra (ex.: N3(cabo=S04,poste=12600F)): nome, parâmetros e o que gera em I e R."""
+        return _chamar(lambda: nucleo.verificar_ativo(sessao(projeto), texto, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def propor_mudanca_base(nome: str, linhas: list[dict], renomear_de: str = None, obras: list[str] = None, limite_obras: int = 5,
+                            projeto: str = None) -> dict:
+        """Prévia SEM gravar da definição nova (completa) de um ativo: validação da base, diff, quem chama o ativo e simulação nas obras.
+        Para criar um ativo, mande as linhas dele (com a linha de cadastro NOME=NOME(parâmetros), apelidos). Devolve a assinatura para publicar."""
+        return _chamar(lambda: nucleo.propor_mudanca_base(sessao(projeto), nome, linhas, renomear_de, obras, limite_obras, fonte=fonte))
+
     # ── escrita (TASK-313): só aparece com ORCACORE_MCP_ESCRITA=1 ──
     if nucleo.escrita_ligada():
         @app.tool(annotations=escrita)
@@ -184,6 +209,16 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         def desfazer(obra: str, projeto: str = None) -> dict:
             """Volta a obra para antes da última alteração feita pelo agente."""
             return _chamar(lambda: nucleo.desfazer(sessao(projeto), obra, fonte=fonte))
+
+        @app.tool(annotations=apaga)
+        def publicar_mudanca_base(nome: str, linhas: list[dict], assinatura: str, renomear_de: str = None, projeto: str = None) -> dict:
+            """(Admin) Grava na base OFICIAL do projeto a definição do ativo vista na prévia. SÓ depois que o usuário aprovar a prévia, com as mesmas linhas."""
+            return _chamar(lambda: nucleo.publicar_mudanca_base(sessao(projeto), nome, linhas, assinatura, renomear_de, fonte=fonte))
+
+        @app.tool(annotations=apaga)
+        def desfazer_mudanca_base(nome: str, projeto: str = None) -> dict:
+            """(Admin) Volta o ativo à versão anterior à última publicação (chamar de novo refaz)."""
+            return _chamar(lambda: nucleo.desfazer_mudanca_base(sessao(projeto), nome, fonte=fonte))
 
         @app.tool(annotations=escrita)
         def exportar(obra: str, pasta: str, caminho_icp: str = None, municipio: str = None, nota: str = None, projeto: str = None) -> dict:
