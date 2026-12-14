@@ -282,7 +282,9 @@ def validar_obra(s: Sessao, obra: str, limite: int = 60, fonte: Fonte = FONTE) -
     outros = [dict(r, id=_id("outros", i)) for i, r in enumerate(snap["outros"]["data"])]
     ctx = _ctx(s, fonte)
     base = fonte.base_validacao()
-    achados = validar_planilhas(cabos, outros, base, ctx.projeto_nome) + avaliar(ctx.regras_dominio, cabos, outros, ctx.grupos)
+    eh_f = lambda r: str(r.get("operacao") or "").strip().upper() == "F"     # TASK-325: F = fictício (fora do orçamento), válido na tela
+    cabos_v, outros_v = [r for r in cabos if not eh_f(r)], [r for r in outros if not eh_f(r)]
+    achados = validar_planilhas(cabos_v, outros_v, base, ctx.projeto_nome) + avaliar(ctx.regras_dominio, cabos_v, outros_v, ctx.grupos)
     try:
         achados += _achados_vinculo(ctx, snap["cabos"]["data"], snap["outros"]["data"])
     except Exception:  # noqa: BLE001 — o vínculo é um extra da validação
