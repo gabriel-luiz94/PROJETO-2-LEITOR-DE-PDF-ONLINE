@@ -54,7 +54,9 @@ Regras de vínculo (sempre, sem gravar): `ler_regras_vinculo` (Tabela de Estrutu
 `propor_regra_vinculo` (adicionar/alterar/remover uma regra: validação da tela, antes/depois e simulação nas obras que têm a estrutura —
 ativos com os parâmetros preenchidos, avisos de vínculo e orçamento).
 
-Escrita (com `ORCACORE_MCP_ESCRITA=1`): `criar_obra` (obra nova sua, vazia ou cópia de outra, com até 10 linhas iniciais e o município/bairro), `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
+Vínculo da obra (sempre): `analisar_vinculos` (cabos, pontas, estruturas O<n>/O<n>.<k>, regra, parâmetros recebidos, pendências).
+
+Escrita (com `ORCACORE_MCP_ESCRITA=1`): `vincular` (liga/desliga um cabo às estruturas; substituir, acrescentar, remover), `vincular_automaticamente` (pela geometria do desenho), `criar_obra` (obra nova sua, vazia ou cópia de outra, com até 10 linhas iniciais e o município/bairro), `adicionar_linhas`, `editar_linha`, `remover_linhas`, `lancar_cava`, `desfazer`, `exportar`;
 e, **só para administradores**, `publicar_mudanca_base` (grava o ativo na base oficial, local + nuvem, exigindo a assinatura da prévia) e
 `desfazer_mudanca_base` (volta à versão anterior; de novo, refaz). Cada publicação vai para o registro de auditoria.
 Também só para administradores: `publicar_regra_vinculo` (exige a assinatura da prévia; recusa se a tabela mudou) e `desfazer_regra_vinculo`.

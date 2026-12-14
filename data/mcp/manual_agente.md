@@ -24,6 +24,17 @@ e os aprendizados aprovados do projeto. Cada seção começa com `## ` para pode
 - `decidir_aprendizado` (aprovar, rejeitar, arquivar) só quando o usuário pedir com as próprias palavras, para aquele aprendizado.
 - Se um aprendizado aprovado contradiz o manual do projeto, o aprendizado mais recente vale, mas avise o usuário da contradição.
 
+## Vínculo cabo ↔ estrutura da obra
+- `analisar_vinculos` mostra cada cabo (pontas ligadas/precisas) e cada estrutura (regra, cabos ligados, parâmetros que recebe, erros). Estruturas: `O<n>` = 1ª da linha, `O<n>.<k>` = k-ésima (`9400D, N1, N4`: O3 = N1, O3.2 = N4).
+- Obra vinda do plugin/Leitor (com coordenadas): primeiro `vincular_automaticamente`; depois resolver o que sobrar à mão.
+- À mão (`vincular`): um vão liga nas estruturas dos 2 postes das pontas; o equipamento que lê do poste (CFU, PR, chave, RL) não recebe vínculo, lê os cabos das estruturas da mesma linha.
+- Sem desenho para saber a sequência dos postes, seguir a ordem das linhas e dizer ao usuário qual leitura foi feita; com dúvida real, perguntar.
+- Depois de vincular: `validar_obra` e `calcular_orcamento` de novo. Os parâmetros que o vínculo preenche não precisam ser escritos na linha.
+
+## Analisar e sugerir melhorias
+- Fluxo: `validar_obra` + `analisar_vinculos` + `verificar_ativo` nas linhas com aviso + `calcular_orcamento`.
+- Separar o que é mecânico (corrigir direto) do que é decisão (sugerir ao usuário com o motivo): estrutura que não combina com o cabo, poste fraco para a estrutura, estai faltando em fim de linha, cava não lançada, ativo que poderia ser mais específico.
+
 ## Mudança na base de orçamento
 - Consultar à vontade: `buscar_na_base`, `ler_ativo_base`, `verificar_ativo` (confere nome e parâmetros de um ativo como seria escrito na obra).
 - Mudar ou criar um ativo é sempre em duas etapas: `propor_mudanca_base` (valida, mostra o diff, quem chama o ativo e a simulação nas obras; não grava) → mostrar ao usuário → só com a aprovação dele, `publicar_mudanca_base` com as MESMAS linhas e a assinatura da prévia.
