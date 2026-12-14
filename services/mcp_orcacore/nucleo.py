@@ -12,11 +12,14 @@ e nunca envia nada para fora (a exportação só grava arquivos numa pasta local
 As respostas são resumos: o agente pede o detalhe com outra chamada (`detalhar_resultado`, `abrir_obra` com limite maior).
 """
 import json
+import logging
 import os
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
+
+logger = logging.getLogger("orcacore.mcp")
 
 LIMITE_LINHAS = 10                 # linhas alteradas por chamada de escrita
 LIMITE_LISTA = 400                 # linhas devolvidas por abrir_obra (o agente pede mais com `limite`)
@@ -85,6 +88,16 @@ class Fonte:
     def cava(self, projeto):
         from services import cava_rocha
         return cava_rocha.dados_do_projeto(projeto)
+
+    def publicacao(self):
+        """O módulo que publica um ativo na base oficial (local + nuvem, com versão anterior) — TASK-318."""
+        try:
+            from services.sync_service import sync_tabela_master_se_preciso
+            sync_tabela_master_se_preciso()
+        except Exception:                                                   # noqa: BLE001 — sem nuvem, usa a cópia local
+            pass
+        from services import publicar_ativo
+        return publicar_ativo
 
 
 FONTE = Fonte()
@@ -610,3 +623,221 @@ def exportar(s: Sessao, obra: str, pasta: str, caminho_icp: str = None, municipi
         f.write(rel)
     arquivos.append(cam)
     return {"obra": o["id"], "arquivos": arquivos, "mudancas_icp": len(mudancas)}
+
+
+# ───────────────────────── base de orçamento (TASK-318) ─────────────────────────
+LIMITE_SIMULACAO = 8
+
+
+def _linhas_com_ativo(base):
+    """(nome oficial do ativo, linha) na ordem da base; linha com ATIVO em branco herda o de cima."""
+    from services.ativo_parametros import nome_base
+    atual = None
+    for r in base:
+        cel = str(r.get("ativo") or "").strip()
+        if cel:
+            try:
+                atual = nome_base(cel)
+            except Exception:                                               # noqa: BLE001
+                atual = _norm(cel).split("(")[0]
+        yield atual, r
+
+
+def buscar_na_base(s: Sessao, texto: str, limite: int = 30, fonte: Fonte = FONTE) -> dict:
+    """Ativos da base do projeto cujo nome, apelido, descrição, código SAP ou descrição do código contêm `texto`."""
+    alvo = _norm(texto)
+    if len(alvo) < 2:
+        raise ErroMCP("Informe pelo menos 2 letras para buscar na base.")
+    ctx = _ctx(s, fonte)
+    proj = _norm(ctx.projeto_nome)
+    achados = {}
+    for nome, r in _linhas_com_ativo(ctx.base_orcamento):
+        if _norm(r.get("projeto")) not in (proj, "") or not nome:
+            continue
+        campos = {"ativo": r.get("ativo"), "descricao": r.get("desc_ativo"), "codigo": r.get("codigo"), "desc_codigo": r.get("desc_codigo")}
+        onde = [k for k, v in campos.items() if alvo in _norm(v)]
+        a = achados.setdefault(nome, {"ativo": nome, "descricao": "", "linhas": 0, "encontrado_em": set(), "codigos": set()})
+        a["linhas"] += 1
+        if not a["descricao"] and str(r.get("desc_ativo") or "").strip():
+            a["descricao"] = str(r.get("desc_ativo")).strip()
+        if onde:
+            a["encontrado_em"].update(onde)
+            if "codigo" in onde or "desc_codigo" in onde:
+                a["codigos"].add(f"{r.get('codigo')} {str(r.get('desc_codigo') or '')[:50]}".strip())
+        if alvo in _norm(nome):
+            a["encontrado_em"].add("nome")
+    lista = [dict(a, encontrado_em=sorted(a["encontrado_em"]), codigos=sorted(a["codigos"])[:8]) for a in achados.values() if a["encontrado_em"]]
+    lista.sort(key=lambda a: ("nome" not in a["encontrado_em"], a["ativo"]))
+    return {"projeto": ctx.projeto_nome, "total": len(lista), "ativos": lista[:max(1, min(limite, 100))],
+            "dica": "ler_ativo_base(nome) mostra todas as linhas de um ativo, prontas para propor uma mudança."}
+
+
+def ler_ativo_base(s: Sessao, nome: str, fonte: Fonte = FONTE) -> dict:
+    """As linhas do ativo na base OFICIAL do projeto (todos os campos), com a assinatura para publicar e se há versão anterior."""
+    ctx = _ctx(s, fonte)
+    nome = str(nome or "").strip()
+    if not nome:
+        raise ErroMCP("Informe o nome do ativo.")
+    v = fonte.publicacao().versao(ctx.projeto_nome, nome)
+    if not v["linhas"]:
+        raise ErroMCP(f"O ativo '{nome}' não está na base oficial do projeto {ctx.projeto_nome} (para criar, use propor_mudanca_base com as linhas novas).")
+    return {"projeto": ctx.projeto_nome, "ativo": nome, **v,
+            "campos": "ativo, desc_ativo, componente, projeto, mdo, codigo, desc_codigo, fator_i, fator_r (número ou fórmula), filtro, lv, arred"}
+
+
+def verificar_ativo(s: Sessao, texto: str, fonte: Fonte = FONTE) -> dict:
+    """Confere um pedido de ativo com parâmetros (ex.: N3(cabo=S04,poste=12600F)) contra a base: avisos de nome/parâmetro e o que ele gera."""
+    from services.orcamento_calc import processar_calculo
+    from services.validacao_planilhas import validar_base
+    texto = str(texto or "").strip()
+    if not texto:
+        raise ErroMCP("Informe o ativo como seria escrito na obra.")
+    ctx = _ctx(s, fonte)
+    avisos = []
+    try:
+        avisos = [{"severidade": a.get("severidade"), "mensagem": a.get("mensagem")}
+                  for a in validar_base([], [{"ativo": texto, "operacao": "I"}], ctx.projeto_nome, ctx.base_orcamento)]
+    except Exception as e:                                                  # noqa: BLE001
+        avisos = [{"severidade": "aviso", "mensagem": f"Não foi possível validar: {e}"}]
+    gera = {}
+    for op in ("I", "R"):
+        c = processar_calculo([], [{"ativo": texto, "operacao": op}], ctx.projeto_nome, ctx.base_orcamento)
+        gera[op] = [{"codigo": x["codigo"], "desc": x.get("desc_codigo"), "mdo": x.get("mdo"), "qtd": x.get("total")} for x in c["resultado"]]
+        if c.get("nao_encontrados"):
+            avisos.append({"severidade": "erro", "mensagem": f"Não encontrado na base ({op}): " + ", ".join(sorted(c["nao_encontrados"]))})
+    return {"ativo": texto, "ok": not avisos and bool(gera["I"] or gera["R"]), "avisos": avisos,
+            "instalacao": gera["I"], "retirada": gera["R"],
+            **({"alerta": "Não gera nada em I nem em R: confira o nome e os parâmetros."} if not (gera["I"] or gera["R"]) else {})}
+
+
+def _usa_ativo(snap, nomes) -> bool:
+    for t in ("cabos", "outros"):
+        for r in snap[t]["data"]:
+            txt = _norm((r or {}).get("ativo"))
+            if any(re.search(r"(^|[^A-Z0-9_])" + re.escape(n) + r"($|[^A-Z0-9_])", txt) for n in nomes):
+                return True
+    return False
+
+
+def _simular(s: Sessao, nomes, nova_base, obras, limite, fonte: Fonte) -> dict:
+    """Recalcula obras do projeto com a base atual e com a proposta; devolve só o que muda em cada uma."""
+    import dataclasses
+    ctx = _ctx(s, fonte)
+    if obras:
+        alvo = [str(o).strip() for o in obras if str(o).strip()][:LIMITE_SIMULACAO]
+    else:
+        alvo = []
+        for o in fonte.listar(s.user, s.projeto):
+            if len(alvo) >= max(1, min(limite, LIMITE_SIMULACAO)):
+                break
+            ob = fonte.buscar(s.user, o["id"], s.projeto)
+            try:
+                if ob and _usa_ativo(_snap(ob), nomes):
+                    alvo.append(o["id"])
+            except ErroMCP:
+                continue
+    ctx_novo = dataclasses.replace(ctx, base_orcamento=nova_base)
+    resultado = []
+    for ref in alvo:
+        try:
+            o = _obra(s, ref, fonte)
+            snap = _snap(o)
+            params = _params_obra(snap=snap)
+            antes = _listas_sap(_calcular(s, snap["cabos"]["data"], snap["outros"]["data"], params, fonte)["calc"]["resultado"])
+            s._ctx[(s.projeto, s.uid)], guardado = ctx_novo, ctx
+            try:
+                depois = _listas_sap(_calcular(s, snap["cabos"]["data"], snap["outros"]["data"], params, fonte)["calc"]["resultado"])
+            finally:
+                s._ctx[(s.projeto, s.uid)] = guardado
+            mudou = []
+            for lista in ("odi", "odd"):
+                a = {(x["mdo"], x["codigo"]): x for x in antes[lista]}
+                d = {(x["mdo"], x["codigo"]): x for x in depois[lista]}
+                for k in sorted(set(a) | set(d)):
+                    qa, qd = (a.get(k) or {}).get("qtd", 0), (d.get(k) or {}).get("qtd", 0)
+                    if abs(qa - qd) > 1e-9:
+                        mudou.append({"lista": lista, "codigo": k[1], "desc": (d.get(k) or a.get(k))["desc"], "antes": qa, "depois": qd})
+            resultado.append({"obra": o["id"], "nome": o.get("nome"), "mudancas": mudou[:60], "total_mudancas": len(mudou)})
+        except ErroMCP as e:
+            resultado.append({"obra": ref, "erro": str(e)})
+    return {"obras": resultado, "obs": "Sem obras listadas: nenhuma obra visível do projeto usa este ativo." if not alvo else ""}
+
+
+def propor_mudanca_base(s: Sessao, nome: str, linhas: list, renomear_de: str = None, obras: list = None, limite_obras: int = 5,
+                        fonte: Fonte = FONTE) -> dict:
+    """Prévia SEM gravar: valida as linhas novas do ativo como a importação da base, mostra o diff com a base oficial, quem chama o ativo e
+    simula o efeito nas obras do projeto que o usam (ou nas `obras` indicadas). A `assinatura` devolvida é exigida para publicar."""
+    from services.ativo_parametros import nome_base
+    from services.rascunho_ativo import _sem_ativos
+    ctx = _ctx(s, fonte)
+    nome = str(nome or "").strip()
+    if not nome or not isinstance(linhas, list) or not linhas:
+        raise ErroMCP("Informe o nome do ativo e as linhas novas (a definição completa do ativo, como em ler_ativo_base).")
+    pub = fonte.publicacao()
+    p = pub.previa(ctx.projeto_nome, nome, linhas, renomear_de=renomear_de)
+    saida = {"projeto": ctx.projeto_nome, "ativo": nome, "erros": p.get("erros") or [], "avisos": p.get("avisos") or [],
+             "diff": p.get("diff"), "chamadores": p.get("chamadores"), "existe": p.get("existe"), "assinatura": p.get("assinatura"),
+             "componentes_gerados": p.get("componentes_gerados", 0)}
+    if renomear_de:
+        saida["renomeacao"] = p.get("renomeacao")
+    if saida["erros"]:
+        saida["proximo_passo"] = "Corrija os erros e proponha de novo. Nada foi gravado."
+        return saida
+    nomes = {_norm(nome)} | ({_norm(renomear_de)} if renomear_de else set())
+    tirar = {nome_base(n) for n in nomes}
+    nova_base = _sem_ativos(ctx.base_orcamento, tirar, ctx.projeto_nome) + [dict(x) for x in p.get("linhas") or []]
+    saida["simulacao"] = _simular(s, nomes, nova_base, obras, limite_obras, fonte)
+    saida["proximo_passo"] = ("Mostre ao usuário o diff e a simulação. Só com a aprovação dele (e se ele for admin), chame publicar_mudanca_base "
+                              "com as MESMAS linhas e esta assinatura. Nada foi gravado.")
+    return saida
+
+
+def _exigir_admin(s: Sessao):
+    if str((s.user or {}).get("role") or "").lower() != "admin":
+        raise ErroMCP("Só um administrador do OrçaCore pode mudar a base de orçamento. A prévia (propor_mudanca_base) continua disponível.")
+
+
+def publicar_mudanca_base(s: Sessao, nome: str, linhas: list, assinatura: str, renomear_de: str = None, fonte: Fonte = FONTE) -> dict:
+    """Grava a definição nova do ativo na base OFICIAL do projeto (local + nuvem). Exige escrita ligada, usuário admin e a assinatura da prévia."""
+    _exigir_escrita()
+    _exigir_admin(s)
+    if not str(assinatura or "").strip():
+        raise ErroMCP("Informe a assinatura devolvida por propor_mudanca_base (prove que a prévia foi vista).")
+    ctx = _ctx(s, fonte)
+    pub = fonte.publicacao()
+    try:
+        r = pub.publicar({"user_id": s.uid, "email": (s.user or {}).get("email")}, ctx.projeto_nome, nome, linhas,
+                         esperada=str(assinatura).strip(), forcar=False, renomear_de=renomear_de)
+    except pub.ErroPublicacao as e:
+        extra = ""
+        if getattr(e, "status", 0) == 409:
+            extra = " Leia o ativo de novo (ler_ativo_base), refaça a prévia e mostre ao usuário antes de publicar."
+        raise ErroMCP(e.mensagem + extra)
+    _auditar(s, "PUBLICAR_ATIVO_MCP", ctx.projeto_nome, nome, f"linhas={r.get('linhas')}, removidas={r.get('removidas')}, nuvem={r.get('nuvem')}")
+    s._ctx.clear()                                                          # a base mudou: recarrega no próximo uso
+    return {"projeto": ctx.projeto_nome, "ativo": nome, **r,
+            "dica": "Para voltar, desfazer_mudanca_base(nome). Registre a decisão com registrar_aprendizado."}
+
+
+def desfazer_mudanca_base(s: Sessao, nome: str, fonte: Fonte = FONTE) -> dict:
+    """Volta o ativo à versão anterior à última publicação (de novo, refaz)."""
+    _exigir_escrita()
+    _exigir_admin(s)
+    ctx = _ctx(s, fonte)
+    pub = fonte.publicacao()
+    try:
+        r = pub.desfazer({"user_id": s.uid, "email": (s.user or {}).get("email")}, ctx.projeto_nome, nome)
+    except pub.ErroPublicacao as e:
+        raise ErroMCP(e.mensagem)
+    _auditar(s, "DESFAZER_ATIVO_MCP", ctx.projeto_nome, nome, f"linhas={r.get('linhas')}, removidas={r.get('removidas')}, nuvem={r.get('nuvem')}")
+    s._ctx.clear()
+    return {"projeto": ctx.projeto_nome, "ativo": nome, **r}
+
+
+def _auditar(s: Sessao, acao, projeto, nome, detalhe):
+    try:
+        from routers.admin import _audit
+        _audit({"user_id": s.uid, "email": (s.user or {}).get("email"), "role": "admin"}, acao, "tabela_orcamento_master",
+               f"{str(projeto).strip().upper()}|{str(nome).strip().upper()}", detalhe + " (via agente MCP)")
+    except Exception:                                                       # noqa: BLE001 — auditoria nunca impede a gravação
+        logger.warning("Não foi possível auditar %s %s", acao, nome)
