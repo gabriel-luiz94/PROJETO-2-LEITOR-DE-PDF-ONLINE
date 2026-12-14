@@ -344,3 +344,10 @@ def test_ninguem_do_orcacore_importa_o_pacote_mcp():
         if os.path.exists(p):
             assert "mcp_orcacore" not in open(p, encoding="utf-8").read()
     assert "mcp" not in open(os.path.join(RAIZ, "requirements.txt"), encoding="utf-8").read().split()
+
+
+def test_validar_obra_aceita_linha_F(fonte):
+    """TASK-325: F (fictício) é válido na tela; a validação do agente não acusa «Operação 'F' inválida»."""
+    _obra(fonte, "obra_f", "COM F", [_linha("F", "@P1"), _linha("F", "12300D, CE1"), _linha("I", "12600D")])
+    v = nucleo.validar_obra(_s(), "obra_f", fonte=fonte)
+    assert not any("inválida" in (a["mensagem"] or "") for a in v["achados"])
