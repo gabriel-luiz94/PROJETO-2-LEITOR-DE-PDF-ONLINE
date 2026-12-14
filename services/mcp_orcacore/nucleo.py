@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import threading
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -22,6 +23,20 @@ from datetime import datetime
 logger = logging.getLogger("orcacore.mcp")
 
 LIMITE_LINHAS = 10                 # linhas alteradas por chamada de escrita
+LIMITE_EDICOES = 60                # TASK-326: edições/vínculos por chamada em lote (editar_linhas, vincular_varios)
+_TRAVA_ESCRITA = threading.RLock()  # TASK-326: escritas uma de cada vez (chamadas paralelas do agente perdiam alterações: ler-alterar-gravar)
+
+
+def _serializado(f):
+    import functools
+
+    @functools.wraps(f)
+    def envolto(*a, **k):
+        with _TRAVA_ESCRITA:
+            return f(*a, **k)
+    return envolto
+
+
 LIMITE_LISTA = 400                 # linhas devolvidas por abrir_obra (o agente pede mais com `limite`)
 OPERACOES = ("I", "R", "M", "F", "*I", "*R", "*M")
 _RAIZ = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -509,11 +524,12 @@ def _gravar(s: Sessao, o, snap, descricao: str, fonte: Fonte) -> None:
     from services.autonomo.montagem import recalcular_qtd_ativos
     from services.mcp_orcacore import historico
     recalcular_qtd_ativos(snap["cabos"]["data"])
-    try:
-        calc = _calcular(s, snap["cabos"]["data"], snap["outros"]["data"], _params_obra(snap=snap), fonte)
-        snap["totalizadora"] = {"bodyId": "body-totalizadora", "data": calc["totalizadora"]}
-    except Exception:  # noqa: BLE001 — a tela refaz a Totalizadora ao montar; a gravação não depende dela
-        pass
+    if o["id"] != OBRA_TELA:                       # TASK-326: a tela refaz a Totalizadora sozinha; pular o cálculo deixa a edição bem mais rápida
+        try:
+            calc = _calcular(s, snap["cabos"]["data"], snap["outros"]["data"], _params_obra(snap=snap), fonte)
+            snap["totalizadora"] = {"bodyId": "body-totalizadora", "data": calc["totalizadora"]}
+        except Exception:  # noqa: BLE001 — a tela refaz a Totalizadora ao montar; a gravação não depende dela
+            pass
     historico.guardar(o["id"], s.uid, descricao, o.get("dados_json") if isinstance(o.get("dados_json"), str) else json.dumps(o.get("dados_json") or {}))
     fonte.gravar(s.user, {"id": o["id"], "nome": o.get("nome") or o["id"], "data": datetime.now().strftime("%d/%m/%Y, %H:%M:%S"),
                           "dados_json": json.dumps(snap, ensure_ascii=False), "projeto": o.get("projeto") or s.projeto,
@@ -538,6 +554,7 @@ def _linha_nova(tabela, operacao, ativo) -> dict:
     return linha
 
 
+@_serializado
 def adicionar_linhas(s: Sessao, obra: str, tabela: str, linhas: list, fonte: Fonte = FONTE) -> dict:
     t = {"cabos": "cabos", "c": "cabos", "outros": "outros", "o": "outros", "demais ativos": "outros"}.get(_norm(tabela).lower())
     if not t:
@@ -555,6 +572,7 @@ def adicionar_linhas(s: Sessao, obra: str, tabela: str, linhas: list, fonte: Fon
             "desfazer": "desfazer(obra) volta a obra para antes desta chamada."}
 
 
+@_serializado
 def criar_obra(s: Sessao, nome: str, copiar_de: str = None, linhas: list = None, municipio: str = None, bairro: str = None,
                fonte: Fonte = FONTE) -> dict:
     """Cria uma obra NOVA do usuário no projeto: vazia ou cópia das tabelas de outra obra visível (`copiar_de`), com até 10 linhas iniciais
@@ -612,6 +630,7 @@ def criar_obra(s: Sessao, nome: str, copiar_de: str = None, linhas: list = None,
             "dica": "Continue com adicionar_linhas (até 10 por vez), depois validar_obra e calcular_orcamento. Abra a obra na tela para ver."}
 
 
+@_serializado
 def editar_linha(s: Sessao, obra: str, id_linha: str, ativo: str = None, operacao: str = None, fonte: Fonte = FONTE) -> dict:
     if ativo is None and operacao is None:
         raise ErroMCP("Informe o novo ativo e/ou a nova operação.")
@@ -632,6 +651,7 @@ def editar_linha(s: Sessao, obra: str, id_linha: str, ativo: str = None, operaca
     return {"obra": o["id"], "linha": _id(t, i), "antes": antes, "depois": _linha_txt(linha)}
 
 
+@_serializado
 def remover_linhas(s: Sessao, obra: str, ids: list, fonte: Fonte = FONTE) -> dict:
     if not isinstance(ids, list) or not ids:
         raise ErroMCP("Informe os ids das linhas (C<n>/O<n>).")
@@ -649,6 +669,7 @@ def remover_linhas(s: Sessao, obra: str, ids: list, fonte: Fonte = FONTE) -> dic
     return {"obra": o["id"], "removidas": removidas, "aviso": "Os ids das linhas seguintes mudaram; chame abrir_obra de novo antes de outra edição."}
 
 
+@_serializado
 def lancar_cava(s: Sessao, obra: str, municipio: str = None, fonte: Fonte = FONTE) -> dict:
     """Escreve (ou atualiza) a linha da cava em rocha em Demais Ativos, como o botão «Lançar em Outros» do modal."""
     from services import cava_rocha as cr
@@ -669,6 +690,7 @@ def lancar_cava(s: Sessao, obra: str, municipio: str = None, fonte: Fonte = FONT
     return {"obra": o["id"], "cavas": prev.get("cavas", 0), "municipio": prev["municipio"], "linha": prev.get("linha") or "", "removidas": antes}
 
 
+@_serializado
 def desfazer(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict:
     from services.mcp_orcacore import historico
     o, _snap_atual = _obra_para_escrita(s, obra, fonte)
@@ -1260,6 +1282,7 @@ def analisar_vinculos(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict:
                     "vincular_automaticamente usa a geometria do desenho quando a obra veio do plugin/Leitor."}
 
 
+@_serializado
 def vincular(s: Sessao, obra: str, cabo: str, estruturas: list, modo: str = "substituir", fonte: Fonte = FONTE) -> dict:
     """Liga (`substituir` ou `acrescentar`) ou desliga (`remover`) o cabo C<n> às estruturas O<n>/O<n>.<k>. Grava com desfazer."""
     from services.vinculacao_regras import linha_de
@@ -1297,6 +1320,7 @@ def vincular(s: Sessao, obra: str, cabo: str, estruturas: list, modo: str = "sub
             "desfazer": "desfazer(obra) volta ao vínculo anterior."}
 
 
+@_serializado
 def vincular_automaticamente(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict:
     """Roda o vínculo automático do projeto (geometria do desenho: cabos e postes com coordenadas) só nos cabos ainda sem vínculo. Grava com desfazer."""
     from services.autonomo.pipeline import _vincular
@@ -1313,6 +1337,153 @@ def vincular_automaticamente(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict
             "pendentes": {"cabos": [c["id"] for c in res["cabos"] if c["estado"] != "ok"],
                           "estruturas": [e["id"] for e in res["estruturas"] if e["estado"] in ("sem cabo", "incompleto", "erro")]},
             "desfazer": "desfazer(obra) volta ao vínculo anterior."}
+
+
+# ───────────────────────── lote e geometria (TASK-326) ─────────────────────────
+@_serializado
+def editar_linhas(s: Sessao, obra: str, edicoes: list, fonte: Fonte = FONTE) -> dict:
+    """Várias edições de uma vez ([{id_linha, ativo?, operacao?}]): lê e grava a obra UMA vez (rápido; um passo de desfazer)."""
+    if not isinstance(edicoes, list) or not edicoes:
+        raise ErroMCP("Informe as edições: lista de {id_linha, ativo, operacao}.")
+    if len(edicoes) > LIMITE_EDICOES:
+        raise ErroMCP(f"No máximo {LIMITE_EDICOES} edições por chamada.")
+    o, snap = _obra_para_escrita(s, obra, fonte)
+    feitas = []
+    for ed in edicoes:
+        if not isinstance(ed, dict):
+            raise ErroMCP("Cada edição é {id_linha, ativo, operacao}.")
+        ativo, operacao = ed.get("ativo"), ed.get("operacao")
+        if ativo is None and operacao is None:
+            raise ErroMCP(f"{ed.get('id_linha')}: informe o novo ativo e/ou a nova operação.")
+        t, i = _local(ed.get("id_linha"))
+        if i >= len(snap[t]["data"]):
+            raise ErroMCP(f"A linha {ed.get('id_linha')} não existe (a tabela tem {len(snap[t]['data'])} linhas).")
+        antes = _linha_txt(snap[t]["data"][i])
+        nova = _linha_nova(t, operacao if operacao is not None else antes["operacao"], ativo if ativo is not None else antes["ativo"])
+        linha = dict(snap[t]["data"][i] or {})
+        linha["operacao"], linha["ativo"] = nova["operacao"], nova["ativo"]
+        if nova["operacao"] == "F":
+            linha["congelada"] = linha["_congeladaPorF"] = True
+        elif linha.pop("_congeladaPorF", None):
+            linha.pop("congelada", None)
+        snap[t]["data"][i] = linha
+        feitas.append({"linha": _id(t, i), "antes": antes, "depois": _linha_txt(linha)})
+    _gravar(s, o, snap, f"editar {len(feitas)} linha(s)", fonte)
+    return {"obra": o["id"], "editadas": feitas, "desfazer": "desfazer(obra) volta tudo desta chamada."}
+
+
+@_serializado
+def vincular_varios(s: Sessao, obra: str, vinculos: list, fonte: Fonte = FONTE) -> dict:
+    """Vários vínculos de uma vez ([{cabo, estruturas, modo?}]): lê e grava a obra UMA vez; devolve só o estado dos cabos/estruturas tocados."""
+    if not isinstance(vinculos, list) or not vinculos:
+        raise ErroMCP("Informe os vínculos: lista de {cabo, estruturas, modo}.")
+    if len(vinculos) > LIMITE_EDICOES:
+        raise ErroMCP(f"No máximo {LIMITE_EDICOES} vínculos por chamada.")
+    o, snap = _obra_para_escrita(s, obra, fonte)
+    cabos, outros = snap["cabos"]["data"], snap["outros"]["data"]
+    feitos, tocados_c, tocadas_e = [], set(), set()
+    for v in vinculos:
+        if not isinstance(v, dict):
+            raise ErroMCP("Cada vínculo é {cabo, estruturas, modo}.")
+        modo = str(v.get("modo") or "substituir").strip().lower()
+        if modo not in ("substituir", "acrescentar", "remover"):
+            raise ErroMCP("modo: substituir, acrescentar ou remover.")
+        t, ic = _local(v.get("cabo"))
+        if t != "cabos" or ic >= len(cabos) or not str((cabos[ic] or {}).get("ativo") or "").strip():
+            raise ErroMCP(f"{v.get('cabo')} não é um cabo desta obra.")
+        estr = v.get("estruturas") or []
+        if not isinstance(estr, list) or len(estr) > LIMITE_VINCULO or (not estr and modo != "substituir"):
+            raise ErroMCP(f"{v.get('cabo')}: estruturas = lista de O<n> (até {LIMITE_VINCULO}).")
+        ids = []
+        for e in estr:
+            u = _unidade(e, outros)
+            if u not in ids:
+                ids.append(u)
+        atuais = list(cabos[ic].get("vinculoEstruturas") or [])
+        if modo == "substituir":
+            novos = ids
+        elif modo == "acrescentar":
+            novos = atuais + [u for u in ids if u not in atuais]
+        else:
+            novos = [u for u in atuais if u not in ids]
+        cabos[ic]["vinculoEstruturas"] = novos
+        tocados_c.add(ic)
+        tocadas_e |= set(novos) | set(atuais)
+        feitos.append({"cabo": _id("cabos", ic), "antes": [_id_unidade_txt(x) for x in atuais], "depois": [_id_unidade_txt(x) for x in novos]})
+    _gravar(s, o, snap, f"vincular {len(feitos)} cabo(s)", fonte)
+    try:
+        r = _resumo_vinculos(snap, _analise(s, snap, fonte), so_cabos=tocados_c, so_ests=tocadas_e)
+    except Exception:  # noqa: BLE001 — sem a configuração de vínculo, devolve só o que foi feito
+        r = {}
+    return {"obra": o["id"], "feitos": feitos, **r, "desfazer": "desfazer(obra) volta tudo desta chamada."}
+
+
+def _postes_da_obra(outros) -> list:
+    """Postes com coordenada (`_poste` das linhas de Demais Ativos), agrupando as linhas do mesmo ponto; o nome é o @P<n> da linha, se houver."""
+    from services.vinculacao_regras import _par
+    grupos = []
+    for i, r in enumerate(outros):
+        p = _par((r or {}).get("_poste"))
+        if not p:
+            continue
+        g = next((g for g in grupos if abs(g["xy"][0] - p[0]) < 0.05 and abs(g["xy"][1] - p[1]) < 0.05), None)
+        if g is None:
+            g = {"xy": p, "linhas": [], "nome": ""}
+            grupos.append(g)
+        g["linhas"].append(i)
+        txt = str((r or {}).get("ativo") or "").strip()
+        if txt.startswith("@") and not g["nome"]:
+            g["nome"] = txt
+    return grupos
+
+
+def ver_geometria(s: Sessao, obra: str, cabos: list = None, so_pendentes: bool = True, raio: float = 15.0, fonte: Fonte = FONTE) -> dict:
+    """Geometria do desenho guardada na obra: para cada cabo, as 2 pontas e os postes mais perto de cada uma (distância em unidades do desenho,
+    as linhas de Demais Ativos daquele poste e o que já está vinculado). Serve para decidir as pontas de um vínculo como no Mapa."""
+    from services.vinculacao_regras import _par
+    o = _obra(s, obra, fonte)
+    snap = _snap(o)
+    lista_c, outros = snap["cabos"]["data"], snap["outros"]["data"]
+    postes = _postes_da_obra(outros)
+    if not postes:
+        raise ErroMCP("Esta obra não tem coordenadas (criada à mão ou pelo agente): não há geometria para consultar.")
+    try:
+        estado = {c["id"]: c for c in _resumo_vinculos(snap, _analise(s, snap, fonte))["cabos"]}
+    except Exception:  # noqa: BLE001 — sem a configuração de vínculo: o vínculo gravado, sem o estado
+        estado = {_id("cabos", i): {"id": _id("cabos", i), "estado": None, "liga_em": [_id_unidade_txt(x) for x in (c or {}).get("vinculoEstruturas") or []]}
+                  for i, c in enumerate(lista_c)}
+    alvo = {str(x).strip().upper() for x in (cabos or []) if str(x).strip()}
+
+    def nome(g):
+        return g["nome"] or _linha_txt(outros[g["linhas"][0]])["ativo"]
+
+    def perto(pt):
+        ds = sorted(((((pt[0] - g["xy"][0]) ** 2 + (pt[1] - g["xy"][1]) ** 2) ** 0.5, gi) for gi, g in enumerate(postes)), key=lambda x: x[0])
+        sel = [(d, postes[gi]) for d, gi in ds[:3] if d <= raio]
+        if not sel:
+            d, gi = ds[0]
+            return [{"poste": nome(postes[gi]), "dist": round(d, 1), "linhas": [_id("outros", i) for i in postes[gi]["linhas"]], "longe": True}]
+        return [{"poste": nome(g), "dist": round(d, 1), "linhas": [_id("outros", i) for i in g["linhas"]]} for d, g in sel]
+
+    saida = []
+    for ic, c in enumerate(lista_c):
+        cid = _id("cabos", ic)
+        if alvo and cid not in alvo:
+            continue
+        st = estado.get(cid)
+        if not alvo and so_pendentes and (not st or st.get("estado") == "ok" or str(c.get("operacao") or "").upper() == "F"):
+            continue
+        g = c.get("_geo")
+        pts = [p for p in (_par(x) for x in (g if isinstance(g, (list, tuple)) else [])) if p]
+        item = {"id": cid, "operacao": c.get("operacao"), "ativo": c.get("ativo"), "liga_em": (st or {}).get("liga_em", []), "estado": (st or {}).get("estado")}
+        if len(pts) < 2:
+            item["geometria"] = "sem coordenadas"
+        else:
+            comp = sum(((pts[k + 1][0] - pts[k][0]) ** 2 + (pts[k + 1][1] - pts[k][1]) ** 2) ** 0.5 for k in range(len(pts) - 1))
+            item.update({"comprimento_desenho": round(comp, 1), "ponta1": perto(pts[0]), "ponta2": perto(pts[-1])})
+        saida.append(item)
+    return {"obra": o["id"], "postes_com_coordenada": len(postes), "cabos": saida,
+            "dica": "Cada ponta lista os postes mais perto (dist em unidades do desenho). Use vincular_varios com as estruturas da linha do poste."}
 
 
 # ───────────────────────── leitura de DWG/DXF pelo plugin do nanoCAD (TASK-323) ─────────────────────────

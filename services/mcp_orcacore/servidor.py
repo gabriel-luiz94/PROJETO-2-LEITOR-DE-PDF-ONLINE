@@ -14,8 +14,8 @@ from services.mcp_orcacore.nucleo import ErroMCP, Sessao
 INSTRUCOES = (
     "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas(). "
     "A obra que o usuário está vendo no Resumo do OrçaCore (mesmo sem salvar) é a obra `tela` (ver_obra_aberta); use obra=\"tela\" em qualquer ferramenta — "
-    "o que você alterar nela aparece na tela em até 2 s (Ctrl+Z desfaz lá) e só vira obra salva quando o usuário salvar. Quando ele falar da obra aberta, use `tela`. "
-    "Com o arquivo do desenho (DWG/DXF), comece por ler_desenho_no_plugin. Fluxo: listar_obras → abrir_obra → validar_obra → analisar_vinculos (vincular o que faltar) → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
+    "o que você alterar nela aparece na tela em até 1 s (Ctrl+Z desfaz lá) e só vira obra salva quando o usuário salvar. Quando ele falar da obra aberta, use `tela`. "
+    "Com o arquivo do desenho (DWG/DXF), comece por ler_desenho_no_plugin. Para várias alterações, use editar_linhas/vincular_varios (uma chamada) em vez de repetir editar_linha/vincular; para decidir pontas de vínculo, ver_geometria. Fluxo: listar_obras → abrir_obra → validar_obra → analisar_vinculos (vincular o que faltar) → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "
     "calcular_orcamento → comparar_com_icp → classificar cada diferença em explicada (decisão registrada), corrigível ou dúvida → "
     "perguntar as dúvidas ao usuário → exportar → registrar_aprendizado com cada decisão nova do usuário (proposta; só vale depois de aprovada). "
     "Nunca invente código de material; nunca aprove um aprendizado sem o usuário pedir; pare e pergunte quando o manual mandar. "
@@ -113,8 +113,14 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
     @app.tool(annotations=leitura)
     def ver_obra_aberta(limite: int = 400, projeto: str = None) -> dict:
         """A obra aberta AGORA no Resumo do OrçaCore, como está na tela (inclusive o que ainda não foi salvo). Nas outras ferramentas ela é a obra `tela`:
-        validar_obra("tela"), analisar_vinculos("tela"), adicionar_linhas("tela", …) etc. O que o agente alterar nela aparece na tela em até 2 s."""
+        validar_obra("tela"), analisar_vinculos("tela"), adicionar_linhas("tela", …) etc. O que o agente alterar nela aparece na tela em até 1 s."""
         return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), "tela", limite, fonte=fonte))
+
+    @app.tool(annotations=leitura)
+    def ver_geometria(obra: str, cabos: list[str] = None, so_pendentes: bool = True, raio: float = 15.0, projeto: str = None) -> dict:
+        """Geometria do desenho (como no Mapa): para cada cabo, as 2 pontas e os postes mais perto de cada uma (distância, linhas O<n> do poste, vínculo atual).
+        Sem `cabos`, mostra só os cabos não-F com vínculo pendente. Use para decidir vínculos e depois vincular_varios."""
+        return _chamar(lambda: nucleo.ver_geometria(sessao(projeto), obra, cabos, so_pendentes, raio, fonte=fonte))
 
     @app.tool(annotations=leitura)
     def validar_obra(obra: str, projeto: str = None) -> dict:
@@ -247,6 +253,18 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         def vincular_automaticamente(obra: str, projeto: str = None) -> dict:
             """Vínculo automático do projeto pela geometria do desenho (obra vinda do plugin/Leitor), só nos cabos ainda sem vínculo."""
             return _chamar(lambda: nucleo.vincular_automaticamente(sessao(projeto), obra, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def editar_linhas(obra: str, edicoes: list[dict], projeto: str = None) -> dict:
+            """Várias edições numa chamada só (bem mais rápido que editar_linha repetido): edicoes = [{"id_linha": "C13", "ativo": "...", "operacao": "I"}].
+            Até 60; um passo de desfazer."""
+            return _chamar(lambda: nucleo.editar_linhas(sessao(projeto), obra, edicoes, fonte=fonte))
+
+        @app.tool(annotations=escrita)
+        def vincular_varios(obra: str, vinculos: list[dict], projeto: str = None) -> dict:
+            """Vários vínculos numa chamada só: vinculos = [{"cabo": "C13", "estruturas": ["O8", "O101"], "modo": "substituir"}]. Até 60; um passo de desfazer.
+            Prefira esta a vincular repetido."""
+            return _chamar(lambda: nucleo.vincular_varios(sessao(projeto), obra, vinculos, fonte=fonte))
 
         @app.tool(annotations=escrita)
         def editar_linha(obra: str, id_linha: str, ativo: str = None, operacao: str = None, projeto: str = None) -> dict:
