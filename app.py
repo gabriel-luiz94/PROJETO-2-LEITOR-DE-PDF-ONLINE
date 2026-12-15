@@ -576,6 +576,8 @@ from routers import conectar_ia as _conectar_ia_router                # TASK-317
 app.include_router(_conectar_ia_router.router)
 from routers import tela as _tela_router                             # TASK-324: obra aberta no Resumo ↔ agente (MCP)
 app.include_router(_tela_router.router)
+from routers import ponte_mcp as _ponte_mcp_router                     # TASK-328: ponte do conector MCP (no online)
+app.include_router(_ponte_mcp_router.router)
 app.include_router(validacao_prompts.router)
 app.include_router(validacao_regras.router)
 app.include_router(validacao_ajustes.router)
@@ -599,6 +601,19 @@ def _iniciar_rede_adaptativa():
             copia_local.iniciar_em_segundo_plano("início")      # em segundo plano: o programa abre e usa a nuvem enquanto copia
     except Exception as e:  # noqa: BLE001 — a rede adaptativa nunca impede o programa de abrir
         logger.warning(f"Rede adaptativa não iniciou: {e}")
+
+
+# ── TASK-328: «Conectar IA → ligar ao abrir» — só no desktop, em segundo plano, se o usuário marcou ──
+@app.on_event("startup")
+def _conectar_ia_ao_abrir():
+    if APP_MODE != "desktop" or os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    try:
+        import mcp  # noqa: F401
+        from services.mcp_orcacore.conexao import ligar_ao_abrir
+        ligar_ao_abrir()
+    except Exception as e:  # noqa: BLE001 — nunca impede o programa de abrir
+        logger.warning(f"Conectar IA ao abrir não rodou: {e}")
 
 
 # ── Atualização pelo GitHub (TASK-127/206): sincroniza a versão instalada e limpa os arquivos temporários ──

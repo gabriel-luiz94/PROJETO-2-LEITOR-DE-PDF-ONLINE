@@ -2,7 +2,7 @@
 routers/conectar_ia.py (TASK-317) — «Conectar IA»: liga o servidor MCP + túnel da Cloudflare no OrçaCore desktop.
 
     GET  /api/conectar-ia           estado (disponível? ligado? URL do conector)
-    POST /api/conectar-ia/ligar     {projeto, escrita, nova_chave}
+    POST /api/conectar-ia/ligar     {projeto, escrita, nova_chave, modo, proxy, ngrok_token, ngrok_dominio, ponte_url, ligar_ao_abrir}
     POST /api/conectar-ia/desligar
 
 Só no modo desktop e só com o pacote `mcp` presente (vem no .exe); na versão online responde disponivel=false e recusa ligar.
@@ -18,6 +18,13 @@ class Ligar(BaseModel):
     projeto: str = ""
     escrita: bool = True
     nova_chave: bool = False
+    # TASK-328: modo de conexão e opções (salvas para a próxima vez)
+    modo: str = "cloudflare"
+    proxy: str = ""
+    ngrok_token: str = ""
+    ngrok_dominio: str = ""
+    ponte_url: str = ""
+    ligar_ao_abrir: bool = False
 
 
 def _disponivel() -> tuple:
@@ -56,7 +63,9 @@ def ligar(dados: Ligar, request: Request):
         raise HTTPException(status_code=400, detail=motivo)
     from services.mcp_orcacore.conexao import CONEXAO
     usuario = {"user_id": u.get("sub") or u.get("user_id"), "email": u.get("email") or "", "role": u.get("role") or "viewer"}
-    return {"disponivel": True, **CONEXAO.ligar(usuario, dados.projeto.strip(), dados.escrita, dados.nova_chave)}
+    opcoes = {"modo": dados.modo, "proxy": dados.proxy.strip(), "ngrok_token": dados.ngrok_token.strip(),
+              "ngrok_dominio": dados.ngrok_dominio.strip(), "ponte_url": dados.ponte_url.strip(), "ligar_ao_abrir": dados.ligar_ao_abrir}
+    return {"disponivel": True, **CONEXAO.ligar(usuario, dados.projeto.strip(), dados.escrita, dados.nova_chave, opcoes=opcoes)}
 
 
 @router.post("/desligar")

@@ -338,11 +338,21 @@ def test_ninguem_do_orcacore_importa_o_pacote_mcp():
                     t = open(os.path.join(raiz, a), encoding="utf-8").read()
                     # TASK-317: a rota «Conectar IA» só importa o pacote dentro das funções (nunca no topo do módulo)
                     padrao = r"^(from|import)\s+(mcp\b|services\.mcp_orcacore)" if a == "conectar_ia.py" else r"^\s*(from|import)\s+(mcp\b|services\.mcp_orcacore)"
+                    if a == "ponte_mcp.py":       # TASK-328: a ponte do online usa só services.mcp_orcacore.ponte (biblioteca padrão)
+                        t = t.replace("from services.mcp_orcacore.ponte import", "")
                     assert not re.search(padrao, t, re.M), a
     for a in ("main.py", "app.py", "desktop.py"):
         p = os.path.join(RAIZ, a)
         if os.path.exists(p):
-            assert "mcp_orcacore" not in open(p, encoding="utf-8").read()
+            # TASK-328: o app.py só pode chamar «ligar ao abrir» dentro de função, no desktop
+            t = open(p, encoding="utf-8").read()
+            assert not re.search(r"^(from|import)\s+(mcp\b|services\.mcp_orcacore)", t, re.M), a
+            assert t.count("mcp_orcacore") <= (1 if a == "app.py" else 0), a
+    import ast
+    ponte = ast.parse(open(os.path.join(RAIZ, "services", "mcp_orcacore", "ponte.py"), encoding="utf-8").read())
+    mods = {n.module if isinstance(n, ast.ImportFrom) else al.name for n in ast.walk(ponte) if isinstance(n, (ast.Import, ast.ImportFrom))
+            for al in (n.names if isinstance(n, ast.Import) else [None])}
+    assert not any(m and (m == "mcp" or m.startswith("mcp.")) for m in mods), mods
     assert "mcp" not in open(os.path.join(RAIZ, "requirements.txt"), encoding="utf-8").read().split()
 
 

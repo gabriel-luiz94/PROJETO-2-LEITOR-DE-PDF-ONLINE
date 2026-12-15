@@ -2,8 +2,13 @@
 services/mcp_orcacore/conexao.py — «Conectar IA» do OrçaCore desktop (TASK-317).
 
 Um botão liga, dentro do próprio programa: (1) o servidor MCP em HTTP só em 127.0.0.1, com a chave secreta no caminho
-(services/mcp_orcacore/http.py), usando o usuário LOGADO e o projeto escolhido; (2) o túnel rápido da Cloudflare (`cloudflared`),
-que dá um endereço https://….trycloudflare.com. A tela mostra a URL pronta para colar no conector do claude.ai.
+(services/mcp_orcacore/http.py), usando o usuário LOGADO e o projeto escolhido; (2) o caminho até a internet, em um de três modos
+(TASK-328), escolhidos pelo usuário e guardados em mcp_conexao.json ao lado do banco:
+  - cloudflare: túnel rápido da Cloudflare (`cloudflared`), endereço https://….trycloudflare.com que MUDA a cada vez;
+  - ngrok: endereço FIXO (domínio gratuito do ngrok), sai pelo proxy da empresa (proxy_url);
+  - ponte: o conector aponta para o OrçaCore ONLINE (/ponte/<chave>/mcp), endereço fixo; o computador só faz HTTPS de saída
+    (funciona atrás de qualquer proxy). Ver services/mcp_orcacore/ponte.py.
+Com «ligar ao abrir», o OrçaCore liga sozinho ao iniciar, com o último usuário e as mesmas opções. A tela mostra a URL do conector.
 
 O `cloudflared` vem do PATH, de ORCACORE_CLOUDFLARED ou da pasta `ferramentas` ao lado do banco; se faltar, é baixado da release
 oficial da Cloudflare no GitHub e conferido pelo SHA-256 que o GitHub publica para o arquivo (sem SHA-256, não usa).
@@ -109,6 +114,103 @@ def _porta_livre(preferida: int) -> int:
     raise ErroConexao("Nenhuma porta local livre.")
 
 
+MODOS = ("cloudflare", "ngrok", "ponte")
+ARQUIVO_CONFIG = "mcp_conexao.json"
+RE_URL_NGROK = re.compile(r"url=(https://[^\s\"]+)")
+
+
+def _caminho_config() -> str:
+    import database
+    return os.path.join(os.path.dirname(os.path.abspath(database.DB_PATH)), ARQUIVO_CONFIG)
+
+
+def ler_config() -> dict:
+    try:
+        with open(_caminho_config(), encoding="utf-8") as f:
+            c = json.load(f)
+        return c if isinstance(c, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def salvar_config(c: dict) -> None:
+    cam = _caminho_config()
+    with open(cam, "w", encoding="utf-8") as f:
+        json.dump(c, f, ensure_ascii=False, indent=1)
+    try:
+        os.chmod(cam, 0o600)
+    except OSError:
+        pass
+
+
+def config_publica(c: dict) -> dict:
+    """O que a tela pode mostrar (o token do ngrok vai mascarado)."""
+    t = str(c.get("ngrok_token") or "")
+    return {"modo": c.get("modo") if c.get("modo") in MODOS else "cloudflare", "proxy": c.get("proxy") or "",
+            "ngrok_dominio": c.get("ngrok_dominio") or "", "ngrok_token": ("•" * 8 + t[-4:]) if t else "",
+            "ponte_url": c.get("ponte_url") or os.environ.get("ORCACORE_PONTE_URL") or os.environ.get("SERVER_URL", ""), "ligar_ao_abrir": bool(c.get("ligar_ao_abrir")),
+            "projeto": c.get("projeto") or "", "escrita": c.get("escrita", True) is not False}
+
+
+def proxy_efetivo(c: dict) -> str:
+    """Proxy a usar: o da tela; senão o que a rede adaptativa escolheu; senão o do sistema (variáveis/Windows)."""
+    p = str(c.get("proxy") or "").strip()
+    if p:
+        return p if "://" in p else "http://" + p
+    try:
+        from services import rede_adaptativa
+        e = rede_adaptativa._estado
+        if e.get("caminho") == "proxy" and e.get("proxy"):
+            return e["proxy"]
+        if rede_adaptativa._PROXY_ORIGINAL:
+            return rede_adaptativa._PROXY_ORIGINAL
+    except Exception:                                                       # noqa: BLE001
+        pass
+    return ""
+
+
+def _env_com_proxy(proxy: str) -> dict:
+    env = dict(os.environ)
+    if proxy:
+        for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+            env[k] = proxy
+        env.pop("NO_PROXY", None)
+        env.pop("no_proxy", None)
+    return env
+
+
+def achar_ngrok() -> str:
+    v = str(os.environ.get("ORCACORE_NGROK") or "").strip().strip('"')
+    if v:
+        return v if os.path.isfile(v) else ""
+    w = shutil.which("ngrok")
+    if w:
+        return w
+    local = os.path.join(_pasta_ferramentas(), "ngrok.exe" if os.name == "nt" else "ngrok")
+    return local if os.path.isfile(local) else ""
+
+
+def _config_ngrok(token: str, proxy: str) -> str:
+    """Arquivo de configuração do ngrok (token e proxy) ao lado do banco, só com o necessário."""
+    cam = os.path.join(_pasta_ferramentas(), "ngrok_orcacore.yml")
+    linhas = ['version: "2"', f"authtoken: {json.dumps(token)}"] + ([f"proxy_url: {json.dumps(proxy)}"] if proxy else [])
+    with open(cam, "w", encoding="utf-8") as f:
+        f.write("\n".join(linhas) + "\n")
+    try:
+        os.chmod(cam, 0o600)
+    except OSError:
+        pass
+    return cam
+
+
+def _normalizar_dominio(d: str) -> str:
+    d = str(d or "").strip()
+    d = re.sub(r"^https?://", "", d).strip("/")
+    if d and not re.match(r"^[A-Za-z0-9.-]+$", d):
+        raise ErroConexao("Domínio do ngrok inválido (ex.: meu-nome.ngrok-free.app).")
+    return d
+
+
 class Conexao:
     """Uma conexão por programa. Seguro para chamar de várias requisições (trava interna)."""
 
@@ -126,25 +228,39 @@ class Conexao:
         self.email = ""
         self._servidor = None
         self._proc = None
+        self.modo = ""
+        self._ponte = None
 
     def status(self) -> dict:
         chave = http.chave() if self.estado in ("ligando", "ligado") else ""
         return {
             "estado": self.estado, "mensagem": self.mensagem, "escrita": self.escrita, "projeto": self.projeto, "email": self.email,
             "url_local": f"http://127.0.0.1:{self.porta}/mcp/{chave}" if self.porta and chave else "",
-            "url_conector": f"{self.url_tunel}/mcp/{chave}" if self.url_tunel and chave else "",
-            "cloudflared": bool(achar_cloudflared()),
+            "url_conector": (self._ponte.url_conector() if self._ponte is not None and self.estado in ("ligando", "ligado")
+                             else (f"{self.url_tunel}/mcp/{chave}" if self.url_tunel and chave else "")),
+            "cloudflared": bool(achar_cloudflared()), "ngrok": bool(achar_ngrok()), "modo": self.modo,
+            "config": config_publica(ler_config()),
         }
 
-    def ligar(self, usuario: dict, projeto: str, escrita: bool = True, nova_chave: bool = False, espera: float = 45.0) -> dict:
+    def ligar(self, usuario: dict, projeto: str, escrita: bool = True, nova_chave: bool = False, espera: float = 45.0, opcoes: dict = None) -> dict:
+        """`opcoes` (TASK-328): modo, proxy, ngrok_token, ngrok_dominio, ponte_url, ligar_ao_abrir — salvas para a próxima vez."""
+        cfg = self._mesclar_config(opcoes or {}, usuario, projeto, escrita)
         with self._trava:
             self._desligar()
             self.estado, self.mensagem = "ligando", "Iniciando o servidor MCP…"
             self.escrita, self.projeto, self.email = bool(escrita), str(projeto or ""), str(usuario.get("email") or "")
+            self.modo = cfg["modo"]
             try:
                 self._subir_servidor(usuario, projeto, escrita, nova_chave)
-                self.mensagem = "Abrindo o túnel da Cloudflare…"
-                self._abrir_tunel()
+                if self.modo == "ngrok":
+                    self.mensagem = "Abrindo o túnel do ngrok…"
+                    self._abrir_ngrok(cfg)
+                elif self.modo == "ponte":
+                    self.mensagem = "Conectando à ponte do OrçaCore online (a 1ª vez pode levar ~1 min)…"
+                    self._abrir_ponte(cfg)
+                else:
+                    self.mensagem = "Abrindo o túnel da Cloudflare…"
+                    self._abrir_tunel(proxy_efetivo(cfg))
             except ErroConexao as e:
                 self._desligar()
                 self.estado, self.mensagem = "erro", str(e)
@@ -176,6 +292,8 @@ class Conexao:
                 proc.kill()
         if srv is not None:
             srv.should_exit = True
+        if self._ponte is not None:
+            self._ponte.parar()
         os.environ.pop("ORCACORE_MCP_ESCRITA", None)
         self._limpar()
 
@@ -203,15 +321,15 @@ class Conexao:
             raise ErroConexao("O servidor MCP não subiu.")
         self._servidor = srv
 
-    def _abrir_tunel(self):
+    def _abrir_tunel(self, proxy: str = ""):
         exe = achar_cloudflared()
         if not exe:
             self.mensagem = "Baixando o cloudflared (uma vez)…"
             exe = baixar_cloudflared()
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        self._proc = subprocess.Popen([exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.porta}"],
-                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                      creationflags=flags)
+        cmd = [exe, "tunnel", "--no-autoupdate"] + (["--protocol", "http2"] if proxy else []) + ["--url", f"http://127.0.0.1:{self.porta}"]
+        self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      creationflags=flags, env=_env_com_proxy(proxy))
         threading.Thread(target=self._ler_tunel, args=(self._proc,), name="cloudflared", daemon=True).start()
 
     def _ler_tunel(self, proc):
@@ -225,10 +343,92 @@ class Conexao:
                 self.estado, self.mensagem = "ligado", "Conectado. Cole a URL no conector do claude.ai."
         if proc is self._proc and self.estado in ("ligando", "ligado"):
             self.estado = "erro"
-            self.mensagem = "O túnel fechou. " + (" · ".join(x for x in ultimas if x)[-300:] or "Ligue de novo.")
+            dica = (" Parece bloqueio da rede (proxy da empresa): use o modo «ngrok» ou «Ponte pelo OrçaCore online»."
+                    if any(x in " ".join(ultimas).lower() for x in ("timeout", "deadline", "7844", "proxy", "refused")) else "")
+            self.mensagem = "O túnel fechou. " + (" · ".join(x for x in ultimas if x)[-300:] or "Ligue de novo.") + dica
+
+    def _mesclar_config(self, opcoes: dict, usuario: dict, projeto: str, escrita: bool) -> dict:
+        cfg = ler_config()
+        for k in ("modo", "proxy", "ngrok_dominio", "ponte_url", "ligar_ao_abrir"):
+            if k in opcoes and opcoes[k] is not None:
+                cfg[k] = opcoes[k]
+        tok = str(opcoes.get("ngrok_token") or "").strip()
+        if tok and not tok.startswith("•"):
+            cfg["ngrok_token"] = tok
+        if cfg.get("modo") not in MODOS:
+            cfg["modo"] = "cloudflare"
+        cfg["projeto"], cfg["escrita"] = str(projeto or ""), bool(escrita)
+        cfg["usuario"] = {k: usuario.get(k) for k in ("user_id", "email", "role")}
+        salvar_config(cfg)
+        return cfg
+
+    def _abrir_ngrok(self, cfg: dict):
+        exe = achar_ngrok()
+        if not exe:
+            raise ErroConexao("O ngrok não está instalado. Instale (no Prompt: winget install ngrok.ngrok) ou coloque o ngrok.exe na pasta "
+                              f"{_pasta_ferramentas()} e ligue de novo.")
+        token, dominio = str(cfg.get("ngrok_token") or "").strip(), _normalizar_dominio(cfg.get("ngrok_dominio"))
+        if not token or not dominio:
+            raise ErroConexao("Informe o authtoken e o domínio gratuito do ngrok (dashboard.ngrok.com → Your Authtoken e Domains).")
+        conf = _config_ngrok(token, proxy_efetivo(cfg))
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        cmd = [exe, "http", f"127.0.0.1:{self.porta}", "--url", f"https://{dominio}", "--config", conf, "--log", "stdout", "--log-format", "logfmt"]
+        self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags)
+        self._dominio_ngrok = dominio
+        threading.Thread(target=self._ler_ngrok, args=(self._proc,), name="ngrok", daemon=True).start()
+
+    def _ler_ngrok(self, proc):
+        ultimas = []
+        for bruto in iter(proc.stdout.readline, b""):
+            linha = bruto.decode("utf-8", "replace").strip()
+            ultimas = (ultimas + [linha])[-5:]
+            m = RE_URL_NGROK.search(linha)
+            if m and proc is self._proc and not self.url_tunel and "started tunnel" in linha:
+                self.url_tunel = m.group(1).rstrip("/")
+                self.estado, self.mensagem = "ligado", "Conectado pelo ngrok (endereço fixo)."
+            elif "lvl=eror" in linha or "lvl=crit" in linha or "ERR_NGROK" in linha:
+                self.mensagem = linha[-300:]
+        if proc is self._proc and self.estado in ("ligando", "ligado"):
+            self.estado = "erro"
+            self.mensagem = "O ngrok fechou. " + (" · ".join(x for x in ultimas if x)[-300:] or "Ligue de novo.")
+
+    def _abrir_ponte(self, cfg: dict):
+        from services.mcp_orcacore.ponte import ClientePonte
+        base = str(cfg.get("ponte_url") or os.environ.get("ORCACORE_PONTE_URL") or "").strip().rstrip("/")
+        if not re.match(r"^(https://[A-Za-z0-9.-]+|http://(127\.0\.0\.1|localhost))(:\d+)?(/.*)?$", base):
+            raise ErroConexao("Informe o endereço do OrçaCore online (https://…), o mesmo que você abre no navegador.")
+        chave = http.chave()
+
+        def mudar(estado, msg):
+            if self._ponte is cliente:
+                self.estado, self.mensagem = estado, msg
+        cliente = ClientePonte(base, chave, f"http://127.0.0.1:{self.porta}/mcp/{chave}", proxy_efetivo(cfg), mudar)
+        try:
+            cliente.testar()
+        except RuntimeError as e:
+            raise ErroConexao(str(e))
+        self._ponte = cliente
+        cliente.iniciar()
+        self.estado, self.mensagem = "ligado", "Conectado pela ponte do OrçaCore online (endereço fixo)."
 
 
 CONEXAO = Conexao()
+
+
+def ligar_ao_abrir() -> None:
+    """Startup do desktop: religa com o último usuário e as mesmas opções, se «ligar ao abrir» estiver marcado (em segundo plano)."""
+    cfg = ler_config()
+    u = cfg.get("usuario") or {}
+    if not cfg.get("ligar_ao_abrir") or not u.get("user_id"):
+        return
+
+    def ir():
+        try:
+            CONEXAO.ligar(u, cfg.get("projeto") or "", cfg.get("escrita", True) is not False, False, opcoes={})
+            logger.info("Conectar IA ligado ao abrir (%s): %s", cfg.get("modo"), CONEXAO.estado)
+        except Exception as e:                                             # noqa: BLE001
+            logger.warning("Conectar IA não ligou ao abrir: %s", e)
+    threading.Thread(target=ir, name="conectar-ia-auto", daemon=True).start()
 
 
 def _ao_sair():

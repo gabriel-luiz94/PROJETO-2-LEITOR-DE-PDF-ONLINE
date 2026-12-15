@@ -106,6 +106,20 @@ No OrçaCore desktop, a tela inicial tem o botão **Conectar IA**. Ele faz os pa
 Fechar o OrçaCore ou clicar em **Desligar** encerra o servidor e o túnel. O endereço muda a cada vez que liga; a chave só muda com "Gerar chave nova".
 Na versão online (Render) o botão responde "disponível só no OrçaCore instalado".
 
+### Três modos de conexão (TASK-328)
+
+No modal **Conectar IA**, escolha como o claude.ai chega até este computador. As opções ficam salvas (`mcp_conexao.json`, ao lado do banco).
+
+| Modo | Endereço | Precisa de | Atrás de proxy da empresa |
+|---|---|---|---|
+| **Cloudflare (teste)** | muda a cada vez que liga | nada (o OrçaCore baixa o `cloudflared`) | costuma falhar: o túnel usa a porta 7844, que não passa por proxy HTTP |
+| **ngrok** | fixo (`meu-nome.ngrok-free.app`) | conta grátis no ngrok (authtoken + domínio) e o `ngrok` instalado (`winget install ngrok.ngrok`) | funciona (usa `proxy_url`) |
+| **Ponte pelo OrçaCore online** | fixo (`https://<online>/ponte/<chave>/mcp`) | só o endereço do OrçaCore online | funciona (o computador só faz HTTPS de saída) |
+
+- **Proxy:** o campo é opcional. Em branco, vale o proxy que a rede adaptativa escolheu ou o do Windows.
+- **Ligar ao abrir o OrçaCore:** religa sozinho ao iniciar, com o último usuário e as mesmas opções. Com ngrok ou ponte, o conector do claude.ai é configurado **uma vez só**.
+- **Ponte:** o online guarda os pedidos só em memória e repassa ao computador que está buscando (long polling). Se o computador não buscou nos últimos 70 s, o online responde 503 («o OrçaCore do computador não está conectado»). A primeira chamada pode demorar enquanto o Render acorda; depois disso, a própria busca mantém o online acordado.
+
 ## Teste pelo túnel (conector do claude.ai) — TASK-316
 
 Para conversar com o OrçaCore a partir do claude.ai (web, celular ou app), sem servidor na nuvem:
