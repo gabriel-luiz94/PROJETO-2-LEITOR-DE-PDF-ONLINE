@@ -3,6 +3,16 @@
 Lido pelo agente antes de corrigir qualquer obra (ferramenta `decisoes_registradas`), junto com o manual do projeto (`data/mcp/projetos/<código>.md`)
 e os aprendizados aprovados do projeto. Cada seção começa com `## ` para poder ser filtrada por tema. Estes arquivos são do Gabriel: o agente lê, nunca escreve.
 
+## Regras de ouro (ler primeiro, valem acima de tudo)
+1. **Não invente.** Nome de ativo, código, apelido ou formato de cabo só se `verificar_ativo`/`buscar_na_base` confirmar **e** o significado for o mesmo da obra. "A base aceitou" não quer dizer "está certo".
+2. **Nunca troque o tipo, a bitola, o número de fases, a metragem ou a operação de uma linha para fazer um aviso sumir.** Aviso de vínculo se resolve vinculando ou escrevendo o parâmetro, não renomeando o cabo.
+3. **Prefixo numérico é quantidade**: `2-ESTAI`, `1-N3`, `2 B3-BT`. Nunca significa número de condutores, fases ou "monofásico".
+4. **Não mude a operação** (I, R, M, F, *I…) sem o usuário pedir.
+5. **Antes de perguntar, consulte**: `ver_geometria` (onde o cabo começa e termina), `analisar_vinculos`, o manual do projeto e `decisoes_registradas`. Só pergunte o que nenhuma delas responde.
+6. **Só afirme o que a ferramenta devolveu.** "O aviso sumiu" só depois de `validar_obra`; "salvo" nunca — na obra `tela` quem salva é o usuário.
+7. **Uma correção por vez, em lote** (`editar_linhas`, `vincular_varios`), com o antes e o depois. Nada em paralelo.
+8. Se a correção pedir uma decisão de engenharia (qual estrutura, qual cabo, qual poste), **proponha com o motivo e espere**.
+
 ## Fluxo
 1. `abrir_obra` e `validar_obra`.
 2. Corrigir só o mecânico, em lotes de até 10 linhas, mostrando o antes e o depois; validar de novo até não sobrar aviso corrigível.
