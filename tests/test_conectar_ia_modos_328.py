@@ -215,3 +215,16 @@ def test_ngrok_erro_de_token_vira_mensagem_clara(banco, monkeypatch):
     st = c.status()
     assert st["estado"] == "erro" and "authtoken" in st["mensagem"].lower() and "ERR_NGROK" not in st["mensagem"]
     c.desligar()
+
+
+# ── TASK-330: Cloudflare escolhe entre saída direta e proxy ──
+
+def test_rota_cloudflare_prefere_direto_quando_funciona(banco, monkeypatch):
+    from services.mcp_orcacore import conexao
+    from services import rede_adaptativa
+    monkeypatch.setattr(rede_adaptativa, "_PROXY_ORIGINAL", "http://192.168.100.1:3128")
+    assert conexao.rota_cloudflare({}, alcanca=lambda u, p: p == "") == ""
+    assert conexao.rota_cloudflare({}, alcanca=lambda u, p: p != "") == "http://192.168.100.1:3128"
+    assert conexao.rota_cloudflare({"proxy": "10.0.0.1:8080"}, alcanca=lambda u, p: False) == "http://10.0.0.1:8080"
+    monkeypatch.setenv("HTTPS_PROXY", "http://herdado:1")
+    assert "HTTPS_PROXY" not in conexao._env_com_proxy("")
