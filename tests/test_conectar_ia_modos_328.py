@@ -54,6 +54,10 @@ def test_cloudflare_recebe_o_proxy(banco, monkeypatch):
     exe = _exe(banco, "cf.py", "import os,sys,time\nopen(os.path.join(os.path.dirname(sys.argv[0]),'env.txt'),'w').write(os.environ.get('HTTPS_PROXY','')+'|'+' '.join(sys.argv[1:]))\n"
                                 "print('INF | https://abc.trycloudflare.com |', flush=True)\ntime.sleep(60)\n")
     monkeypatch.setenv("ORCACORE_CLOUDFLARED", str(exe))
+
+    def falha(proxy, tentativas=None):
+        raise conexao.ErroConexao("sem rede no teste")
+    monkeypatch.setattr(conexao, "criar_tunel_rapido", falha)
     c = conexao.Conexao()
     try:
         st = c.ligar(USUARIO, "081", True, espera=20, opcoes={"modo": "cloudflare", "proxy": "http://proxy.emp:8080"})
@@ -228,3 +232,43 @@ def test_rota_cloudflare_prefere_direto_quando_funciona(banco, monkeypatch):
     assert conexao.rota_cloudflare({"proxy": "10.0.0.1:8080"}, alcanca=lambda u, p: False) == "http://10.0.0.1:8080"
     monkeypatch.setenv("HTTPS_PROXY", "http://herdado:1")
     assert "HTTPS_PROXY" not in conexao._env_com_proxy("")
+
+
+# ── TASK-331: o OrçaCore pede o túnel rápido e o cloudflared só conecta (token) ──
+
+def test_criar_tunel_rapido_tenta_python_e_depois_curl():
+    import base64
+    from services.mcp_orcacore import conexao
+    chamadas = []
+
+    def py(url, proxy):
+        chamadas.append(("py", url, proxy))
+        raise TimeoutError("timed out")
+
+    def curl(url, proxy):
+        chamadas.append(("curl", url, proxy))
+        return {"success": True, "result": {"id": "t1", "name": "qt", "hostname": "a-b-c.trycloudflare.com", "account_tag": "acc", "secret": "c2Vn"}}
+    host, tok = conexao.criar_tunel_rapido("http://p:1", tentativas=(("python", py), ("curl", curl)))
+    assert host == "a-b-c.trycloudflare.com" and [c[0] for c in chamadas] == ["py", "curl"]
+    assert chamadas[0][1] == "https://api.trycloudflare.com/tunnel" and chamadas[1][2] == "http://p:1"
+    assert json.loads(base64.b64decode(tok)) == {"a": "acc", "t": "t1", "s": "c2Vn"}
+    with pytest.raises(conexao.ErroConexao, match="túnel"):
+        conexao.criar_tunel_rapido("", tentativas=(("python", py),))
+
+
+def test_cloudflare_com_token_do_orcacore(banco, monkeypatch):
+    from services.mcp_orcacore import conexao, http
+    exe = _exe(banco, "cf_tok.py", "import os,sys,time\nopen(os.path.join(os.path.dirname(sys.argv[0]),'tok.txt'),'w').write(os.environ.get('TUNNEL_TOKEN','')+'|'+' '.join(sys.argv[1:]))\n"
+                                   "print('INF Registered tunnel connection connIndex=0', flush=True)\ntime.sleep(60)\n")
+    monkeypatch.setenv("ORCACORE_CLOUDFLARED", str(exe))
+    monkeypatch.setattr(conexao, "criar_tunel_rapido", lambda proxy, tentativas=None: ("x-y-z.trycloudflare.com", "TOKEN123"))
+    monkeypatch.setattr(conexao, "rota_cloudflare", lambda c, alcanca=None: "")
+    c = conexao.Conexao()
+    try:
+        st = c.ligar(USUARIO, "081", True, espera=20, opcoes={"modo": "cloudflare"})
+        assert st["estado"] == "ligado", st
+        assert st["url_conector"] == f"https://x-y-z.trycloudflare.com/mcp/{http.chave()}"
+        tok, args = (banco / "tok.txt").read_text().split("|")
+        assert tok == "TOKEN123" and args.endswith(" run") and "TOKEN123" not in args
+    finally:
+        c.desligar()

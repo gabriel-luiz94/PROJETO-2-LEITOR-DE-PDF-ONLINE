@@ -194,6 +194,46 @@ def rota_cloudflare(c: dict, alcanca=_alcanca) -> str:
     return candidato if candidato and alcanca(URL_API_CLOUDFLARE, candidato) else candidato
 
 
+def _post_json(url: str, proxy: str, timeout: float = 30.0) -> dict:
+    abre = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy} if proxy else {}))
+    req = urllib.request.Request(url, data=b"{}", method="POST", headers={"Content-Type": "application/json", "User-Agent": "OrcaCore"})
+    with abre.open(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _post_json_curl(url: str, proxy: str, timeout: float = 30.0) -> dict:
+    """Mesmo pedido pelo curl.exe do Windows (que passa em firewalls que barram o jeito de conectar de outros programas)."""
+    curl = shutil.which("curl.exe") or shutil.which("curl")
+    if not curl:
+        raise OSError("curl não encontrado")
+    cmd = [curl, "-sS", "-m", str(int(timeout)), "-X", "POST", "-H", "Content-Type: application/json", "-d", "{}"] + \
+          (["-x", proxy] if proxy else ["--noproxy", "*"]) + [url]
+    r = subprocess.run(cmd, capture_output=True, timeout=timeout + 5, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode != 0:
+        raise OSError((r.stderr or b"").decode("utf-8", "replace").strip() or f"curl saiu com {r.returncode}")
+    return json.loads(r.stdout.decode("utf-8"))
+
+
+def criar_tunel_rapido(proxy: str, tentativas=None) -> tuple:
+    """Pede o túnel rápido à Cloudflare PELO ORÇACORE (não pelo cloudflared — há firewalls que barram o pedido dele, mas deixam
+    o mesmo pedido feito por outro programa passar). Devolve (hostname, token) para `cloudflared tunnel run --token`."""
+    import base64
+    url = URL_API_CLOUDFLARE + "/tunnel"
+    erros = []
+    for nome, fn in (tentativas or (("python", _post_json), ("curl", _post_json_curl))):
+        try:
+            d = fn(url, proxy)
+            res = (d or {}).get("result") or {}
+            if not d.get("success") or not all(res.get(k) for k in ("hostname", "id", "secret", "account_tag")):
+                raise ValueError(f"resposta inesperada: {str(d)[:150]}")
+            tok = base64.b64encode(json.dumps({"a": res["account_tag"], "t": res["id"], "s": res["secret"]},
+                                              separators=(",", ":")).encode()).decode()
+            return res["hostname"], tok
+        except Exception as e:                                              # noqa: BLE001
+            erros.append(f"{nome}: {e}")
+    raise ErroConexao("Não consegui pedir o túnel à Cloudflare (" + "; ".join(erros)[:300] + ").")
+
+
 def _env_com_proxy(proxy: str) -> dict:
     env = dict(os.environ)
     if not proxy:                       # saída direta: não herda o proxy que a rede adaptativa pôs no ambiente
@@ -422,10 +462,25 @@ class Conexao:
             self.mensagem = "Baixando o cloudflared (uma vez)…"
             exe = baixar_cloudflared()
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        env = _env_com_proxy(proxy)
+        # TASK-331: o OrçaCore pede o túnel e o cloudflared só abre a conexão (token pela variável TUNNEL_TOKEN, fora da linha de comando).
         # http2 = TCP na porta 7844 (o QUIC usa UDP, que redes de empresa costumam bloquear)
-        cmd = [exe, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", f"http://127.0.0.1:{self.porta}"]
+        self.mensagem = "Pedindo o endereço à Cloudflare…"
+        try:
+            host, token = criar_tunel_rapido(proxy)
+        except ErroConexao as e:
+            logger.info("Túnel pelo OrçaCore falhou (%s); tentando o pedido pelo próprio cloudflared", e)
+            host, token = "", ""
+        if token:
+            env["TUNNEL_TOKEN"] = token
+            cmd = [exe, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", f"http://127.0.0.1:{self.porta}", "run"]
+            self._host_tunel = "https://" + host
+        else:
+            cmd = [exe, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", f"http://127.0.0.1:{self.porta}"]
+            self._host_tunel = ""
+        self.mensagem = "Abrindo o túnel da Cloudflare…"
         self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                      creationflags=flags, env=_env_com_proxy(proxy))
+                                      creationflags=flags, env=env)
         threading.Thread(target=self._ler_tunel, args=(self._proc,), name="cloudflared", daemon=True).start()
 
     def _ler_tunel(self, proc):
@@ -434,8 +489,9 @@ class Conexao:
             linha = bruto.decode("utf-8", "replace").strip()
             ultimas = (ultimas + [linha])[-5:]
             m = RE_URL.search(linha)
-            if m and proc is self._proc and not self.url_tunel:
-                self.url_tunel = m.group(0)
+            host = getattr(self, "_host_tunel", "")
+            if proc is self._proc and not self.url_tunel and (m and not host or host and "Registered tunnel connection" in linha):
+                self.url_tunel = host or m.group(0)
                 self.estado, self.mensagem = "ligado", "Conectado. Cole a URL no conector do claude.ai."
         if proc is self._proc and self.estado in ("ligando", "ligado"):
             self.estado = "erro"
