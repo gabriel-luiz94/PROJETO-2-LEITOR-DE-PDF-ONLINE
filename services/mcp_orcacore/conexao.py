@@ -115,6 +115,7 @@ def _porta_livre(preferida: int) -> int:
 
 
 MODOS = ("cloudflare", "ngrok", "ponte")
+URL_API_CLOUDFLARE = "https://api.trycloudflare.com"
 ARQUIVO_CONFIG = "mcp_conexao.json"
 RE_URL_NGROK = re.compile(r"url=(https://[^\s\"]+)")
 
@@ -169,8 +170,35 @@ def proxy_efetivo(c: dict) -> str:
     return ""
 
 
+def _alcanca(url: str, proxy: str, timeout: float = 8.0) -> bool:
+    """O endereço responde (qualquer status HTTP) por este caminho? proxy='' = saída direta."""
+    abre = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy, "https": proxy} if proxy else {}))
+    try:
+        abre.open(urllib.request.Request(url, headers={"User-Agent": "OrcaCore"}), timeout=timeout).close()
+        return True
+    except urllib.error.HTTPError:
+        return True
+    except Exception:                                                       # noqa: BLE001
+        return False
+
+
+def rota_cloudflare(c: dict, alcanca=_alcanca) -> str:
+    """Caminho para o cloudflared pedir o endereço: o proxy da tela; senão testa a saída DIRETA e depois o proxy do sistema
+    (há redes com proxy configurado no Windows em que a saída direta funciona e o proxy trava a Cloudflare)."""
+    p = str(c.get("proxy") or "").strip()
+    if p:
+        return p if "://" in p else "http://" + p
+    if alcanca(URL_API_CLOUDFLARE, ""):
+        return ""
+    candidato = proxy_efetivo(c)
+    return candidato if candidato and alcanca(URL_API_CLOUDFLARE, candidato) else candidato
+
+
 def _env_com_proxy(proxy: str) -> dict:
     env = dict(os.environ)
+    if not proxy:                       # saída direta: não herda o proxy que a rede adaptativa pôs no ambiente
+        for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+            env.pop(k, None)
     if proxy:
         for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
             env[k] = proxy
@@ -327,7 +355,7 @@ class Conexao:
                     self._abrir_ponte(cfg)
                 else:
                     self.mensagem = "Abrindo o túnel da Cloudflare…"
-                    self._abrir_tunel(proxy_efetivo(cfg))
+                    self._abrir_tunel(rota_cloudflare(cfg))
             except ErroConexao as e:
                 self._desligar()
                 self.estado, self.mensagem = "erro", str(e)
@@ -394,7 +422,8 @@ class Conexao:
             self.mensagem = "Baixando o cloudflared (uma vez)…"
             exe = baixar_cloudflared()
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        cmd = [exe, "tunnel", "--no-autoupdate"] + (["--protocol", "http2"] if proxy else []) + ["--url", f"http://127.0.0.1:{self.porta}"]
+        # http2 = TCP na porta 7844 (o QUIC usa UDP, que redes de empresa costumam bloquear)
+        cmd = [exe, "tunnel", "--no-autoupdate", "--protocol", "http2", "--url", f"http://127.0.0.1:{self.porta}"]
         self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                       creationflags=flags, env=_env_com_proxy(proxy))
         threading.Thread(target=self._ler_tunel, args=(self._proc,), name="cloudflared", daemon=True).start()
