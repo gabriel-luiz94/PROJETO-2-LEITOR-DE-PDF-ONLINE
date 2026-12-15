@@ -113,7 +113,7 @@ No modal **Conectar IA**, escolha como o claude.ai chega até este computador. A
 | Modo | Endereço | Precisa de | Atrás de proxy da empresa |
 |---|---|---|---|
 | **Cloudflare (teste)** | muda a cada vez que liga | nada (o OrçaCore baixa o `cloudflared`) | costuma falhar: o túnel usa a porta 7844, que não passa por proxy HTTP |
-| **ngrok** | fixo (`meu-nome.ngrok-free.app`) | conta grátis no ngrok (authtoken + domínio) e o `ngrok` instalado (`winget install ngrok.ngrok`) | funciona (usa `proxy_url`) |
+| **ngrok** | fixo (domínio da conta grátis, `….ngrok-free.app`) | só a conta grátis e o **authtoken**: o OrçaCore baixa o ngrok (confere a assinatura digital), usa o domínio da conta e guarda tudo | funciona (usa `proxy_url`) |
 | **Ponte pelo OrçaCore online** | fixo (`https://<online>/ponte/<chave>/mcp`) | só o endereço do OrçaCore online | funciona (o computador só faz HTTPS de saída) |
 
 - **Proxy:** o campo é opcional. Em branco, vale o proxy que a rede adaptativa escolheu ou o do Windows.

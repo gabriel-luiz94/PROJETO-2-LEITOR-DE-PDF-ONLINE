@@ -87,6 +87,7 @@ def test_ngrok_sem_programa_ou_sem_token(banco, monkeypatch):
     st = c.ligar(USUARIO, "081", True, espera=5, opcoes={"modo": "ngrok", "ngrok_token": "t", "ngrok_dominio": "eu.ngrok-free.app"})
     assert st["estado"] == "erro" and "ngrok" in st["mensagem"]
     monkeypatch.setenv("ORCACORE_NGROK", str(_exe(banco, "ng.py", "print(1)\n")))
+    os.remove(conexao._caminho_config())             # sem token salvo de antes (um token vazio na tela mantém o salvo)
     st = c.ligar(USUARIO, "081", True, espera=5, opcoes={"modo": "ngrok", "ngrok_token": "", "ngrok_dominio": ""})
     assert st["estado"] == "erro" and "authtoken" in st["mensagem"]
     c.desligar()
@@ -161,3 +162,56 @@ def test_ligar_ao_abrir_so_quando_marcado(banco, monkeypatch):
             break
         time.sleep(0.05)
     assert len(chamadas) == 1 and chamadas[0][0]["user_id"] == "u1" and chamadas[0][1] == "081"
+
+
+# ── TASK-329: o OrçaCore configura o ngrok (baixa, domínio automático, erros claros) ──
+
+def test_baixar_ngrok_confere_assinatura(banco):
+    import io
+    import zipfile
+    from services.mcp_orcacore import conexao
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("ngrok.exe", b"binario-ngrok")
+    urls = []
+
+    def obter(url, timeout=60):
+        urls.append(url)
+        return buf.getvalue()
+    caminho = conexao.baixar_ngrok(obter, verificar=lambda p: True)
+    assert open(caminho, "rb").read() == b"binario-ngrok" and caminho.endswith(os.path.join("ferramentas", "ngrok.exe"))
+    assert urls[0].startswith("https://bin.equinox.io/") and urls[0].endswith(".zip")
+    os.remove(caminho)
+    with pytest.raises(conexao.ErroConexao, match="assinatura"):
+        conexao.baixar_ngrok(obter, verificar=lambda p: False)
+    assert not os.path.exists(caminho) and not os.path.exists(caminho + ".baixando.exe")
+
+
+def test_ngrok_sem_dominio_usa_o_da_conta_e_guarda(banco, monkeypatch):
+    from services.mcp_orcacore import conexao, http
+    exe = _exe(banco, "ngrok2.py", "import sys,time\nassert '--url' not in sys.argv, sys.argv\n"
+                                   "print('t=1 lvl=info msg=\"started tunnel\" url=https://minha-conta.ngrok-free.app', flush=True)\ntime.sleep(60)\n")
+    monkeypatch.setenv("ORCACORE_NGROK", str(exe))
+    c = conexao.Conexao()
+    try:
+        st = c.ligar(USUARIO, "081", True, espera=20, opcoes={"modo": "ngrok", "ngrok_token": "tok-2", "ngrok_dominio": ""})
+        assert st["estado"] == "ligado", st
+        assert st["url_conector"] == f"https://minha-conta.ngrok-free.app/mcp/{http.chave()}"
+        assert conexao.ler_config()["ngrok_dominio"] == "minha-conta.ngrok-free.app"
+    finally:
+        c.desligar()
+
+
+def test_ngrok_erro_de_token_vira_mensagem_clara(banco, monkeypatch):
+    from services.mcp_orcacore import conexao
+    exe = _exe(banco, "ngrok3.py", "print('t=1 lvl=eror msg=\"failed\" err=\"authentication failed ERR_NGROK_105\"', flush=True)\n")
+    monkeypatch.setenv("ORCACORE_NGROK", str(exe))
+    c = conexao.Conexao()
+    st = c.ligar(USUARIO, "081", True, espera=10, opcoes={"modo": "ngrok", "ngrok_token": "errado"})
+    for _ in range(50):
+        if c.status()["estado"] == "erro":
+            break
+        time.sleep(0.1)
+    st = c.status()
+    assert st["estado"] == "erro" and "authtoken" in st["mensagem"].lower() and "ERR_NGROK" not in st["mensagem"]
+    c.desligar()
