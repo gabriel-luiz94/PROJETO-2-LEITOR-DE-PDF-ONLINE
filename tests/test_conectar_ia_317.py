@@ -36,12 +36,9 @@ def cloudflared_falso(banco, monkeypatch):
 
 
 def _sem_pedido_pelo_orcacore(monkeypatch):
-    """TASK-331: sem rede no teste — o pedido do túnel pelo OrçaCore falha e o cloudflared falso faz o caminho antigo."""
+    """Sem rede no teste: a rota da Cloudflare não é testada (o cloudflared falso não pede nada ao retransmissor)."""
     from services.mcp_orcacore import conexao
 
-    def falha(proxy, tentativas=None):
-        raise conexao.ErroConexao("sem rede no teste")
-    monkeypatch.setattr(conexao, "criar_tunel_rapido", falha)
     monkeypatch.setattr(conexao, "rota_cloudflare", lambda c, alcanca=None: str(c.get("proxy") or ""))
 
 
