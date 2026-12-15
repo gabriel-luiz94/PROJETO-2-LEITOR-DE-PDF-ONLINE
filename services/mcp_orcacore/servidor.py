@@ -12,7 +12,7 @@ from services.mcp_orcacore import nucleo
 from services.mcp_orcacore.nucleo import ErroMCP, Sessao
 
 INSTRUCOES = (
-    "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas(). "
+    "Servidor do OrçaCore (orçamento de obras de rede de distribuição). Antes de corrigir qualquer coisa, leia decisoes_registradas() — começa pelas Regras de ouro: não invente nomes; nunca troque cabo, bitola, fases, metragem ou operação para sumir um aviso (vínculo se resolve vinculando ou escrevendo o parâmetro); prefixo «2-» é quantidade; antes de perguntar, use ver_geometria e analisar_vinculos; só afirme o que a ferramenta devolveu. "
     "A obra que o usuário está vendo no Resumo do OrçaCore (mesmo sem salvar) é a obra `tela` (ver_obra_aberta); use obra=\"tela\" em qualquer ferramenta — "
     "o que você alterar nela aparece na tela em até 1 s (Ctrl+Z desfaz lá) e só vira obra salva quando o usuário salvar. Quando ele falar da obra aberta, use `tela`. "
     "Com o arquivo do desenho (DWG/DXF), comece por ler_desenho_no_plugin. Para várias alterações, use editar_linhas/vincular_varios (uma chamada) em vez de repetir editar_linha/vincular; para decidir pontas de vínculo, ver_geometria. Fluxo: listar_obras → abrir_obra → validar_obra → analisar_vinculos (vincular o que faltar) → (corrigir só o mecânico, se a escrita estiver ligada) → prever_cava/lancar_cava → "

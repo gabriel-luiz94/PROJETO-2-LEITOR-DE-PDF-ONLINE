@@ -153,6 +153,7 @@ Branch de trabalho: `claude/beautiful-pasteur-2tdk18`
 - [x] [TASK-323](tasks/TASK-323-14-12-2026.md) — Agente MCP lê DWG/DXF com o leitor do plugin do nanoCAD (identificador de cercas) por uma fila de pedidos; plugin 0.19.18. Testar com nanoCAD real pendente.
 - [x] [TASK-324](tasks/TASK-324-14-12-2026.md) — Agente MCP vê e altera a obra aberta no Resumo (obra `tela`, sem salvar); as alterações aparecem na tela em até 2 s com Ctrl+Z. Testar no instalado pendente.
 - [x] [TASK-326](tasks/TASK-326-14-12-2026.md) — Agente: ver_geometria, editar_linhas/vincular_varios em lote, escritas serializadas, tela sem recálculo (mais rápido).
+- [x] [TASK-327](tasks/TASK-327-14-12-2026.md) — Manual do agente robusto: regras de ouro (comum) e manual 081 detalhado (cabos, vínculo, parâmetros, metragem, linha viva).
 - [x] [TASK-272](tasks/TASK-272-01-12-2026.md) — OrçaView: aba Suspeitos no Layers (AL) (4 motivos, aceitar/ignorar/todas, aviso antes de enviar). Validação em desenho real do 081 pendente.
 - [x] [TASK-273](tasks/TASK-273-01-12-2026.md) — Conferir com a ICP: diferenças estruturadas com os ativos de origem, `POST /conferir-icp`, ICP guardada por projeto (IndexedDB), tabela/CSV no Resultado do orçamento. Medir com a ICP real pendente.
 - [x] [TASK-274](tasks/TASK-274-02-12-2026.md) — OrçaView: Ler com o OrçaCore lê a tela (PDF/DXF/DWG) e pergunta Ir para o OrçaCore / Criar .obra; PDF com todas as folhas lado a lado.
