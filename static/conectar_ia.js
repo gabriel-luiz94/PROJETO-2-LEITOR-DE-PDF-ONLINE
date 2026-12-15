@@ -1,6 +1,7 @@
 /**
  * conectar_ia.js — TASK-317: botão «Conectar IA» na tela inicial.
- * Liga o servidor MCP do OrçaCore + o túnel da Cloudflare e mostra a URL para colar no conector do claude.ai.
+ * Liga o servidor MCP do OrçaCore + o caminho até a internet e mostra a URL para colar no conector do claude.ai.
+ * TASK-328: três modos à escolha (Cloudflare, ngrok, ponte pelo OrçaCore online), proxy e «ligar ao abrir».
  */
 (function () {
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -58,18 +59,43 @@
                  <span style="color:${cor}; font-weight:bold;">${esc(nome)}</span>
                  ${d.email ? `<span style="color:#8b949e; font-size:0.82rem;">como ${esc(d.email)}${d.projeto ? ' · projeto ' + esc(d.projeto) : ''}</span>` : ''}</div>`;
         if (d.mensagem) h += `<div style="font-size:0.85rem; color:${d.estado === 'erro' ? '#f85149' : '#8b949e'}; margin-bottom:8px;">${esc(d.mensagem)}</div>`;
+        const c = d.config || {};
+        const modo = c.modo || 'cloudflare';
+        const inp = (id, val, ph, larg) => `<input id="${id}" value="${esc(val || '')}" placeholder="${esc(ph || '')}" style="width:${larg || '100%'}; padding:4px; background:#0d1117; color:#e6edf3; border:1px solid #30363d; border-radius:4px;">`;
         if (d.estado === 'desligado' || d.estado === 'erro') {
-            h += `<div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:10px 0;">
-                    <label>Projeto padrão <input id="conectar-ia-projeto" value="${esc(projeto)}" style="width:80px; padding:4px; background:#0d1117; color:#e6edf3; border:1px solid #30363d; border-radius:4px;"></label>
-                    <label><input type="checkbox" id="conectar-ia-escrita" checked> Permitir que a IA altere obras</label>
+            h += `<div style="margin:10px 0;"><b>Como conectar</b>
+                    <label style="display:block; margin:4px 0;"><input type="radio" name="conectar-ia-modo" value="cloudflare" ${modo === 'cloudflare' ? 'checked' : ''}>
+                      <b>Cloudflare (teste)</b> — grátis, sem cadastro. O endereço <b>muda</b> cada vez que liga. Em rede com proxy da empresa costuma não funcionar.</label>
+                    <label style="display:block; margin:4px 0;"><input type="radio" name="conectar-ia-modo" value="ngrok" ${modo === 'ngrok' ? 'checked' : ''}>
+                      <b>ngrok</b> — endereço <b>fixo</b> e grátis (conta no ngrok). Sai pelo proxy da empresa.</label>
+                    <label style="display:block; margin:4px 0;"><input type="radio" name="conectar-ia-modo" value="ponte" ${modo === 'ponte' ? 'checked' : ''}>
+                      <b>Ponte pelo OrçaCore online</b> — endereço <b>fixo</b>, sem outra conta. Funciona atrás de qualquer proxy; a 1ª chamada pode demorar enquanto o online acorda.</label>
+                  </div>
+                  <div id="conectar-ia-op-ngrok" style="display:${modo === 'ngrok' ? 'block' : 'none'}; margin:6px 0 6px 20px;">
+                    <div style="font-size:0.8rem; color:#8b949e;">Em dashboard.ngrok.com: <b>Your Authtoken</b> e <b>Domains</b> (o domínio gratuito, ex.: meu-nome.ngrok-free.app).
+                      ${d.ngrok ? '' : ' O ngrok não foi encontrado neste computador: instale (no Prompt: <code>winget install ngrok.ngrok</code>) antes de ligar.'}</div>
+                    <label style="display:block; margin:4px 0;">Authtoken ${inp('conectar-ia-ngrok-token', c.ngrok_token, 'cole o authtoken')}</label>
+                    <label style="display:block; margin:4px 0;">Domínio ${inp('conectar-ia-ngrok-dominio', c.ngrok_dominio, 'meu-nome.ngrok-free.app')}</label>
+                  </div>
+                  <div id="conectar-ia-op-ponte" style="display:${modo === 'ponte' ? 'block' : 'none'}; margin:6px 0 6px 20px;">
+                    <label style="display:block; margin:4px 0;">Endereço do OrçaCore online ${inp('conectar-ia-ponte-url', c.ponte_url, 'https://… (o mesmo que você abre no navegador)')}</label>
+                  </div>
+                  <label style="display:block; margin:6px 0;">Proxy (opcional; em branco = o do sistema) ${inp('conectar-ia-proxy', c.proxy, 'http://proxy.empresa:8080')}</label>
+                  <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:10px 0;">
+                    <label>Projeto padrão ${inp('conectar-ia-projeto', projeto, '', '80px')}</label>
+                    <label><input type="checkbox" id="conectar-ia-escrita" ${c.escrita === false ? '' : 'checked'}> Permitir que a IA altere obras</label>
                     <label><input type="checkbox" id="conectar-ia-nova"> Gerar chave nova</label>
+                    <label><input type="checkbox" id="conectar-ia-auto" ${c.ligar_ao_abrir ? 'checked' : ''}> Ligar ao abrir o OrçaCore</label>
                   </div>
                   <button class="btn-primary" id="conectar-ia-ligar" style="padding:6px 16px;">Ligar</button>
-                  ${d.cloudflared ? '' : '<div style="font-size:0.78rem; color:#8b949e; margin-top:6px;">Na primeira vez, o OrçaCore baixa o cloudflared (programa oficial da Cloudflare, ~50 MB).</div>'}`;
+                  ${d.cloudflared ? '' : '<div style="font-size:0.78rem; color:#8b949e; margin-top:6px;">No modo Cloudflare, na primeira vez o OrçaCore baixa o cloudflared (programa oficial da Cloudflare, ~50 MB).</div>'}`;
         } else {
             if (d.url_conector) h += linhaCopiar('URL para o conector do claude.ai', d.url_conector, true);
             h += `<button class="btn-secondary btn-danger" id="conectar-ia-desligar" style="padding:6px 16px; margin-top:6px;">Desligar</button>`;
         }
+        const aviso = { cloudflare: 'Modo Cloudflare: o endereço muda cada vez que você liga. Quando mudar, troque a URL no conector.',
+                        ngrok: 'Modo ngrok: o endereço é fixo. Configure o conector uma vez só.',
+                        ponte: 'Modo ponte: o endereço é fixo. Configure o conector uma vez só.' }[d.modo || modo];
         h += `<p style="margin-bottom:4px; margin-top:14px;"><b>No claude.ai:</b></p>
               <ol style="margin-top:0; padding-left:20px; line-height:1.6;">
                 <li>Abra <b>Customize → Connectors → Add custom connector</b>.</li>
@@ -77,8 +103,13 @@
                 <li>Numa conversa, ligue o conector e peça, por exemplo: "liste minhas obras do ${esc(projeto || '081')}".</li>
               </ol>
               <p style="font-size:0.8rem; color:#d29922;">Quem tiver esta URL usa o OrçaCore como você. Não compartilhe. Se vazar, desligue e ligue com "Gerar chave nova".</p>
-              <p style="font-size:0.8rem; color:#8b949e;">É o túnel gratuito de teste da Cloudflare: o endereço muda cada vez que você liga. Quando mudar, troque a URL no conector.</p>`;
+              <p style="font-size:0.8rem; color:#8b949e;">${esc(aviso)}</p>`;
         corpo.innerHTML = h;
+        corpo.querySelectorAll('input[name="conectar-ia-modo"]').forEach(r => r.onchange = () => {
+            const v = corpo.querySelector('input[name="conectar-ia-modo"]:checked').value;
+            document.getElementById('conectar-ia-op-ngrok').style.display = v === 'ngrok' ? 'block' : 'none';
+            document.getElementById('conectar-ia-op-ponte').style.display = v === 'ponte' ? 'block' : 'none';
+        });
         corpo.querySelectorAll('[data-copiar]').forEach(b => b.onclick = () => {
             navigator.clipboard && navigator.clipboard.writeText(b.dataset.copiar); b.textContent = 'Copiado';
         });
@@ -89,7 +120,13 @@
                 desenhar(await api('/ligar', {
                     projeto: document.getElementById('conectar-ia-projeto').value.trim(),
                     escrita: document.getElementById('conectar-ia-escrita').checked,
-                    nova_chave: document.getElementById('conectar-ia-nova').checked }));
+                    nova_chave: document.getElementById('conectar-ia-nova').checked,
+                    modo: (corpo.querySelector('input[name="conectar-ia-modo"]:checked') || {}).value || 'cloudflare',
+                    proxy: document.getElementById('conectar-ia-proxy').value.trim(),
+                    ngrok_token: document.getElementById('conectar-ia-ngrok-token').value.trim(),
+                    ngrok_dominio: document.getElementById('conectar-ia-ngrok-dominio').value.trim(),
+                    ponte_url: document.getElementById('conectar-ia-ponte-url').value.trim(),
+                    ligar_ao_abrir: document.getElementById('conectar-ia-auto').checked }));
             } catch (e) { alert('Não foi possível ligar: ' + e.message); bl.disabled = false; bl.textContent = 'Ligar'; }
         };
         const bd = document.getElementById('conectar-ia-desligar');
@@ -110,6 +147,7 @@
             if (m.style.display === 'none') return;
             const a = document.activeElement;
             if (a && m.contains(a) && (a.tagName === 'INPUT')) return;
+            if (document.getElementById('conectar-ia-ligar')) return;     // formulário aberto: não redesenha por cima do que a pessoa está escolhendo
             try { const d = await api(''); if (JSON.stringify(d) !== ultimo) desenhar(d); } catch (e) { /* ignora */ }
         }, 4000);
     };
