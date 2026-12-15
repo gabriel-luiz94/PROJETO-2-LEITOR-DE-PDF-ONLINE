@@ -72,10 +72,12 @@
                       <b>Ponte pelo OrçaCore online</b> — endereço <b>fixo</b>, sem outra conta. Funciona atrás de qualquer proxy; a 1ª chamada pode demorar enquanto o online acorda.</label>
                   </div>
                   <div id="conectar-ia-op-ngrok" style="display:${modo === 'ngrok' ? 'block' : 'none'}; margin:6px 0 6px 20px;">
-                    <div style="font-size:0.8rem; color:#8b949e;">Em dashboard.ngrok.com: <b>Your Authtoken</b> e <b>Domains</b> (o domínio gratuito, ex.: meu-nome.ngrok-free.app).
-                      ${d.ngrok ? '' : ' O ngrok não foi encontrado neste computador: instale (no Prompt: <code>winget install ngrok.ngrok</code>) antes de ligar.'}</div>
+                    <div style="font-size:0.8rem; color:#8b949e;">1. Crie uma conta grátis no ngrok (uma vez). 2. Copie o <b>Authtoken</b> e cole abaixo. Pronto: o OrçaCore
+                      ${d.ngrok ? 'usa o ngrok deste computador' : 'baixa o ngrok sozinho na primeira vez'} e usa o <b>domínio fixo da sua conta</b>.</div>
+                    <div style="margin:6px 0;"><a href="https://dashboard.ngrok.com/signup" target="_blank" rel="noopener" class="btn-secondary" style="padding:4px 10px; font-size:0.78rem; text-decoration:none;">Criar conta</a>
+                      <a href="https://dashboard.ngrok.com/get-started/your-authtoken" target="_blank" rel="noopener" class="btn-secondary" style="padding:4px 10px; font-size:0.78rem; text-decoration:none;">Abrir o painel do ngrok (Authtoken)</a></div>
                     <label style="display:block; margin:4px 0;">Authtoken ${inp('conectar-ia-ngrok-token', c.ngrok_token, 'cole o authtoken')}</label>
-                    <label style="display:block; margin:4px 0;">Domínio ${inp('conectar-ia-ngrok-dominio', c.ngrok_dominio, 'meu-nome.ngrok-free.app')}</label>
+                    <label style="display:block; margin:4px 0;">Domínio <span style="color:#8b949e;">(opcional — em branco usa o da sua conta)</span> ${inp('conectar-ia-ngrok-dominio', c.ngrok_dominio, 'automático')}</label>
                   </div>
                   <div id="conectar-ia-op-ponte" style="display:${modo === 'ponte' ? 'block' : 'none'}; margin:6px 0 6px 20px;">
                     <label style="display:block; margin:4px 0;">Endereço do OrçaCore online ${inp('conectar-ia-ponte-url', c.ponte_url, 'https://… (o mesmo que você abre no navegador)')}</label>

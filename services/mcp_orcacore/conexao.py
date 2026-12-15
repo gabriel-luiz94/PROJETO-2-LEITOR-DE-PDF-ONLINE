@@ -203,6 +203,73 @@ def _config_ngrok(token: str, proxy: str) -> str:
     return cam
 
 
+URL_NGROK = "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-{bits}.zip"
+ERROS_NGROK = {   # códigos conhecidos → explicação para quem não é técnico
+    "ERR_NGROK_105": "O authtoken do ngrok está errado. Copie de novo em dashboard.ngrok.com → Your Authtoken.",
+    "ERR_NGROK_107": "O authtoken do ngrok está errado ou foi revogado. Copie de novo em dashboard.ngrok.com → Your Authtoken.",
+    "ERR_NGROK_4018": "Falta o authtoken do ngrok. Copie em dashboard.ngrok.com → Your Authtoken.",
+    "ERR_NGROK_108": "Sua conta do ngrok já tem outro túnel aberto (em outro computador ou janela). Feche o outro e ligue de novo.",
+    "ERR_NGROK_8012": "O ngrok não alcançou o OrçaCore local. Ligue de novo.",
+    "ERR_NGROK_9009": "O ngrok não conseguiu sair pela rede. Confira o campo Proxy (ex.: http://proxy.empresa:8080).",
+    "ERR_NGROK_320": "Esse domínio não é da sua conta do ngrok. Deixe o campo Domínio em branco ou copie o de dashboard.ngrok.com → Domains.",
+    "ERR_NGROK_313": "Esse domínio não é da sua conta do ngrok. Deixe o campo Domínio em branco ou copie o de dashboard.ngrok.com → Domains.",
+}
+
+
+def _obter_com_proxy(proxy: str):
+    handlers = [urllib.request.ProxyHandler({"http": proxy, "https": proxy})] if proxy else []
+    abre = urllib.request.build_opener(*handlers)
+
+    def obter(url, timeout=60):
+        with abre.open(urllib.request.Request(url, headers={"User-Agent": "OrcaCore"}), timeout=timeout) as r:
+            return r.read()
+    return obter
+
+
+def _assinatura_windows(caminho: str) -> bool:
+    """Confere a assinatura digital (Authenticode) do ngrok.exe pelo próprio Windows: válida e emitida para a ngrok."""
+    ps = ("$s=Get-AuthenticodeSignature -LiteralPath $env:ORCA_ARQ; "
+          "if($s.Status -eq 'Valid'){$s.SignerCertificate.Subject}else{'INVALIDA:'+$s.Status}")
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "ORCA_ARQ": caminho}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return False
+    saida = (r.stdout or "").strip()
+    return r.returncode == 0 and not saida.startswith("INVALIDA") and "ngrok" in saida.lower()
+
+
+def baixar_ngrok(obter=None, verificar=None, proxy: str = "") -> str:
+    """Baixa o ngrok oficial (Windows), confere a assinatura digital da ngrok e instala em ferramentas/ngrok.exe."""
+    import io
+    import zipfile
+    if platform.system().lower() != "windows" and verificar is None:
+        raise ErroConexao("Baixar o ngrok sozinho só funciona no Windows; instale-o e deixe no PATH.")
+    arq = platform.machine().lower()
+    bits = "arm64" if arq in ("arm64", "aarch64") else ("amd64" if arq in ("amd64", "x86_64") else "386")
+    obter = obter or _obter_com_proxy(proxy)
+    verificar = verificar or _assinatura_windows
+    try:
+        dados = obter(URL_NGROK.format(bits=bits), 300)
+        with zipfile.ZipFile(io.BytesIO(dados)) as z:
+            exe = z.read(next(n for n in z.namelist() if n.lower().endswith("ngrok.exe")))
+    except StopIteration:
+        raise ErroConexao("O arquivo baixado não traz o ngrok.exe; nada foi instalado.")
+    except Exception as e:                                                  # noqa: BLE001
+        raise ErroConexao(f"Não consegui baixar o ngrok ({e}). Se a rede bloquear, baixe o ngrok.exe em ngrok.com/download e coloque na pasta "
+                          f"{_pasta_ferramentas()}.")
+    destino = os.path.join(_pasta_ferramentas(), "ngrok.exe")
+    tmp = destino + ".baixando.exe"
+    with open(tmp, "wb") as f:
+        f.write(exe)
+    if not verificar(tmp):
+        os.remove(tmp)
+        raise ErroConexao("O ngrok baixado não tem a assinatura digital da ngrok; nada foi instalado.")
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, destino)
+    return destino
+
+
 def _normalizar_dominio(d: str) -> str:
     d = str(d or "").strip()
     d = re.sub(r"^https?://", "", d).strip("/")
@@ -363,16 +430,19 @@ class Conexao:
         return cfg
 
     def _abrir_ngrok(self, cfg: dict):
+        token, dominio = str(cfg.get("ngrok_token") or "").strip(), _normalizar_dominio(cfg.get("ngrok_dominio"))
+        if not token:
+            raise ErroConexao("Cole o authtoken do ngrok (botão «Abrir o painel do ngrok» → Your Authtoken).")
+        proxy = proxy_efetivo(cfg)
         exe = achar_ngrok()
         if not exe:
-            raise ErroConexao("O ngrok não está instalado. Instale (no Prompt: winget install ngrok.ngrok) ou coloque o ngrok.exe na pasta "
-                              f"{_pasta_ferramentas()} e ligue de novo.")
-        token, dominio = str(cfg.get("ngrok_token") or "").strip(), _normalizar_dominio(cfg.get("ngrok_dominio"))
-        if not token or not dominio:
-            raise ErroConexao("Informe o authtoken e o domínio gratuito do ngrok (dashboard.ngrok.com → Your Authtoken e Domains).")
-        conf = _config_ngrok(token, proxy_efetivo(cfg))
+            self.mensagem = "Baixando o ngrok (programa oficial, ~10 MB)…"
+            exe = baixar_ngrok(proxy=proxy)
+        conf = _config_ngrok(token, proxy)
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        cmd = [exe, "http", f"127.0.0.1:{self.porta}", "--url", f"https://{dominio}", "--config", conf, "--log", "stdout", "--log-format", "logfmt"]
+        # sem domínio: o ngrok usa o domínio fixo da conta grátis (dev domain) — o endereço é lido do log
+        cmd = [exe, "http", f"127.0.0.1:{self.porta}"] + (["--url", f"https://{dominio}"] if dominio else []) + \
+              ["--config", conf, "--log", "stdout", "--log-format", "logfmt"]
         self._proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=flags)
         self._dominio_ngrok = dominio
         threading.Thread(target=self._ler_ngrok, args=(self._proc,), name="ngrok", daemon=True).start()
@@ -385,12 +455,28 @@ class Conexao:
             m = RE_URL_NGROK.search(linha)
             if m and proc is self._proc and not self.url_tunel and "started tunnel" in linha:
                 self.url_tunel = m.group(1).rstrip("/")
-                self.estado, self.mensagem = "ligado", "Conectado pelo ngrok (endereço fixo)."
+                self.estado, self.mensagem = "ligado", "Conectado pelo ngrok (endereço fixo da sua conta)."
+                self._lembrar_dominio(self.url_tunel)
             elif "lvl=eror" in linha or "lvl=crit" in linha or "ERR_NGROK" in linha:
-                self.mensagem = linha[-300:]
+                cod = re.search(r"ERR_NGROK_\d+", linha)
+                self.mensagem = ERROS_NGROK.get(cod.group(0)) if cod and cod.group(0) in ERROS_NGROK else linha[-300:]
         if proc is self._proc and self.estado in ("ligando", "ligado"):
             self.estado = "erro"
-            self.mensagem = "O ngrok fechou. " + (" · ".join(x for x in ultimas if x)[-300:] or "Ligue de novo.")
+            cod = next((c for c in ERROS_NGROK if any(c in x for x in ultimas)), None)
+            self.mensagem = ("O ngrok fechou. " + ERROS_NGROK[cod]) if cod else \
+                ("O ngrok fechou. " + (" · ".join(x for x in ultimas if x)[-300:] or "Ligue de novo."))
+
+    @staticmethod
+    def _lembrar_dominio(url: str):
+        """Guarda o domínio que o ngrok usou: a tela passa a mostrá-lo e as próximas vezes pedem o mesmo."""
+        try:
+            c = ler_config()
+            dom = re.sub(r"^https?://", "", url).strip("/")
+            if c.get("ngrok_dominio") != dom:
+                c["ngrok_dominio"] = dom
+                salvar_config(c)
+        except Exception:                                                   # noqa: BLE001
+            pass
 
     def _abrir_ponte(self, cfg: dict):
         from services.mcp_orcacore.ponte import ClientePonte
