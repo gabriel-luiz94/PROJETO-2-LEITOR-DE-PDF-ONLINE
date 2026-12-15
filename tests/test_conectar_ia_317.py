@@ -31,7 +31,18 @@ def cloudflared_falso(banco, monkeypatch):
                    "time.sleep(120)\n", encoding="utf-8")
     exe.chmod(0o755)
     monkeypatch.setenv("ORCACORE_CLOUDFLARED", str(exe))
+    _sem_pedido_pelo_orcacore(monkeypatch)
     return exe
+
+
+def _sem_pedido_pelo_orcacore(monkeypatch):
+    """TASK-331: sem rede no teste — o pedido do túnel pelo OrçaCore falha e o cloudflared falso faz o caminho antigo."""
+    from services.mcp_orcacore import conexao
+
+    def falha(proxy, tentativas=None):
+        raise conexao.ErroConexao("sem rede no teste")
+    monkeypatch.setattr(conexao, "criar_tunel_rapido", falha)
+    monkeypatch.setattr(conexao, "rota_cloudflare", lambda c, alcanca=None: str(c.get("proxy") or ""))
 
 
 def test_achar_cloudflared_pela_variavel(banco, monkeypatch):
@@ -109,6 +120,7 @@ def test_ligar_sem_escrita_e_tunel_que_cai(banco, monkeypatch):
     exe.write_text("#!" + sys.executable + "\nprint('failed to request quick Tunnel', flush=True)\n", encoding="utf-8")
     exe.chmod(0o755)
     monkeypatch.setenv("ORCACORE_CLOUDFLARED", str(exe))
+    _sem_pedido_pelo_orcacore(monkeypatch)
     c = conexao.Conexao()
     try:
         st = c.ligar(USUARIO, "081", escrita=False, espera=10)
