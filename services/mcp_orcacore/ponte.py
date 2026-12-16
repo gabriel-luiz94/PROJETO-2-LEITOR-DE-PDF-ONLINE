@@ -20,12 +20,20 @@ import uuid
 
 logger = logging.getLogger("orcacore.ponte")
 
-ESPERA_RESPOSTA = 55.0      # o Claude espera a resposta do computador até isto
+ESPERA_RESPOSTA = 150.0     # o Claude espera a resposta do computador até isto (TASK-334: prévias de base/vínculo podem levar mais de 1 min)
 ESPERA_BUSCA = 25.0         # a busca do computador fica aberta até isto (espera longa)
 COMPUTADOR_VIVO = 70.0      # sem busca há mais que isto = computador desligado
 LIMITE_CORPO = 4 * 1024 * 1024
 LIMITE_FILA = 30
 CABECALHOS = ("content-type", "accept", "mcp-protocol-version", "mcp-session-id", "last-event-id")
+
+
+def _id_jsonrpc(corpo):
+    try:
+        d = json.loads(corpo or "")
+        return d.get("id") if isinstance(d, dict) else None
+    except ValueError:
+        return None
 
 
 def _id_chave(chave: str) -> str:
@@ -48,16 +56,16 @@ class Ponte:
         """Chamado pela rota do Claude. Devolve {status, cabecalhos, corpo(bytes)}."""
         k = _id_chave(chave)
         if not self.computador_ativo(chave):
-            return _erro(503, "O OrçaCore do computador não está conectado à ponte. Abra o OrçaCore e ligue o Conectar IA (modo Ponte).")
+            return _erro(503, "O OrçaCore do computador não está conectado à ponte. Abra o OrçaCore e ligue o Conectar IA (modo Ponte).", corpo)
         if len(corpo or b"") > LIMITE_CORPO:
-            return _erro(413, "Pedido grande demais.")
+            return _erro(413, "Pedido grande demais.", corpo)
         pid = uuid.uuid4().hex
         pedido = {"id": pid, "metodo": metodo, "cabecalhos": {c: v for c, v in (cabecalhos or {}).items() if c.lower() in CABECALHOS},
                   "corpo": (corpo or b"").decode("utf-8", "replace")}
         with self._cond:
             fila = self._fila.setdefault(k, [])
             if len(fila) >= LIMITE_FILA:
-                return _erro(429, "Muitos pedidos esperando o computador.")
+                return _erro(429, "Muitos pedidos esperando o computador.", corpo)
             fila.append(pedido)
             self._cond.notify_all()
             fim = time.time() + espera
@@ -66,7 +74,8 @@ class Ponte:
                 if resto <= 0:
                     if pedido in fila:
                         fila.remove(pedido)
-                    return _erro(504, "O OrçaCore do computador não respondeu a tempo.")
+                    return _erro(504, f"O OrçaCore do computador não respondeu em {int(espera)} s. A operação pode ter terminado "
+                                      "mesmo assim: confira antes de repetir.", corpo)
                 self._cond.wait(resto)
             r = self._respostas.pop(pid)
         return {"status": int(r.get("status") or 200), "cabecalhos": {"content-type": r.get("content_type") or "application/json"},
@@ -95,9 +104,12 @@ class Ponte:
             self._cond.notify_all()
 
 
-def _erro(status: int, msg: str) -> dict:
-    return {"status": status, "cabecalhos": {"content-type": "application/json"},
-            "corpo": json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": msg}}, ensure_ascii=False).encode("utf-8")}
+def _erro(status: int, msg: str, corpo=None) -> dict:
+    """Pedido JSON-RPC com id (chamada de ferramenta): devolve 200 + erro com o mesmo id, para o Claude mostrar a mensagem.
+    Sem id: o status HTTP de verdade (TASK-334)."""
+    rid = _id_jsonrpc(corpo.decode("utf-8", "replace") if isinstance(corpo, bytes) else corpo)
+    return {"status": 200 if rid is not None else status, "cabecalhos": {"content-type": "application/json"},
+            "corpo": json.dumps({"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": msg}}, ensure_ascii=False).encode("utf-8")}
 
 
 PONTE = Ponte()
@@ -151,8 +163,8 @@ class ClientePonte:
                 if falhas:
                     self.ao_mudar("ligado", "Conectado pela ponte do OrçaCore online.")
                 falhas = 0
-                for p in pedidos:
-                    self._atender(p)
+                for p in pedidos:          # TASK-334: cada pedido em paralelo — um pedido lento não segura os outros
+                    threading.Thread(target=self._atender, args=(p,), name="ponte-pedido", daemon=True).start()
             except Exception as e:                                         # noqa: BLE001
                 falhas += 1
                 self.ao_mudar("ligando", f"Reconectando à ponte ({e})…")
@@ -164,12 +176,15 @@ class ClientePonte:
             req = urllib.request.Request(self.url_local, data=corpo if p.get("metodo") != "GET" else None, method=p.get("metodo") or "POST",
                                          headers=dict(p.get("cabecalhos") or {}))
             try:
-                with self._local.open(req, timeout=ESPERA_RESPOSTA - 5) as r:
+                with self._local.open(req, timeout=ESPERA_RESPOSTA - 10) as r:
                     status, ct, txt = r.status, r.headers.get("content-type", "application/json"), r.read().decode("utf-8", "replace")
             except urllib.error.HTTPError as e:
                 status, ct, txt = e.code, e.headers.get("content-type", "application/json"), e.read().decode("utf-8", "replace")
         except Exception as e:                                             # noqa: BLE001
-            status, ct, txt = 502, "application/json", json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": f"MCP local: {e}"}})
+            # TASK-334: 200 + erro JSON-RPC com o id do pedido — o Claude mostra a mensagem (um 502 vira só «Bad Gateway»)
+            status, ct, txt = 200, "application/json", json.dumps({"jsonrpc": "2.0", "id": _id_jsonrpc(p.get("corpo")), "error": {
+                "code": -32000, "message": f"O OrçaCore do computador não conseguiu atender ({e}). Se foi tempo esgotado, a operação pode "
+                                           "ter terminado mesmo assim: confira antes de repetir."}})
         dados = json.dumps({"status": status, "content_type": ct, "corpo": txt}).encode("utf-8")
         req = urllib.request.Request(f"{self.base}/ponte/{self.chave}/resposta/{p.get('id')}", data=dados, method="POST",
                                      headers={"Content-Type": "application/json", "User-Agent": "OrcaCore"})

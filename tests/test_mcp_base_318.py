@@ -120,3 +120,9 @@ def test_criar_ativo_novo(fonte, pub):
     r = nucleo.propor_mudanca_base(_s(), "ATR_TESTE", novo, fonte=fonte)
     assert not r["erros"] and r["existe"] is False and len(r["diff"]["novas"]) == 1
     assert r["simulacao"]["obras"] == [] and r["simulacao"]["obs"]
+
+
+def test_propor_com_limite_zero_nao_simula(fonte, pub):
+    """TASK-334: limite_obras=0 = prévia rápida (sem procurar nem recalcular obras)."""
+    r = nucleo.propor_mudanca_base(_s(), "ESTAI", ESTAI_NOVO, limite_obras=0, fonte=fonte)
+    assert r["assinatura"] and r["simulacao"]["obras"] == [] and "desligada" in r["simulacao"]["obs"]

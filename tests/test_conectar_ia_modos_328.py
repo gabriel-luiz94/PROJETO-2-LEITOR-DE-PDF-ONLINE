@@ -285,3 +285,57 @@ def test_retransmissor_devolve_erro_claro(banco):
         assert e.value.code == 502 and "timeout" in r.erro
     finally:
         r.parar()
+
+
+# ── TASK-334: ponte com espera longa e erros legíveis ──
+
+def test_ponte_erro_com_id_volta_200_e_a_mensagem():
+    import json as _j
+    from services.mcp_orcacore import ponte
+    r = ponte._erro(504, "demorou", b'{"jsonrpc":"2.0","id":7,"method":"tools/call"}')
+    d = _j.loads(r["corpo"])
+    assert r["status"] == 200 and d["id"] == 7 and d["error"]["message"] == "demorou"
+    assert ponte._erro(503, "x", b"{}")["status"] == 503
+
+
+def test_ponte_espera_curta_responde_com_id(monkeypatch):
+    import json as _j
+    from services.mcp_orcacore import ponte
+    p = ponte.Ponte()
+    chave = "c" * 40
+    p._visto[ponte._id_chave(chave)] = time.time()
+    r = p.encaminhar(chave, "POST", {"content-type": "application/json"}, b'{"jsonrpc":"2.0","id":3,"method":"tools/call"}', espera=0.2)
+    d = _j.loads(r["corpo"])
+    assert r["status"] == 200 and d["id"] == 3 and "confira antes de repetir" in d["error"]["message"]
+    assert ponte.ESPERA_RESPOSTA >= 120
+
+
+def test_cliente_ponte_falha_local_vira_erro_legivel(monkeypatch):
+    import json as _j
+    from services.mcp_orcacore import ponte
+    enviados = []
+
+    class Abre:
+        def __init__(self, falha):
+            self.falha = falha
+
+        def open(self, req, timeout=None):
+            if self.falha:
+                raise TimeoutError("timed out")
+            enviados.append(_j.loads(req.data))
+
+            class R:
+                def __enter__(s):
+                    return s
+
+                def __exit__(s, *a):
+                    return False
+
+                def read(s):
+                    return b"{}"
+            return R()
+    c = ponte.ClientePonte("https://online.exemplo", "k" * 40, "http://127.0.0.1:1/mcp/x")
+    c._local, c._rede = Abre(True), Abre(False)
+    c._atender({"id": "p1", "metodo": "POST", "cabecalhos": {}, "corpo": '{"jsonrpc":"2.0","id":9,"method":"tools/call"}'})
+    corpo = _j.loads(enviados[0]["corpo"])
+    assert enviados[0]["status"] == 200 and corpo["id"] == 9 and "timed out" in corpo["error"]["message"]
