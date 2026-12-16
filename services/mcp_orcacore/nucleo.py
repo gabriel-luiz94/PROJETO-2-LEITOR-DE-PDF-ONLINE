@@ -275,13 +275,17 @@ def listar_obras(s: Sessao, filtro: str = "", limite: int = 30, fonte: Fonte = F
             "obras": [{"id": o.get("id"), "nome": o.get("nome"), "data": o.get("data"), "minha": bool(o.get("minha", True))} for o in obras[:max(1, limite)]]}
 
 
-def abrir_obra(s: Sessao, obra: str, limite: int = LIMITE_LISTA, fonte: Fonte = FONTE) -> dict:
+def abrir_obra(s: Sessao, obra: str, limite: int = LIMITE_LISTA, fonte: Fonte = FONTE, compacto: bool = False) -> dict:
+    """`compacto` (TASK-336): cada linha vira um texto «C1 I 3xA185P… 75 m» (≈ metade dos tokens)."""
     o = _obra(s, obra, fonte)
     snap = _snap(o)
     tabelas = {}
     for t in ("cabos", "outros"):
         linhas = snap[t]["data"]
-        tabelas[t] = [dict(id=_id(t, i), **_linha_txt(r)) for i, r in enumerate(linhas)][:max(1, limite)]
+        if compacto:
+            tabelas[t] = [f"{_id(t, i)} {_linha_txt(r)['operacao']} {_linha_txt(r)['ativo']}" for i, r in enumerate(linhas)][:max(1, limite)]
+        else:
+            tabelas[t] = [dict(id=_id(t, i), **_linha_txt(r)) for i, r in enumerate(linhas)][:max(1, limite)]
     return {"id": o.get("id"), "nome": o.get("nome"), "data": o.get("data"), "minha": bool(o.get("minha", True)),
             "dados_do_projeto": _params_obra(snap=snap), "total_cabos": len(snap["cabos"]["data"]), "total_outros": len(snap["outros"]["data"]),
             "cabos": tabelas["cabos"], "outros": tabelas["outros"]}
@@ -893,8 +897,42 @@ def _simular(s: Sessao, nomes, nova_base, obras, limite, fonte: Fonte) -> dict:
     return {"obras": resultado, "obs": "Sem obras listadas: nenhuma obra visível do projeto usa este ativo." if not alvo else ""}
 
 
+CAMPOS_CHAVE_BASE = ("ativo", "mdo", "codigo", "lv")
+
+
+def _chave_linha_base(r) -> tuple:
+    return tuple(str((r or {}).get(c) or "").strip().upper() for c in CAMPOS_CHAVE_BASE)
+
+
+def linhas_com_ajuste(s: Sessao, nome: str, acrescentar: list = None, remover: list = None, fonte: Fonte = FONTE) -> list:
+    """TASK-336: a definição completa do ativo = as linhas atuais da base OFICIAL − `remover` + `acrescentar`, sem o agente reenviar tudo.
+    `remover`: linhas identificadas por ativo + codigo (+ mdo e lv, se preciso); trocar = remover a antiga e acrescentar a nova."""
+    ctx = _ctx(s, fonte)
+    atuais = [dict(r) for r in (fonte.publicacao().versao(ctx.projeto_nome, nome).get("linhas") or [])]
+    saida = list(atuais)
+    for alvo in (remover or []):
+        filtro = {c: str(alvo.get(c) or "").strip().upper() for c in CAMPOS_CHAVE_BASE if str(alvo.get(c) or "").strip()}
+        if not filtro.get("ativo"):
+            raise ErroMCP(f"remover: informe ao menos ativo e codigo da linha ({alvo}).")
+        achou = [r for r in saida if all(_chave_linha_base(r)[CAMPOS_CHAVE_BASE.index(c)] == v for c, v in filtro.items())]
+        if not achou:
+            raise ErroMCP(f"remover: nenhuma linha do ativo casa com {filtro}.")
+        if len(achou) > 1:
+            raise ErroMCP(f"remover: {len(achou)} linhas casam com {filtro}; informe também mdo e lv.")
+        saida.remove(achou[0])
+    for r in (acrescentar or []):
+        saida.append(dict({"projeto": ctx.projeto_nome, "arred": "NORMAL", "lv": "A"}, **r))
+    if not saida:
+        raise ErroMCP("O ajuste deixa o ativo sem nenhuma linha.")
+    return saida
+
+
+def _linha_curta(r) -> dict:
+    return {k: r.get(k) for k in ("ativo", "mdo", "codigo", "desc_codigo", "fator_i", "fator_r", "lv") if r.get(k) not in (None, "")}
+
+
 def propor_mudanca_base(s: Sessao, nome: str, linhas: list, renomear_de: str = None, obras: list = None, limite_obras: int = 5,
-                        fonte: Fonte = FONTE) -> dict:
+                        fonte: Fonte = FONTE, compacto: bool = False) -> dict:
     """Prévia SEM gravar: valida as linhas novas do ativo como a importação da base, mostra o diff com a base oficial, quem chama o ativo e
     simula o efeito nas obras do projeto que o usam (ou nas `obras` indicadas). A `assinatura` devolvida é exigida para publicar."""
     from services.ativo_parametros import nome_base
@@ -905,8 +943,12 @@ def propor_mudanca_base(s: Sessao, nome: str, linhas: list, renomear_de: str = N
         raise ErroMCP("Informe o nome do ativo e as linhas novas (a definição completa do ativo, como em ler_ativo_base).")
     pub = fonte.publicacao()
     p = pub.previa(ctx.projeto_nome, nome, linhas, renomear_de=renomear_de)
+    diff = p.get("diff")
+    if compacto and isinstance(diff, dict):         # TASK-336: diff só com os campos que importam; «iguais» só como número
+        diff = {"novas": [_linha_curta(r) for r in diff.get("novas") or []], "removidas": [_linha_curta(r) for r in diff.get("removidas") or []],
+                "alteradas": diff.get("alteradas") or [], "iguais": diff.get("iguais")}
     saida = {"projeto": ctx.projeto_nome, "ativo": nome, "erros": p.get("erros") or [], "avisos": p.get("avisos") or [],
-             "diff": p.get("diff"), "chamadores": p.get("chamadores"), "existe": p.get("existe"), "assinatura": p.get("assinatura"),
+             "diff": diff, "chamadores": p.get("chamadores"), "existe": p.get("existe"), "assinatura": p.get("assinatura"),
              "componentes_gerados": p.get("componentes_gerados", 0)}
     if renomear_de:
         saida["renomeacao"] = p.get("renomeacao")
@@ -1276,7 +1318,7 @@ def _resumo_vinculos(snap, a, so_cabos=None, so_ests=None) -> dict:
     return {"cabos": lista_c, "estruturas": lista_e}
 
 
-def analisar_vinculos(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict:
+def analisar_vinculos(s: Sessao, obra: str, fonte: Fonte = FONTE, so_pendentes: bool = False) -> dict:
     """Situação do vínculo da obra: cada cabo (pontas ligadas/precisas e em quais estruturas) e cada estrutura (regra, cabos, parâmetros
     que recebe, erros). Estruturas: O<n> = 1ª da linha, O<n>.<k> = k-ésima (ex.: `9400D, N1, N4`)."""
     o = _obra(s, obra, fonte)
@@ -1284,7 +1326,11 @@ def analisar_vinculos(s: Sessao, obra: str, fonte: Fonte = FONTE) -> dict:
     a = _analise(s, snap, fonte)
     r = _resumo_vinculos(snap, a)
     pend_c = [c["id"] for c in r["cabos"] if c["estado"] != "ok"]
-    pend_e = [e["id"] for e in r["estruturas"] if e["estado"] in ("sem cabo", "incompleto", "erro")]
+    pend_e = [e["id"] for e in r["estruturas"] if e["estado"] in ("sem cabo", "incompleto", "erro") and e.get("regra_vinculo") is not None]
+    if so_pendentes:                    # TASK-336: só o que falta (estrutura sem regra de vínculo — @P, LD, ATR… — não é pendência)
+        r = {"cabos": [c for c in r["cabos"] if c["id"] in set(pend_c)],
+             "estruturas": [e for e in r["estruturas"] if e["id"] in set(pend_e)],
+             "ok": {"cabos": sum(1 for c in r["cabos"] if c["estado"] == "ok"), "estruturas": sum(1 for e in r["estruturas"] if e["estado"] == "ok")}}
     return {"obra": o["id"], **r, "pendentes": {"cabos": pend_c, "estruturas": pend_e},
             "dica": "vincular(obra, cabo, estruturas) liga um cabo às estruturas das pontas (um vão: as 2 estruturas dos postes das pontas); "
                     "vincular_automaticamente usa a geometria do desenho quando a obra veio do plugin/Leitor."}
