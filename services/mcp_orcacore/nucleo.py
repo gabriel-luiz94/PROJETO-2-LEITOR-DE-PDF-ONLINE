@@ -11,6 +11,7 @@ e nunca envia nada para fora (a exportação só grava arquivos numa pasta local
 
 As respostas são resumos: o agente pede o detalhe com outra chamada (`detalhar_resultado`, `abrir_obra` com limite maior).
 """
+import time
 import json
 import logging
 import os
@@ -752,6 +753,7 @@ def exportar(s: Sessao, obra: str, pasta: str, caminho_icp: str = None, municipi
 
 # ───────────────────────── base de orçamento (TASK-318) ─────────────────────────
 LIMITE_SIMULACAO = 8
+TEMPO_BUSCA_SIMULACAO = 12.0   # TASK-334: procurar obras que usam o ativo/estrutura para de procurar depois disto (segundos)
 
 
 def _linhas_com_ativo(base):
@@ -852,8 +854,11 @@ def _simular(s: Sessao, nomes, nova_base, obras, limite, fonte: Fonte) -> dict:
         alvo = [str(o).strip() for o in obras if str(o).strip()][:LIMITE_SIMULACAO]
     else:
         alvo = []
+        if int(limite or 0) <= 0:          # TASK-334: limite 0 = sem simulação (prévia rápida)
+            return {"obras": [], "obs": "Simulação desligada (limite_obras=0)."}
+        t0 = time.time()
         for o in fonte.listar(s.user, s.projeto):
-            if len(alvo) >= max(1, min(limite, LIMITE_SIMULACAO)):
+            if len(alvo) >= min(limite, LIMITE_SIMULACAO) or time.time() - t0 > TEMPO_BUSCA_SIMULACAO:
                 break
             ob = fonte.buscar(s.user, o["id"], s.projeto)
             try:
@@ -1064,8 +1069,11 @@ def _simular_vinculo(s: Sessao, cfg_novo, padroes, obras, limite, fonte: Fonte) 
         alvo = [str(o).strip() for o in obras if str(o).strip()][:LIMITE_SIMULACAO]
     else:
         alvo = []
+        if int(limite or 0) <= 0:          # TASK-334: limite 0 = sem simulação (prévia rápida)
+            return {"obras": [], "obs": "Simulação desligada (limite_obras=0)."}
+        t0 = time.time()
         for o in fonte.listar(s.user, s.projeto):
-            if len(alvo) >= max(1, min(limite, LIMITE_SIMULACAO)):
+            if len(alvo) >= min(limite, LIMITE_SIMULACAO) or time.time() - t0 > TEMPO_BUSCA_SIMULACAO:
                 break
             ob = fonte.buscar(s.user, o["id"], s.projeto)
             try:

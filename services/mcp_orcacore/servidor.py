@@ -202,7 +202,8 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
     def propor_mudanca_base(nome: str, linhas: list[dict], renomear_de: str = None, obras: list[str] = None, limite_obras: int = 5,
                             projeto: str = None) -> dict:
         """Prévia SEM gravar da definição nova (completa) de um ativo: validação da base, diff, quem chama o ativo e simulação nas obras.
-        Para criar um ativo, mande as linhas dele (com a linha de cadastro NOME=NOME(parâmetros), apelidos). Devolve a assinatura para publicar."""
+        Para criar um ativo, mande as linhas dele (com a linha de cadastro NOME=NOME(parâmetros), apelidos). Devolve a assinatura para publicar.
+        limite_obras=0 = prévia rápida, sem simulação (use em ativos grandes ou se a prévia demorar)."""
         return _chamar(lambda: nucleo.propor_mudanca_base(sessao(projeto), nome, linhas, renomear_de, obras, limite_obras, fonte=fonte))
 
     # ── regras de vínculo (TASK-319): ler e propor sempre; publicar só com escrita + admin ──
