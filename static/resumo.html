@@ -479,6 +479,8 @@
         body.colorir-parametros #table-outros .inp-ativo.par-falta { background: rgba(240, 136, 62, 0.24); box-shadow: inset 3px 0 0 #f0883e; }
         /* Ativo que não existe na base (mesmo interruptor; Cabos e Outros): vermelho vence verde/laranja */
         body.colorir-parametros #table-outros .inp-ativo.par-nao-base, body.colorir-parametros #table-cabos .inp-ativo.par-nao-base { background: rgba(248, 81, 73, 0.24); box-shadow: inset 3px 0 0 #f85149; }
+        /* TASK-335: instalando (I, *I) com ativo que não gera nada em instalação: vermelho-escuro (abaixo do vermelho, acima do laranja) */
+        body.colorir-parametros #table-outros .inp-ativo.par-sem-inst, body.colorir-parametros #table-cabos .inp-ativo.par-sem-inst { background: rgba(142, 22, 22, 0.55); box-shadow: inset 3px 0 0 #8e1616; }
         /* Linha congelada (fora de Totalizadora, orçamento e validação; serve de comentário) e bloqueada (sem edição) */
         /* TASK-254: Exibição → Linhas da tabela Demais ativos (grupos, fictícios, comentários) */
         body.oculta-grupos #table-outros tr.linha-grupo-decl, body.oculta-ficticios #table-outros tr.linha-ficticia, body.oculta-comentarios #table-outros tr.linha-comentario { display: none; }
@@ -1911,7 +1913,7 @@
     <script src="/static/ativo_compacto.js"></script>
     <script src="/static/ativo_itens.js"></script>
     <script src="/static/ide_lista.js"></script>
-    <script src="/static/ativo_na_base.js"></script>
+    <script src="/static/ativo_na_base.js?v=2"></script>
     <script src="/static/avulsos_ficticia.js"></script>
     <script src="/static/obra_params.js"></script>
     <script src="/static/transporte.js"></script>
@@ -1960,7 +1962,7 @@
     </dialog>
     <script src="/static/grupos_linhas.js?v=1"></script>
     <script src="/static/comparar_obras.js?v=2"></script>
-    <script src="/static/resumo.js?v=5.21"></script>
+    <script src="/static/resumo.js?v=5.22"></script>
     <script src="/static/tela_agente.js?v=2"></script>
     <script src="/static/resumo_layout.js?v=3"></script>
     <script src="/static/painel_regras.js"></script>
