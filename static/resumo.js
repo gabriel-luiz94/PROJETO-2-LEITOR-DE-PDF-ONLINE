@@ -3586,6 +3586,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!_cacheNomesBase || _cacheNomesBase.base !== orcamentoBaseData || _cacheNomesBase.proj !== proj || _cacheNomesBase.n !== orcamentoBaseData.length) _cacheNomesBase = { base: orcamentoBaseData, proj, n: orcamentoBaseData.length, por: {} };
         return _cacheNomesBase.por[origem] || (_cacheNomesBase.por[origem] = AtivoNaBase.nomesDaBase(orcamentoBaseData, proj, origem));
     }
+    let _cacheInstalacao = null;
+    /** TASK-335: ativo → tem alguma linha de instalação na base (para a cor vermelho-escuro de I/*I sem fator I). */
+    function _instalacaoDaTela(origem) {
+        const proj = localStorage.getItem('projeto_selecionado') || '';
+        if (!_cacheInstalacao || _cacheInstalacao.base !== orcamentoBaseData || _cacheInstalacao.proj !== proj || _cacheInstalacao.n !== orcamentoBaseData.length) _cacheInstalacao = { base: orcamentoBaseData, proj, n: orcamentoBaseData.length, por: {} };
+        return _cacheInstalacao.por[origem] || (_cacheInstalacao.por[origem] = AtivoNaBase.instalacaoPorNome(orcamentoBaseData, proj, origem));
+    }
+    const _ehInstalando = row => ['I', '*I'].includes(String((row && row.operacao) || '').trim().toUpperCase());
     /** Os ativos (nomes) que a linha de Cabos/Outros pede, como o cálculo os lê: notação compacta, apelidos e notação do LABEL já traduzidos. */
     function _ativosPedidosDaLinha(tipo, row, ctxBase) {
         if (!row || !String(row.ativo || '').trim()) return [];
@@ -3631,7 +3639,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const inputs = document.querySelectorAll('#table-outros .inp-ativo, #table-cabos .inp-ativo');
         const ligada = corParametrosLigada();
         document.body.classList.toggle('colorir-parametros', ligada);
-        const limpar = i => { i.classList.remove('par-ok', 'par-falta', 'par-nao-base'); if (i.dataset.titNaoBase) { i.title = i.dataset.titNaoBase === '-' ? '' : i.dataset.titNaoBase; delete i.dataset.titNaoBase; } };
+        const limpar = i => { i.classList.remove('par-ok', 'par-falta', 'par-nao-base', 'par-sem-inst'); if (i.dataset.titNaoBase) { i.title = i.dataset.titNaoBase === '-' ? '' : i.dataset.titNaoBase; delete i.dataset.titNaoBase; } };
         if (!ligada) { inputs.forEach(limpar); return; }
         let c;
         try { c = _contextoParametros(); } catch (e) { return; }                       // base ainda carregando: pinta quando chegar
@@ -3651,9 +3659,16 @@ document.addEventListener('DOMContentLoaded', () => {
             if (r === undefined) {
                 r = '';
                 if (baseCarregada) {
+                    // TASK-335: hierarquia — não cadastrado (vermelho) > instalando sem fator I (vermelho-escuro) > falta parâmetro (laranja)
+                    const org = tipo === 'cabos' ? 'CABOS' : 'OUTROS', pedidos = _ativosPedidosDaLinha(tipo, row, c.ctx);
                     let fora = [];
-                    try { fora = AtivoNaBase.foraDaBase(_nomesDaBaseDaTela(tipo === 'cabos' ? 'CABOS' : 'OUTROS'), _ativosPedidosDaLinha(tipo, row, c.ctx)); } catch (e) { fora = []; }
+                    try { fora = AtivoNaBase.foraDaBase(_nomesDaBaseDaTela(org), pedidos); } catch (e) { fora = []; }
                     if (fora.length) r = 'par-nao-base';
+                    else if (_ehInstalando(row)) {
+                        let sem = [];
+                        try { sem = AtivoNaBase.semInstalacao(_instalacaoDaTela(org), pedidos); } catch (e) { sem = []; }
+                        if (sem.length) r = 'par-sem-inst';
+                    }
                 }
                 if (!r && tipo === 'outros') {
                     const sts = _statusParametrosDaLinha(row, pv[idx], c.assin, c.ctx, c.obra, dv[idx]);
@@ -3682,6 +3697,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
         return status.map(s => {
             if (s.naoExiste) return `<div class="est"><b class="h">${esc(s.ativo)}</b> <span class="f">· ATIVO NÃO EXISTE NA BASE</span></div>`;
+            if (s.semInstalacao) return `<div class="est"><b class="h">${esc(s.ativo)}</b> <span class="f">· NÃO GERA NADA EM INSTALAÇÃO (o ativo não tem fator I na base)</span></div>`;
             const cab = s.completo ? `<span class="v">· completo (${s.total} de ${s.total})</span>` : `<span class="f">· faltam ${s.faltam + s.invalidos} de ${s.total}</span>`;
             const linhas = s.params.map(p => {
                 if (p.falta) return `<div><span class="f">⚠</span> ${esc(p.nome)} <span class="f">· falta</span> <span class="m">— ${esc(p.motivo)}</span></div>`;
@@ -3697,7 +3713,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const row = tableStates[tipo].data[idx];
         if (!row || row.congelada) return [];
         const fora = AtivoNaBase.foraDaBase(_nomesDaBaseDaTela(tipo === 'cabos' ? 'CABOS' : 'OUTROS'), _ativosPedidosDaLinha(tipo, row, c.ctx));
-        return Array.from(new Set(fora)).map(nome => ({ ativo: nome, naoExiste: true }));
+        const saida = Array.from(new Set(fora)).map(nome => ({ ativo: nome, naoExiste: true }));
+        if (!saida.length && _ehInstalando(row)) {                                     // TASK-335
+            const sem = AtivoNaBase.semInstalacao(_instalacaoDaTela(tipo === 'cabos' ? 'CABOS' : 'OUTROS'), _ativosPedidosDaLinha(tipo, row, c.ctx));
+            Array.from(new Set(sem)).forEach(nome => saida.push({ ativo: nome, semInstalacao: true }));
+        }
+        return saida;
     }
     function _statusDoAlvoDoBalao(el) {
         const idx = Number(el.dataset.parIdx);

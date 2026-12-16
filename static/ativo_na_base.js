@@ -43,6 +43,36 @@
         });
     }
 
-    const api = { nomesDaBase, foraDaBase, valeNoProjeto };
+    /** TASK-335: nomes (MAIÚSCULAS; ativos e apelidos) que a base CADASTRA para o projeto/origem, e se cada um tem alguma linha de INSTALAÇÃO
+     *  (fator I ≠ 0, fórmula I ou chamada composta «:=»). Map nome → true/false. */
+    function instalacaoPorNome(base, projeto, origem) {
+        const proj = up(projeto), org = up(origem), porBase = new Map(), apel = new Map();
+        (base || []).forEach(r => {
+            if (!r || !valeNoProjeto(r, proj)) return;
+            const ro = up(r.origem);
+            if (ro && ro !== org) return;
+            const cel = String(r.ativo || '').trim();
+            if (!cel) return;
+            const a = AP.analisarCelulaBase(cel);
+            if (a.erro || !a.base) return;
+            const nome = up(a.base);
+            (a.apelidos || []).forEach(x => apel.set(up(x), nome));
+            const temI = a.tipo === 'composto' || cel.indexOf(':=') >= 0 || (Number(r.fator_i) || 0) !== 0 || String(r.formula_i || '').trim() !== '';
+            porBase.set(nome, (porBase.get(nome) || false) || temI);
+        });
+        apel.forEach((b, x) => { if (!porBase.has(x) && porBase.has(b)) porBase.set(x, porBase.get(b)); });
+        return porBase;
+    }
+
+    /** TASK-335: dos `ativos` pedidos (cadastrados na base), os que NÃO geram nada em instalação. Nome que o mapa não conhece fica de fora
+     *  (quem decide «não existe na base» é foraDaBase). */
+    function semInstalacao(mapa, ativos) {
+        return (ativos || []).filter(a => {
+            const n = up(AP.nomeBase(a));
+            return n !== '' && mapa.has(n) && mapa.get(n) === false;
+        });
+    }
+
+    const api = { nomesDaBase, foraDaBase, valeNoProjeto, instalacaoPorNome, semInstalacao };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.AtivoNaBase = api;
 })(typeof window !== 'undefined' ? window : globalThis);
