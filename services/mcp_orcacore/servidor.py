@@ -22,7 +22,9 @@ INSTRUCOES = (
     "Base de orçamento: buscar_na_base/ler_ativo_base/verificar_ativo para consultar; para mudar ou criar um ativo, SEMPRE propor_mudanca_base primeiro, "
     "mostrar ao usuário o diff e a simulação e só publicar_mudanca_base depois que ele aprovar aquela prévia, com as mesmas linhas e a assinatura. "
     "Regras de vínculo: ler_regras_vinculo → propor_regra_vinculo → aprovação do usuário → publicar_regra_vinculo (mesmo cuidado). "
-    "Linhas são identificadas por C<n> (Cabos) e O<n> (Demais Ativos), como abrir_obra devolve."
+    "Linhas são identificadas por C<n> (Cabos) e O<n> (Demais Ativos), como abrir_obra devolve. "
+    "Economia: abrir_obra/ver_obra_aberta devolvem cada linha como texto curto e analisar_vinculos só o pendente (completo=true para tudo); "
+    "para mudar um ativo grande da base use propor_mudanca_base com acrescentar/remover em vez de reenviar todas as linhas."
 )
 
 PROMPT_ORCAR = """Faça o orçamento da obra {obra} no OrçaCore seguindo o manual do agente.
@@ -106,15 +108,15 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         return _chamar(lambda: nucleo.listar_obras(sessao(projeto), filtro, fonte=fonte))
 
     @app.tool(annotations=leitura)
-    def abrir_obra(obra: str, limite: int = 400, projeto: str = None) -> dict:
+    def abrir_obra(obra: str, limite: int = 400, completo: bool = False, projeto: str = None) -> dict:
         """Linhas de Cabos (C1, C2…) e Demais Ativos (O1, O2…) de uma obra, com operação e ativo. `obra` = id ou trecho único do nome."""
-        return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), obra, limite, fonte=fonte))
+        return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), obra, limite, fonte=fonte, compacto=not completo))
 
     @app.tool(annotations=leitura)
-    def ver_obra_aberta(limite: int = 400, projeto: str = None) -> dict:
+    def ver_obra_aberta(limite: int = 400, completo: bool = False, projeto: str = None) -> dict:
         """A obra aberta AGORA no Resumo do OrçaCore, como está na tela (inclusive o que ainda não foi salvo). Nas outras ferramentas ela é a obra `tela`:
         validar_obra("tela"), analisar_vinculos("tela"), adicionar_linhas("tela", …) etc. O que o agente alterar nela aparece na tela em até 1 s."""
-        return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), "tela", limite, fonte=fonte))
+        return _chamar(lambda: nucleo.abrir_obra(sessao(projeto), "tela", limite, fonte=fonte, compacto=not completo))
 
     @app.tool(annotations=leitura)
     def ver_geometria(obra: str, cabos: list[str] = None, so_pendentes: bool = True, raio: float = 15.0, projeto: str = None) -> dict:
@@ -177,10 +179,10 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
 
     # ── vínculo cabo ↔ estrutura da obra (TASK-322) ──
     @app.tool(annotations=leitura)
-    def analisar_vinculos(obra: str, projeto: str = None) -> dict:
+    def analisar_vinculos(obra: str, completo: bool = False, projeto: str = None) -> dict:
         """Situação do vínculo da obra: cabos (pontas ligadas/precisas, em quais estruturas) e estruturas (regra, cabos, parâmetros recebidos, erros).
         Estruturas: O<n> = 1ª da linha, O<n>.<k> = k-ésima (ex.: '9400D, N1, N4' → O3 = N1, O3.2 = N4)."""
-        return _chamar(lambda: nucleo.analisar_vinculos(sessao(projeto), obra, fonte=fonte))
+        return _chamar(lambda: nucleo.analisar_vinculos(sessao(projeto), obra, fonte=fonte, so_pendentes=not completo))
 
     # ── base de orçamento (TASK-318): ler, conferir e propor sempre; publicar só com escrita + admin ──
     @app.tool(annotations=leitura)
@@ -199,12 +201,17 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
         return _chamar(lambda: nucleo.verificar_ativo(sessao(projeto), texto, fonte=fonte))
 
     @app.tool(annotations=leitura)
-    def propor_mudanca_base(nome: str, linhas: list[dict], renomear_de: str = None, obras: list[str] = None, limite_obras: int = 5,
-                            projeto: str = None) -> dict:
-        """Prévia SEM gravar da definição nova (completa) de um ativo: validação da base, diff, quem chama o ativo e simulação nas obras.
-        Para criar um ativo, mande as linhas dele (com a linha de cadastro NOME=NOME(parâmetros), apelidos). Devolve a assinatura para publicar.
-        limite_obras=0 = prévia rápida, sem simulação (use em ativos grandes ou se a prévia demorar)."""
-        return _chamar(lambda: nucleo.propor_mudanca_base(sessao(projeto), nome, linhas, renomear_de, obras, limite_obras, fonte=fonte))
+    def propor_mudanca_base(nome: str, linhas: list[dict] = None, acrescentar: list[dict] = None, remover: list[dict] = None,
+                            renomear_de: str = None, obras: list[str] = None, limite_obras: int = 5, projeto: str = None) -> dict:
+        """Prévia SEM gravar de uma mudança num ativo: validação da base, diff (compacto), quem chama o ativo e simulação nas obras.
+        AJUSTE (prefira — economiza): `acrescentar` = linhas novas; `remover` = [{ativo, codigo, mdo?, lv?}] das linhas atuais que saem
+        (trocar = remover + acrescentar). O resto do ativo fica como está na base. DEFINIÇÃO COMPLETA: `linhas` (para criar um ativo, com a
+        linha de cadastro NOME=NOME(parâmetros), apelidos). Devolve a assinatura para publicar. limite_obras=0 = sem simulação (mais rápido)."""
+        def fazer():
+            s = sessao(projeto)
+            ls = linhas if linhas else nucleo.linhas_com_ajuste(s, nome, acrescentar, remover, fonte=fonte)
+            return nucleo.propor_mudanca_base(s, nome, ls, renomear_de, obras, limite_obras, fonte=fonte, compacto=True)
+        return _chamar(fazer)
 
     # ── regras de vínculo (TASK-319): ler e propor sempre; publicar só com escrita + admin ──
     @app.tool(annotations=leitura)
@@ -288,9 +295,15 @@ def criar_servidor(fonte=None, usuario: dict = None, projeto_padrao: str = None)
             return _chamar(lambda: nucleo.desfazer(sessao(projeto), obra, fonte=fonte))
 
         @app.tool(annotations=apaga)
-        def publicar_mudanca_base(nome: str, linhas: list[dict], assinatura: str, renomear_de: str = None, projeto: str = None) -> dict:
-            """(Admin) Grava na base OFICIAL do projeto a definição do ativo vista na prévia. SÓ depois que o usuário aprovar a prévia, com as mesmas linhas."""
-            return _chamar(lambda: nucleo.publicar_mudanca_base(sessao(projeto), nome, linhas, assinatura, renomear_de, fonte=fonte))
+        def publicar_mudanca_base(nome: str, assinatura: str, linhas: list[dict] = None, acrescentar: list[dict] = None, remover: list[dict] = None,
+                                  renomear_de: str = None, projeto: str = None) -> dict:
+            """(Admin) Grava na base OFICIAL do projeto a mudança vista na prévia. SÓ depois que o usuário aprovar a prévia, com os MESMOS
+            `acrescentar`/`remover` (ou as mesmas `linhas`) e a assinatura dela."""
+            def fazer():
+                s = sessao(projeto)
+                ls = linhas if linhas else nucleo.linhas_com_ajuste(s, nome, acrescentar, remover, fonte=fonte)
+                return nucleo.publicar_mudanca_base(s, nome, ls, assinatura, renomear_de, fonte=fonte)
+            return _chamar(fazer)
 
         @app.tool(annotations=apaga)
         def desfazer_mudanca_base(nome: str, projeto: str = None) -> dict:
