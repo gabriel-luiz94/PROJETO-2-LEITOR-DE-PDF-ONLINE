@@ -147,10 +147,12 @@
         fundo.setAttribute('data-gridr-projeto', '1');
         fundo.appendChild(caixa);
         doc.body.appendChild(fundo);
-        const fechar = () => { fundo.remove(); doc.removeEventListener('keydown', tecla, true); };
+        const ouvintes = [];
+        let fechada = false;
+        const fechar = () => { if (fechada) return; fechada = true; fundo.remove(); doc.removeEventListener('keydown', tecla, true); ouvintes.forEach(f => { try { f(); } catch (x) { /* segue */ } }); };
         const tecla = e => { if (e.key === 'Escape') { e.stopPropagation(); fechar(); } };
         doc.addEventListener('keydown', tecla, true);
-        return { fundo, corpo, rodape, fechar };
+        return { fundo, corpo, rodape, fechar, aoFechar: f => ouvintes.push(f) };
     }
     function campo(rotulo, valor, extra) {
         const i = el('input', ESTILO_CAMPO); i.type = 'text'; i.value = valor || ''; i.autocomplete = 'off';
@@ -213,8 +215,9 @@
     let rascunhoSessao = false, temporizadorRascunho = null;
     let ui = null;                     // elementos do menu (montarMenu)
 
-    const autoDefaultLigado = () => { try { return raiz.localStorage.getItem('gridr_auto_default') !== '0'; } catch (x) { return true; } };
-    const autoLigado = () => { const e = estado(); return e ? e.auto === true : autoDefaultLigado(); };
+    /* TASK-338: no projeto default não há salvamento automático visível: só uma CÓPIA DE RECUPERAÇÃO silenciosa (o rascunho), oferecida ao reabrir. */
+    const autoDefaultLigado = () => true;
+    const autoLigado = () => { const e = estado(); return e ? e.auto === true : false; };
     /** Lê o estado ATUAL, mescla `patch` e grava (leitura+escrita sem pausa: nunca guarda assinatura velha nem apaga o que outra parte mudou). */
     function atualizarEstado(patch) { const e = estado(); if (!e) return null; const n = Object.assign({}, e, patch); gravarEstado(n); return n; }
     const temPendencias = () => !!(sujo || (pendente && Object.keys(pendente).length));
@@ -228,26 +231,34 @@
     function rotuloEstado() {
         const e = estado();
         const auto = autoLigado() ? 'Automático ligado' : 'Automático desligado';
-        if (!e) return autoDefaultLigado() ? { t: (ultimaGravacao ? 'Rascunho gravado às ' + hora(ultimaGravacao) : 'Rascunho') + ' · ' + auto, cor: '#d97706' } : { t: 'Sem rascunho · ' + auto, cor: '#8b949e' };
+        if (!e) return { t: 'Projeto default (não salvo): Salvar abre o Salvar como', cor: '#8b949e' };
         if (suspenso) return { t: 'Não gravado · ' + auto, cor: '#d29922' };
         if (gravando) return { t: 'Gravando… · ' + auto, cor: '#d97706' };
         if (temPendencias()) return autoLigado() ? { t: 'Gravando em instantes… · ' + auto, cor: '#d97706' } : { t: 'Não salvo · ' + auto, cor: '#d29922' };
         return { t: (ultimaGravacao ? 'Salvo às ' + hora(ultimaGravacao) : 'Salvo') + ' · ' + auto, cor: '#3fb950' };
     }
+    let tituloAtual = null;
+    /** TASK-338: o nome do projeto (como está no .obra) vai para a barra de título da janela; no default, «Sem título». */
+    function atualizarTitulo() {
+        const e = estado(), nome = e ? e.nome : 'Sem título';
+        if (nome === tituloAtual) return;
+        tituloAtual = nome;
+        try { doc.title = nome + ' — OrçaCore'; } catch (x) { /* sem título */ }
+        const p = ponte();
+        try { if (p && p.janela_titulo) p.janela_titulo(e ? nome : ''); } catch (x) { /* janela antiga, sem o método */ }
+    }
     function atualizarMenu() {
+        atualizarTitulo();
         if (!ui) return;
-        const e = estado(), r = rotuloEstado();
-        ui.chip.textContent = e ? '📁 ' + e.nome : '📁 Projeto default';
-        ui.chip.title = e ? e.caminho : 'Projeto default: o programa guarda um rascunho do que você faz. Salve para criar um projeto.';
-        ui.dot.style.background = r.cor; ui.txt.textContent = r.t;
-        ui.pill.title = 'Salvamento automático: ' + (autoLigado() ? 'ligado' : 'desligado') + (e ? ' · ' + e.caminho : ' · projeto default (rascunho)');
+        const e = estado(), r = rotuloEstado(), lig = autoLigado();
+        ui.salvar.title = 'Salvar (Ctrl+S) — ' + r.t + (e ? '\n' + e.caminho : '');
         ui.alerta.style.display = e && suspenso ? 'inline-flex' : 'none';
-        const destaque = !!e && temPendencias() && !autoLigado();
-        ui.salvar.style.color = destaque ? '#d97706' : '#e6edf3'; ui.split.style.borderColor = destaque ? '#d97706' : '#30363d';
-        const lig = autoLigado();
-        ui.sw.style.background = lig ? '#3fb950' : '#484f58'; ui.knob.style.left = lig ? '18px' : '2px';
-        ui.hint.textContent = e ? (lig ? 'Ligado: grava 2 s depois de cada alteração.' : 'Desligado: você decide quando gravar (Salvar / Ctrl+S).')
-                                : (lig ? 'Ligado: guarda um rascunho do que você faz, para recuperar depois.' : 'Desligado: nada é guardado até você salvar.');
+        const destaque = !!e && temPendencias() && !lig;
+        ui.salvar.style.color = destaque ? '#d97706' : '#c9d1d9';
+        ui.sw.style.background = lig ? '#1f6feb' : '#30363d'; ui.sw.style.borderColor = lig ? '#1f6feb' : '#6e7681'; ui.knob.style.left = lig ? '17px' : '2px';
+        ui.auto.style.opacity = e ? '1' : '0.55';
+        ui.auto.title = e ? (lig ? 'Salvamento automático ligado: grava 2 s depois de cada alteração.' : 'Salvamento automático desligado: use Salvar (Ctrl+S).')
+                          : 'Salve o projeto (Arquivo › Salvar como) para ligar o salvamento automático.';
     }
 
     async function conflito(modificadoEm) {
@@ -353,10 +364,8 @@
             atualizarEstado({ auto: !!ligar }); atualizarMenu();
             if (ligar) { await salvar(false); avisar('Salvamento automático ligado.'); }
             else avisar('Salvamento automático desligado: use Salvar (Ctrl+S) para gravar.');
-        } else {
-            try { raiz.localStorage.setItem('gridr_auto_default', ligar ? '1' : '0'); } catch (x) { /* sem storage */ }
-            atualizarMenu();
-            if (ligar) gravarRascunho();
+        } else if (ligar) {
+            abrirJanela('novo');                                               // TASK-338: no default, ligar o automático pede para salvar o projeto primeiro
         }
     }
     /** Antes de sair do projeto aberto (abrir outro, criar novo, voltar ao default): com o automático desligado e pendências, pergunta. true = pode seguir. */
@@ -554,7 +563,7 @@
     /** modo: 'novo' | 'abrir' (com `aberto` = retorno do projeto_abrir) | 'propriedades' | 'salvarcomo' */
     function abrirJanela(modo, aberto) {
         const p = ponte();
-        if (!p) return;
+        if (!p) return Promise.resolve(false);
         const atual = estado();
         const copia = modo === 'salvarcomo';
         const origem = modo === 'abrir' ? aberto.projeto
@@ -648,6 +657,7 @@
         }
         mudou(); alterado = false; estados();
         cNome.input.focus();
+        return new Promise(res => j.aoFechar(() => res(criaArquivo && criado)));          // TASK-338: o Fechar projeto espera o Salvar como
     }
 
     async function abrirArquivo() {
@@ -666,56 +676,103 @@
         gravarRascunho();                                                      // o que está na tela passa a ser guardado como rascunho
     }
 
+    /** TASK-338: Fechar projeto — pergunta se deseja salvar (projeto com alterações não gravadas, ou o default com dados: Salvar abre o Salvar como),
+     *  limpa a tela (tabelas e modais) e volta ao projeto default. `perguntar: true` (Limpar Tudo) confirma antes. Resolve true se fechou. */
+    async function fecharProjeto(opcoes) {
+        const p = ponte();
+        if (!p || !resumo) return false;
+        const e = estado(), comDados = resumo.temDados();
+        if (opcoes && opcoes.perguntar) {
+            const r = await perguntar('Fechar o projeto?', (e ? 'Fecha “' + e.nome + '”' : 'Fecha o projeto default') + ' e limpa a tela (tabelas e modais da obra).',
+                [{ texto: 'Sim, fechar o projeto', valor: 'sim', ok: true }]);
+            if (r !== 'sim') return false;
+        }
+        if (e) {
+            if (autoLigado()) await salvarAutomatico();
+            else if (temPendencias()) {
+                const r = await perguntar('Salvar alterações em “' + e.nome + '”?', 'Há alterações que ainda não foram gravadas no arquivo do projeto.',
+                    [{ texto: 'Salvar', valor: 'salvar', ok: true }, { texto: 'Não salvar', valor: 'nao', descricao: 'As alterações não gravadas serão perdidas.' }]);
+                if (!r) return false;
+                if (r === 'salvar' && !(await salvar(true))) return false;
+            }
+        } else if (comDados) {
+            const r = await perguntar('Salvar o trabalho antes de fechar?', 'O que está na tela ainda não foi salvo em um projeto.',
+                [{ texto: 'Salvar…', valor: 'salvar', ok: true, descricao: 'Abre o Salvar como para criar o arquivo .obra.' },
+                 { texto: 'Não salvar', valor: 'nao', descricao: 'O que está na tela será apagado.' }]);
+            if (!r) return false;
+            if (r === 'salvar' && !(await abrirJanela('novo'))) return false;
+            if (estado()) await salvarAutomatico();
+        }
+        clearTimeout(temporizador); clearTimeout(temporizadorRascunho);
+        gravarEstado(null); pendente = null; sujo = false; suspenso = false; ultimaGravacao = null;
+        if (resumo.limpar) resumo.limpar();
+        try { await p.projeto_rascunho_gravar(JSON.stringify({ dados: resumo.coletar() }), codigoRegras(), false); } catch (x) { /* a cópia de recuperação antiga fica */ }
+        aplicarNumero(); atualizarMenu();
+        avisar('Projeto fechado.');
+        return true;
+    }
+    /** TASK-338: ao abrir no default com a tela vazia, oferece a cópia de recuperação (trabalho não salvo da sessão anterior). */
+    async function oferecerRecuperacao() {
+        const p = ponte();
+        if (!p || estado() || !resumo || resumo.temDados()) return;
+        let info = null;
+        try { info = await p.projeto_rascunho_info(); } catch (x) { return; }
+        const atual = ((info && info.ok && info.rascunhos) || []).find(x => x.id === 'atual');
+        if (!atual || !atual.itens) return;
+        const quando = atual.salvo_em ? ' (' + new Date(atual.salvo_em).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + ', ' + atual.itens + ' linha(s))' : '';
+        const r = await perguntar('Recuperar trabalho não salvo?', 'O OrçaCore guardou uma cópia de recuperação do que estava na tela sem projeto salvo' + quando + '.',
+            [{ texto: 'Recuperar', valor: 'recuperar', ok: true, descricao: 'Coloca a cópia na tela. Depois use Salvar para criar o projeto.' },
+             { texto: 'Descartar', valor: 'descartar', descricao: 'Apaga a cópia de recuperação.' }]);
+        if (r === 'recuperar') {
+            const lido = await p.projeto_rascunho_ler('atual', codigoRegras());
+            if (lido && lido.ok) { resumo.carregar(lido.projeto.dados); dadosProntos = true; avisar('Trabalho recuperado. Use Salvar para criar o projeto.'); }
+        } else if (r === 'descartar') {
+            try { await p.projeto_rascunho_gravar(JSON.stringify({ dados: resumo.coletar() }), codigoRegras(), false); } catch (x) { /* segue */ }
+        }
+    }
+
     /* ── Barra do Resumo (host: #projeto-menu-host): 📁 projeto · [💾 Salvar | ▾] · etiqueta de estado ── */
     const DISCO = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 3h11l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M7.5 3v5h7.5V3M7.5 21v-7h9v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
     const SETA = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     const SINCRONIA = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 12a8 8 0 0 0-13.7-5.6M4 12a8 8 0 0 0 13.7 5.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6.8 2.8 6 7l4.2-.8M17.2 21.2 18 17l-4.2.8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    /* TASK-338: barra no estilo do Office — [Arquivo ▾] · Salvamento Automático [chave] · 🖫 — e o nome do projeto na barra de título da janela. */
     function montarMenu() {
         const host = doc.getElementById('projeto-menu-host');
         if (!host || host.dataset.pronto || !ponte()) return;
         host.dataset.pronto = '1';
-        host.style.cssText = 'position:relative;display:inline-flex;align-items:center;gap:8px;';
-        const chip = el('button', 'padding:6px 12px;border-radius:6px;border:1px solid #1f6feb;background:#1f6feb22;color:#e6edf3;font:inherit;font-size:0.82rem;cursor:pointer;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;', '📁 Projeto default');
-        chip.id = 'btn-projeto'; chip.type = 'button';
-        const split = el('span', 'display:inline-flex;border:1px solid #30363d;border-radius:6px;overflow:hidden;background:#21262d;');
-        const salvarBtn = el('button', 'display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:0;background:transparent;color:#e6edf3;font:inherit;font-size:0.82rem;cursor:pointer;');
-        salvarBtn.id = 'btn-projeto-salvar'; salvarBtn.type = 'button'; salvarBtn.title = 'Salvar (Ctrl+S)'; salvarBtn.innerHTML = DISCO; salvarBtn.appendChild(doc.createTextNode('Salvar'));
-        const seta = el('button', 'display:inline-flex;align-items:center;padding:5px 6px;border:0;border-left:1px solid #30363d;background:transparent;color:#8b949e;font:inherit;cursor:pointer;');
-        seta.id = 'btn-projeto-menu'; seta.type = 'button'; seta.title = 'Salvar como, salvamento automático e projetos'; seta.innerHTML = SETA;
-        split.append(salvarBtn, seta);
-        const pill = el('span', 'display:inline-flex;align-items:center;gap:6px;font-size:0.72rem;padding:3px 10px;border-radius:12px;border:1px solid #30363d;background:#21262d;white-space:nowrap;');
-        pill.id = 'projeto-status';
-        const dot = el('span', 'width:8px;height:8px;border-radius:50%;display:inline-block;background:#8b949e;'), txt = el('span', 'color:#e6edf3;');
-        pill.append(dot, txt);
+        host.style.cssText = 'position:relative;display:inline-flex;align-items:center;gap:6px;';
+        const arquivo = el('button', 'display:inline-flex;align-items:center;gap:4px;padding:5px 11px;border-radius:6px;border:1px solid #30363d;background:#21262d;color:#e6edf3;font:inherit;font-size:0.82rem;cursor:pointer;');
+        arquivo.id = 'btn-arquivo'; arquivo.type = 'button'; arquivo.title = 'Novo, abrir, fechar, salvar e propriedades do projeto'; arquivo.setAttribute('aria-haspopup', 'true');
+        arquivo.appendChild(doc.createTextNode('Arquivo')); const setaA = el('span', 'display:inline-flex;'); setaA.innerHTML = SETA; arquivo.appendChild(setaA);
+        const auto = el('span', 'display:inline-flex;align-items:center;gap:7px;padding:2px 6px;cursor:pointer;user-select:none;');
+        auto.id = 'projeto-auto';
+        const sw = el('span', 'width:32px;height:17px;border-radius:9px;border:1px solid #6e7681;background:#30363d;position:relative;display:inline-block;flex:none;transition:background .15s;');
+        const knob = el('span', 'position:absolute;top:1px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:left .15s;'); sw.appendChild(knob);
+        auto.append(el('span', 'font-size:0.78rem;color:#8b949e;white-space:nowrap;', 'Salvamento Automático'), sw);
+        auto.addEventListener('click', ev => { ev.stopPropagation(); fechaMenu(); definirAuto(!autoLigado()); });
+        const salvarBtn = el('button', 'display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:#c9d1d9;cursor:pointer;');
+        salvarBtn.id = 'btn-projeto-salvar'; salvarBtn.type = 'button'; salvarBtn.title = 'Salvar (Ctrl+S)'; salvarBtn.innerHTML = DISCO;
         const alerta = el('button', 'display:none;align-items:center;gap:5px;font:inherit;font-size:0.72rem;padding:3px 10px;border-radius:12px;border:1px solid #f85149;background:#f8514922;color:#f85149;cursor:pointer;white-space:nowrap;', '⚠ Arquivo alterado por fora — resolver');
         alerta.type = 'button'; alerta.title = 'O arquivo do projeto mudou no disco depois da sua última gravação. Clique para escolher o que fazer.';
         alerta.addEventListener('click', () => { if (suspenso) resolverConflito(); });
-        const menu = el('div', 'position:absolute;top:100%;left:0;margin-top:4px;min-width:300px;background:#21262d;border:1px solid #30363d;border-radius:6px;padding:4px 0;z-index:9000;display:none;box-shadow:0 8px 24px #0008;');
-        const fechaMenu = () => { menu.style.display = 'none'; };
+        const menu = el('div', 'position:absolute;top:100%;left:0;margin-top:4px;min-width:280px;background:#21262d;border:1px solid #30363d;border-radius:6px;padding:4px 0;z-index:9000;display:none;box-shadow:0 8px 24px #0008;');
+        menu.id = 'menu-arquivo';
+        function fechaMenu() { menu.style.display = 'none'; }
         const item = (rotulo, atalho, aoClicar, visivel) => {
             const d = el('div', 'padding:7px 14px;cursor:pointer;font-size:0.85rem;color:#e6edf3;display:flex;justify-content:space-between;gap:14px;', null, [el('span', '', rotulo), el('small', 'color:#8b949e;', atalho || '')]);
             d.addEventListener('mouseenter', () => { d.style.background = '#30363d'; }); d.addEventListener('mouseleave', () => { d.style.background = ''; });
             d.addEventListener('click', () => { fechaMenu(); aoClicar(); }); d.__visivel = visivel; return d;
         };
         const linha = () => el('div', 'border-top:1px solid #30363d;margin:4px 0;');
-        // Salvamento automático: chave liga/desliga (não fecha o menu)
-        const swBox = el('div', 'padding:7px 14px 2px;cursor:pointer;font-size:0.85rem;color:#e6edf3;display:flex;justify-content:space-between;align-items:center;gap:14px;');
-        const rotAuto = el('span', 'display:inline-flex;align-items:center;gap:8px;'); const icoAuto = el('span', 'color:#3fb950;display:inline-flex;'); icoAuto.innerHTML = SINCRONIA;
-        rotAuto.append(icoAuto, el('span', '', 'Salvamento automático'));
-        const sw = el('span', 'width:34px;height:18px;border-radius:9px;background:#484f58;position:relative;display:inline-block;flex:none;transition:background .15s;');
-        const knob = el('span', 'position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s;'); sw.appendChild(knob);
-        const hint = el('div', 'padding:0 14px 6px 40px;font-size:0.72rem;color:#8b949e;');
-        swBox.append(rotAuto, sw); swBox.addEventListener('click', ev => { ev.stopPropagation(); definirAuto(!autoLigado()); });
-        const itens = [item('💾 Salvar', 'Ctrl+S', () => salvarClick()), item('💾 Salvar como…', 'Ctrl+Shift+S', () => salvarComoClick()), linha(), swBox, hint, linha(),
-            item('📁 Novo projeto…', '', () => abrirJanela('novo')), item('📂 Abrir projeto…', '', abrirArquivo), item('⚙ Propriedades do projeto…', '', () => abrirJanela('propriedades'), () => !!estado()),
-            item('🕘 Recuperar rascunho do default…', '', recuperarRascunho), item('↩ Voltar ao projeto default', '', voltarAoDefault, () => !!estado())];
+        const itens = [item('Novo projeto…', '', () => abrirJanela('novo')), item('Abrir projeto…', '', abrirArquivo), item('Fechar projeto', 'volta ao default', () => fecharProjeto()), linha(),
+            item('Salvar', 'Ctrl+S', () => salvarClick()), item('Salvar como…', 'Ctrl+Shift+S', () => salvarComoClick()), linha(),
+            item('Propriedades…', '', () => abrirJanela('propriedades'), () => !!estado()), item('Recuperar cópia de recuperação…', '', recuperarRascunho, () => !estado())];
         itens.forEach(i => menu.appendChild(i));
-        const alterna = ev => { ev.stopPropagation(); itens.forEach(i => { if (i.__visivel) i.style.display = i.__visivel() ? 'flex' : 'none'; }); atualizarMenu(); menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; };
-        chip.addEventListener('click', alterna); seta.addEventListener('click', alterna);
+        arquivo.addEventListener('click', ev => { ev.stopPropagation(); itens.forEach(i => { if (i.__visivel) i.style.display = i.__visivel() ? 'flex' : 'none'; }); menu.style.display = menu.style.display === 'none' ? 'block' : 'none'; });
         salvarBtn.addEventListener('click', ev => { ev.stopPropagation(); fechaMenu(); salvarClick(); });
         doc.addEventListener('click', fechaMenu);
-        host.append(chip, split, pill, alerta, menu);
-        ui = { chip, split, salvar: salvarBtn, pill, dot, txt, alerta, sw, knob, hint, menu };
+        host.append(arquivo, auto, salvarBtn, alerta, menu);
+        ui = { salvar: salvarBtn, alerta, sw, knob, auto, menu };
         atualizarMenu();
     }
 
@@ -729,7 +786,7 @@
             raiz.AbrirNaApp.abrir = function () { salvarAutomatico(); return original.apply(this, arguments); };
             raiz.AbrirNaApp.__projeto = true;
         }
-        if (!e) { aplicarNumero(); atualizarMenu(); return; }
+        if (!e) { aplicarNumero(); atualizarMenu(); await oferecerRecuperacao(); return; }
         const existe = await p.projeto_assinatura(e.caminho);
         if (!existe || !existe.ok || !existe.existe) {
             gravarEstado(null); aplicarNumero(); atualizarMenu();
@@ -845,12 +902,12 @@
     // Qualquer edição na página marca o projeto como alterado; a gravação espera 2 s de pausa
     ['input', 'change', 'paste', 'cut'].forEach(ev => doc.addEventListener(ev, e => { if (resumo && !(e.target && e.target.closest && e.target.closest('[data-gridr-projeto]'))) marcarSujo(false); }, true));
     raiz.addEventListener('pywebviewready', () => { montarMenu(); });
-    doc.addEventListener('DOMContentLoaded', () => { montarMenu(); let n = 0; const t = setInterval(() => { montarMenu(); if (++n > 40 || (doc.getElementById('btn-projeto'))) clearInterval(t); }, 250); });
+    doc.addEventListener('DOMContentLoaded', () => { montarMenu(); let n = 0; const t = setInterval(() => { montarMenu(); if (++n > 40 || (doc.getElementById('btn-arquivo'))) clearInterval(t); }, 250); });
 
     Object.assign(api, {
         ativo, estado, pasta: () => { const e = estado(); return e ? pastaDoCaminho(e.caminho) : ''; }, numeroObra: () => { const e = estado(); return e ? (e.numero || '') : ''; },
         nome: () => { const e = estado(); return e ? e.nome : ''; }, sap: () => { const e = estado(); return e && e.sap ? e.sap : {}; },
-        registrarResumo, marcarSujo, colarSap, ROTULOS, abrirDoPlugin, aplicarContexto, contextoAtual, temPonte: () => !!ponte(), salvarAgora: salvarAutomatico, abrirJanela, voltarAoDefault, carregarResultado, acompanharResultado, confirmarNumeroObra, salvarSap,
+        registrarResumo, marcarSujo, colarSap, ROTULOS, abrirDoPlugin, aplicarContexto, contextoAtual, temPonte: () => !!ponte(), salvarAgora: salvarAutomatico, abrirJanela, voltarAoDefault, fecharProjeto, carregarResultado, acompanharResultado, confirmarNumeroObra, salvarSap,
         salvar: salvarClick, salvarComo: salvarComoClick, definirAuto, recuperarRascunho, autoLigado, temPendencias,
         __enviar: enviarLocal, __enviarAgora: enviarAgoraLocal, __salvarClick: salvarClick, __salvarComoClick: salvarComoClick,
         __registrarColetor: fn => { coletorResultado = fn; }, __registrarAoAbrir: fn => { aoAbrirProjeto = fn; }, __notificarAbertura: info => { if (aoAbrirProjeto) aoAbrirProjeto(info); },

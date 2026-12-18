@@ -313,3 +313,11 @@ body { display: block; overflow: hidden; }
 .resumo-rede-detalhe .rrd-vazio, .resumo-rede-detalhe .rrd-nota { font-size: 0.75rem; color: #8b949e; margin: 0; }
 .resumo-rede-detalhe th.rrd-grupo { text-align: center; color: #e6edf3; }
 .resumo-rede-detalhe .rrd-col-total { background: rgba(255,255,255,0.025); font-weight: 600; }
+
+/* TASK-338: barra no estilo do Office — Arquivo · Salvamento Automático · 🖫 · ↶ ↷ (só ícone) */
+.titlebar button.btn-ico-qa { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #c9d1d9; cursor: pointer; }
+.titlebar button.btn-ico-qa:hover:not(:disabled) { background: rgba(255,255,255,0.08); }
+.titlebar button.btn-ico-qa:disabled { opacity: 0.35; cursor: default; }
+#projeto-menu-host #btn-projeto-salvar:hover, #projeto-menu-host #projeto-auto:hover { background: rgba(255,255,255,0.06); border-radius: 5px; }
+.menu-susp-sep { border-top: 1px solid #30363d; margin: 4px 0; }
+#cfg-ferramentas .painel-linha .btn-secondary { width: 100%; justify-content: flex-start; text-align: left; }

@@ -83,8 +83,11 @@ def test_html_sem_tags_desbalanceadas():
 
 def test_barra_de_titulo():
     for i in ["input-num-obra", "btn-ler-projeto", "btn-montar-orcamento", "btn-load-obra", "btn-save-obra", "btn-save-modelo", "btn-importar-json", "btn-exportar-json",
-              "btn-undo", "btn-redo", "btn-toggle-config", "btn-toggle-ia"]:
+              "btn-undo", "btn-redo", "btn-toggle-config", "projeto-menu-host"]:
         assert _dentro("titlebar", i), i
+    # TASK-338: o Visualizador e o Assistente de IA ficam no painel Configurações (seção Ferramentas)
+    for i in ["btn-toggle-ia", "btn-visualizar-orcaview"]:
+        assert _dentro("painel-config", i) and not _dentro("titlebar", i), i
 
 
 def test_barra_de_modais():
