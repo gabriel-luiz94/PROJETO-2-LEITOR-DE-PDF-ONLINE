@@ -248,6 +248,18 @@ class ApiProjeto(ApiArquivos):
         except Exception as e:  # noqa: BLE001
             return _falha(e)
 
+    def janela_titulo(self, nome=""):
+        """TASK-338: o nome do projeto aberto vai para a barra de título da janela (vazio = projeto default, «Sem título»)."""
+        try:
+            from config import APP_VERSION
+            if self._janela is None:
+                return {"ok": False}
+            nome = str(nome or "").strip()[:120]
+            self._janela.set_title(f"{nome or 'Sem título'} — OrçaCore v{APP_VERSION}")
+            return {"ok": True}
+        except Exception as e:  # noqa: BLE001
+            return _falha(e)
+
     def projeto_rascunho_info(self):
         return rascunho_info()
 

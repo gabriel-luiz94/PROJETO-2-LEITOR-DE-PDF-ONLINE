@@ -168,10 +168,10 @@ def test_tela_inicial_sem_botoes_claros_e_sem_quebra_de_texto():
 
 def test_resumo_menu_mais_e_menu_exibicao():
     html = ler("resumo.html")
-    for idv in ("btn-save-modelo", "btn-importar-json", "btn-exportar-json", "btn-imprimir"):
+    for idv in ("btn-load-obra", "btn-save-obra", "btn-save-modelo", "btn-importar-json", "btn-exportar-json", "btn-imprimir"):          # TASK-338: Carregar/Salvar obra também no Mais
         assert dentro(html, "menu-obra-itens", idv), idv
         assert dentro(html, "titlebar", idv), idv
-    for idv in ("btn-ler-projeto", "btn-montar-orcamento", "btn-load-obra", "btn-save-obra"):          # o que se usa sempre continua na barra
+    for idv in ("btn-ler-projeto", "btn-montar-orcamento"):          # o que se usa sempre continua na barra
         assert dentro(html, "titlebar", idv) and not dentro(html, "menu-obra-itens", idv), idv
     for idv in ("chip-tabela-cabos", "chip-tabela-outros", "chip-sugestoes", "seg-layout", "btn-inverter-tabelas"):
         assert dentro(html, "menu-exibicao-itens", idv), idv

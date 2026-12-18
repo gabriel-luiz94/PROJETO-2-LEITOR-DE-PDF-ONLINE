@@ -53,8 +53,9 @@ def test_ponte_expoe_os_metodos_de_rascunho():
 # ───────── telas ─────────
 def test_barra_com_salvar_salvar_como_e_automatico():
     js = ler(config.STATIC_DIR, "projeto.js")
-    for trecho in ("btn-projeto-salvar", "btn-projeto-menu", "Salvar como…", "Salvamento automático", "Ctrl+Shift+S", "Recuperar rascunho do default…",
-                   "gridr_auto_default", "auto: !!auto", "Salvar alterações em", "beforeunload", "Arquivo alterado por fora — resolver", "Não salvo", "atualizarEstado"):
+    # TASK-338: menu Arquivo (estilo Office) no lugar do chip/seta; o rascunho virou cópia de recuperação silenciosa
+    for trecho in ("btn-projeto-salvar", "btn-arquivo", "Salvar como…", "Salvamento Automático", "Ctrl+Shift+S", "Recuperar cópia de recuperação…",
+                   "Fechar projeto", "fecharProjeto", "oferecerRecuperacao", "janela_titulo", "auto: !!auto", "Salvar alterações em", "beforeunload", "Arquivo alterado por fora — resolver", "Não salvo", "atualizarEstado"):
         assert trecho in js, trecho
     assert "auto: copia ? !!(atual && atual.auto === true) : true" in js          # projeto novo: ligado; salvar como mantém
     assert "definirProjeto(r, false)" in js                                          # projeto aberto: desligado

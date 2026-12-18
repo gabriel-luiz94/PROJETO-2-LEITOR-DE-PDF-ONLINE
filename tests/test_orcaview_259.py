@@ -155,7 +155,7 @@ def test_botoes_no_leitor_e_no_resumo():
     assert 'id="btn-orcaview"' in idx and 'id="visualizar-orcaview"' in idx and "/static/orcaview_app.js" in idx
     assert "OrcaViewApp.abrir(currentFile)" in sc and "visualizarBtn.classList.remove('hidden')" in sc and "visualizarBtn.classList.add('hidden')" in sc
     assert 'id="btn-visualizar-orcaview"' in res and "OrcaViewApp.escolherEAbrir()" in res and "/static/orcaview_app.js" in res
-    assert res.index('id="btn-visualizar-orcaview"') > res.index('id="btn-ler-projeto"')                                                    # junto do Ler projeto
+    assert res.index('id="btn-visualizar-orcaview"') > res.index('id="cfg-ferramentas"')                                                   # TASK-338: no painel Configurações (Ferramentas)
 
 
 @pytest.mark.skipif(not NODE, reason="node indisponível")

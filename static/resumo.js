@@ -7019,9 +7019,28 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.limparModaisDaObra = limparModaisDaObra;
 
+    /** TASK-338: esvazia tabelas e modais da obra sem perguntar (o Fechar projeto usa; sem histórico: o projeto fechado não volta com Ctrl+Z). */
+    function limparTelaDaObra() {
+        tableStates.cabos.data = [];
+        tableStates.outros.data = [];
+        localStorage.removeItem('processar_dados');
+        limparModaisDaObra();
+        renderTable('cabos');
+        renderTable('outros');
+        buildAtivoSets();
+        buildDataLists();
+        refreshAllFilters('cabos');
+        refreshAllFilters('outros');
+        if (typeof updateCounters === 'function') updateCounters();
+        try { atualizarResumoRedeUI(); } catch (e) { /* tela ainda carregando */ }
+    }
+    window.limparTelaDaObra = limparTelaDaObra;
+
     const btnLimparTabelas = document.getElementById('btn-limpar-tabelas');
     if (btnLimparTabelas) {
         btnLimparTabelas.addEventListener('click', () => {
+            // TASK-338: no aplicativo desktop, Limpar Tudo = Fechar projeto (pergunta se deseja fechar; depois, se deseja salvar)
+            if (window.GridRProjeto && GridRProjeto.temPonte && GridRProjeto.temPonte() && GridRProjeto.fecharProjeto) { GridRProjeto.fecharProjeto({ perguntar: true }); return; }
             const nCabos = tableStates.cabos.data.length, nOutros = tableStates.outros.data.length;
             const mod = contarModaisDaObra();
             const temModais = mod.ramais + mod.conexoes + mod.geradores > 0;
@@ -8968,6 +8987,7 @@ window.handleTotPaste = function(e, index) {
         GridRProjeto.registrarResumo({
             coletar: () => ({ cabos: lista('cabos').map(deepClone), outros: lista('outros').map(deepClone), totalizadora: lista('totalizadora').map(deepClone) }),
             carregar: dados => restoreObraSnapshot(dados),
+            limpar: () => limparTelaDaObra(),                                // TASK-338: Fechar projeto
             mesclar: dados => adicionarObraAoProjeto(dados),
             vincularPorPoste: async () => {                                  // TASK-166: obra do plugin (com geometria) abre já vinculada pelo que chega em cada poste
                 const cfg = await window.carregarRegrasVinculacaoResumo(localStorage.getItem('projeto_selecionado_codigo') || 'DEFAULT');
