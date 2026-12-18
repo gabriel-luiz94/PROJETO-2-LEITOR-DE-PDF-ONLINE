@@ -298,3 +298,18 @@ body { display: block; overflow: hidden; }
 .janela-auxiliar.janela-minimizada { height: auto !important; min-height: 0; resize: none; }
 .janela-minimizada > :not(header) { visibility: hidden; position: absolute !important; pointer-events: none; }
 @media print { .janela-auxiliar { display: none !important; } }
+
+/* TASK-337: Resumo detalhado (instalando / removendo / mantendo, com e sem linha viva) */
+.resumo-rede-detalhe { margin-top: 14px; display: flex; flex-direction: column; gap: 14px; }
+.resumo-rede-detalhe h4 { margin: 0 0 6px; font-size: 0.85rem; color: #e6edf3; }
+.resumo-rede-detalhe .rrd-wrap { overflow-x: auto; }
+.resumo-rede-detalhe table { width: 100%; border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+.resumo-rede-detalhe th, .resumo-rede-detalhe td { border: 1px solid #30363d; padding: 4px 8px; text-align: right; white-space: nowrap; }
+.resumo-rede-detalhe th { background: rgba(255,255,255,0.05); color: #8b949e; font-weight: 600; }
+.resumo-rede-detalhe td:first-child, .resumo-rede-detalhe th:first-child { text-align: left; }
+.resumo-rede-detalhe tr.rrd-total td { font-weight: 700; color: #e6edf3; background: rgba(255,255,255,0.03); }
+.resumo-rede-detalhe .rrd-sub { display: block; font-size: 0.68rem; color: #8b949e; font-weight: 400; }
+.resumo-rede-detalhe .rrd-zero { color: #484f58; }
+.resumo-rede-detalhe .rrd-vazio, .resumo-rede-detalhe .rrd-nota { font-size: 0.75rem; color: #8b949e; margin: 0; }
+.resumo-rede-detalhe th.rrd-grupo { text-align: center; color: #e6edf3; }
+.resumo-rede-detalhe .rrd-col-total { background: rgba(255,255,255,0.025); font-weight: 600; }
