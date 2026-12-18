@@ -685,7 +685,7 @@
             color: #d97706;
         }
     </style>
-    <link rel="stylesheet" href="/static/resumo_layout.css?v=5">
+    <link rel="stylesheet" href="/static/resumo_layout.css?v=6">
     <link rel="stylesheet" href="/static/janela_auxiliar.css?v=1">
 </head>
 <body data-rodape="fino">
@@ -1140,11 +1140,16 @@
 
     <!-- ═══ MODAIS (fora do fluxo da tela) ═══ -->
     <div id="modal-resumo-rede" class="modal-overlay hidden">
-        <div class="modal-content" style="max-width: 460px; width: 92%;">
+        <div class="modal-content" id="modal-resumo-rede-caixa" style="max-width: 460px; width: 92%; max-height: 88vh; overflow-y: auto;">
             <h3>Resumo da rede</h3>
-            <p style="font-size:0.8rem; color:#8b949e; margin:4px 0 12px;">Só as linhas em operação <b>I</b> (instalando).</p>
+            <p id="modal-resumo-rede-nota" style="font-size:0.8rem; color:#8b949e; margin:4px 0 12px;">Só as linhas em operação <b>I</b> e <b>*I</b> (instalando).</p>
             <div id="modal-resumo-rede-corpo" class="resumo-rede-modal"></div>
-            <div class="modal-actions"><button class="btn-primary" id="btn-fechar-resumo-rede" type="button">Fechar</button></div>
+            <div id="modal-resumo-rede-detalhe" class="resumo-rede-detalhe hidden"></div>
+            <div class="modal-actions">
+                <button class="btn-secondary" id="btn-resumo-rede-detalhado" type="button" title="Postes, rede de média, rede de baixa e equipamentos por item: instalando, removendo e mantendo, com e sem linha viva">📋 Resumo detalhado</button>
+                <button class="btn-secondary hidden" id="btn-resumo-rede-copiar" type="button" title="Copia as tabelas para colar no Excel">Copiar</button>
+                <button class="btn-primary" id="btn-fechar-resumo-rede" type="button">Fechar</button>
+            </div>
         </div>
     </div>
 <!-- Modal Vinculação Cabo<->Estrutura/Poste (TASK-032) -->
@@ -1946,7 +1951,7 @@
     <script src="/static/barra_modais.js?v=1"></script>
     <script src="/static/perfil_exportacao.js"></script>
     <script src="/static/projeto.js?v=6"></script>
-    <script src="/static/resumo_rede.js?v=1"></script>
+    <script src="/static/resumo_rede.js?v=2"></script>
     <script src="/static/assistente.js?v=4"></script>
     <dialog id="revisar-parametros-ponto" style="width:min(900px,94vw); max-height:85vh; background:var(--bg-card,#161b22); color:var(--text-primary,#e6edf3); border:1px solid var(--border-default,#30363d); border-radius:10px">
         <h2>Revisar parâmetros do ponto</h2>
@@ -1962,9 +1967,9 @@
     </dialog>
     <script src="/static/grupos_linhas.js?v=1"></script>
     <script src="/static/comparar_obras.js?v=2"></script>
-    <script src="/static/resumo.js?v=5.22"></script>
+    <script src="/static/resumo.js?v=5.23"></script>
     <script src="/static/tela_agente.js?v=2"></script>
-    <script src="/static/resumo_layout.js?v=3"></script>
+    <script src="/static/resumo_layout.js?v=4"></script>
     <script src="/static/painel_regras.js"></script>
     <script src="/static/voz.js"></script>
     <script>

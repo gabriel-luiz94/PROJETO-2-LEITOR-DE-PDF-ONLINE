@@ -22,23 +22,13 @@
     }
 
     /**
-     * d = { cabos, outros (linhas da tela), ctxOutros, convencaoPostes, AnotacaoOutros, AnotacaoCabos, extrairPares, extrairPrefixoEComprimento, extrairPrefixoSemComprimento }.
-     * Devolve { postes, redeMedia, redeBaixa, equipamentos }.
+     * Percorre as linhas de Cabos aceitas por `aceita(operacao)` e chama `cb({ row, codigo, comprimento, fases, neutro, media })` para cada condutor
+     * reconhecido (mesma regra do Resumo da rede — TASK-083/116/118). `fases` é null quando o formato não diz (clássico CAA/M2X).
      */
-    function calcular(d) {
-        const resumo = { postes: 0, redeMedia: 0, redeBaixa: 0, equipamentos: 0 };
-
-        (d.outros || []).forEach(row => {
-            if (!row || row.congelada || !instalando(row.operacao)) return;
-            d.AnotacaoOutros.interpretarLinha(row.ativo, 'I', d.extrairPares, d.ctxOutros).itens.forEach(({ ativo, qtd }) => {
-                if (ehPoste(ativo, d)) resumo.postes += qtd;
-                else if (RE_EQUIPAMENTO.test(semParametros(ativo))) resumo.equipamentos += qtd;
-            });
-        });
-
+    function percorrerCabos(d, aceita, cb) {
         const linhasCabos = d.cabos || [];
         linhasCabos.forEach((row, idx) => {
-            if (!row || row.congelada || !instalando(row.operacao)) return;
+            if (!row || row.congelada || !aceita(row.operacao)) return;
             // TASK-116/118: cabo reconhecido, mas sem comprimento na própria linha → vale o comprimento da linha de baixo: só o número ("45 m")
             // ou outro cabo com comprimento ("CAZ9,5 abc 50 m"). A linha de baixo continua sendo contada por si mesma.
             const abaixo = () => {
@@ -54,8 +44,7 @@
                 nr.itens.forEach(it => {
                     const comp = it.comprimento !== null ? it.comprimento : abaixo();
                     if (comp === null) return;
-                    if (nr.tensao !== null) { if (!it.neutro) resumo.redeMedia += comp; }          // TASK-116: o neutro não entra na Média
-                    else resumo.redeBaixa += comp;
+                    cb({ row, codigo: String(it.ativo).toUpperCase(), comprimento: comp, fases: it.fases || 1, neutro: !!it.neutro, media: nr.tensao !== null });
                 });
                 return;
             }
@@ -66,13 +55,94 @@
                 if (comp === null) return;
                 info = { prefixo: pref, comprimento: comp };
             }
-            if (/^(CAA|CAL|P)/i.test(info.prefixo)) resumo.redeMedia += info.comprimento;
-            else if (/^(M2X|M3X)/i.test(info.prefixo)) resumo.redeBaixa += info.comprimento;
+            const media = /^(CAA|CAL|P)/i.test(info.prefixo);
+            if (media || /^(M2X|M3X)/i.test(info.prefixo))
+                cb({ row, codigo: String(info.prefixo).toUpperCase(), comprimento: info.comprimento, fases: null, neutro: false, media });
+        });
+    }
+
+    /* ── TASK-337: Resumo detalhado — instalando / removendo / mantendo, com e sem linha viva ── */
+    const GRUPOS = [['instalando', 'I'], ['removendo', 'R'], ['mantendo', 'M']];
+    /** 'I', '*I', 'R'… → { grupo: 'instalando'|'removendo'|'mantendo', lv: bool } ou null (F, vazia e outras não entram). */
+    function classificarOperacao(op) {
+        const o = String(op == null ? '' : op).trim().toUpperCase();
+        const lv = o.startsWith('*'), base = lv ? o.slice(1) : o;
+        const g = GRUPOS.find(([, letra]) => letra === base);
+        return g ? { grupo: g[0], lv } : null;
+    }
+    const chaveColuna = c => c.grupo + (c.lv ? '_lv' : '');
+    const COLUNAS = GRUPOS.flatMap(([g]) => [g, g + '_lv']);
+
+    /**
+     * Mesmos dados de `calcular`; devolve, para cada seção (postes, redeMedia, redeBaixa, equipamentos), as linhas por item
+     * ({ item, valores: { instalando, instalando_lv, removendo, removendo_lv, mantendo, mantendo_lv }, condutor: {…} só nos cabos })
+     * e os totais por coluna. Cabos: `valores` = metros de vão (o neutro não entra na média, como no resumo), `condutor` = metros × fases.
+     */
+    function detalhar(d) {
+        const secoes = { postes: new Map(), redeMedia: new Map(), redeBaixa: new Map(), equipamentos: new Map() };
+        const zera = () => Object.fromEntries(COLUNAS.map(c => [c, 0]));
+        const somar = (secao, item, col, v, condutor) => {
+            const m = secoes[secao];
+            if (!m.has(item)) m.set(item, { item, valores: zera(), condutor: secao.startsWith('rede') ? zera() : undefined, semFases: false });
+            const l = m.get(item);
+            l.valores[col] += v;
+            if (l.condutor) { if (condutor === null) l.semFases = true; else l.condutor[col] += condutor; }
+        };
+
+        (d.outros || []).forEach(row => {
+            if (!row || row.congelada) return;
+            const c = classificarOperacao(row.operacao);
+            if (!c) return;
+            const col = chaveColuna(c);
+            d.AnotacaoOutros.interpretarLinha(row.ativo, 'I', d.extrairPares, d.ctxOutros).itens.forEach(({ ativo, qtd }) => {
+                const nome = semParametros(ativo).toUpperCase();
+                if (ehPoste(ativo, d)) {                                                        // mesmo poste com nome DT/RC ou compacto vira uma linha só (12600D)
+                    const AO = d.AnotacaoOutros, compacto = AO.posteParaCompacto ? AO.posteParaCompacto(nome, d.convencaoPostes) : null;
+                    somar('postes', String(compacto || nome).toUpperCase(), col, qtd);
+                }
+                else if (RE_EQUIPAMENTO.test(nome)) somar('equipamentos', nome, col, qtd);
+            });
+        });
+
+        percorrerCabos(d, op => !!classificarOperacao(op), m => {
+            const col = chaveColuna(classificarOperacao(m.row.operacao));
+            if (m.media) { if (!m.neutro) somar('redeMedia', m.codigo, col, m.comprimento, m.fases === null ? null : m.comprimento * m.fases); }
+            else somar('redeBaixa', m.codigo, col, m.comprimento, m.fases === null ? null : m.comprimento * m.fases);
+        });
+
+        const r = { colunas: COLUNAS.slice() };
+        Object.keys(secoes).forEach(k => {
+            const linhas = Array.from(secoes[k].values()).sort((a, b) => a.item.localeCompare(b.item, 'pt-BR', { numeric: true }));
+            const total = zera();
+            linhas.forEach(l => COLUNAS.forEach(c => { total[c] += l.valores[c]; }));
+            r[k] = { linhas, total };
+        });
+        return r;
+    }
+
+    /**
+     * d = { cabos, outros (linhas da tela), ctxOutros, convencaoPostes, AnotacaoOutros, AnotacaoCabos, extrairPares, extrairPrefixoEComprimento, extrairPrefixoSemComprimento }.
+     * Devolve { postes, redeMedia, redeBaixa, equipamentos }.
+     */
+    function calcular(d) {
+        const resumo = { postes: 0, redeMedia: 0, redeBaixa: 0, equipamentos: 0 };
+
+        (d.outros || []).forEach(row => {
+            if (!row || row.congelada || !instalando(row.operacao)) return;
+            d.AnotacaoOutros.interpretarLinha(row.ativo, 'I', d.extrairPares, d.ctxOutros).itens.forEach(({ ativo, qtd }) => {
+                if (ehPoste(ativo, d)) resumo.postes += qtd;
+                else if (RE_EQUIPAMENTO.test(semParametros(ativo))) resumo.equipamentos += qtd;
+            });
+        });
+
+        percorrerCabos(d, op => instalando(op), (m) => {
+            if (m.media) { if (!m.neutro) resumo.redeMedia += m.comprimento; }          // TASK-116: o neutro não entra na Média
+            else resumo.redeBaixa += m.comprimento;
         });
 
         return resumo;
     }
 
-    const api = { calcular, ehPoste, instalando, semParametros };
+    const api = { calcular, detalhar, classificarOperacao, ehPoste, instalando, semParametros };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.ResumoRede = api;
 })(typeof window !== 'undefined' ? window : globalThis);

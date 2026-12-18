@@ -2535,6 +2535,17 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    /** TASK-337: os mesmos dados do Resumo da rede, destrinchados por item e por operação (instalando/removendo/mantendo, com e sem linha viva). */
+    function calcularResumoRedeDetalhado() {
+        return ResumoRede.detalhar({
+            cabos: tableStates.cabos.data, outros: tableStates.outros.data, ctxOutros: _ctxOutros(),
+            convencaoPostes: window.__vinculacaoConfig ? window.__vinculacaoConfig.postes : undefined,
+            AnotacaoOutros, AnotacaoCabos, extrairPares: extrairParesQtdAtivoOutros,
+            extrairPrefixoEComprimento: extrairPrefixoEComprimentoCabo, extrairPrefixoSemComprimento: extrairPrefixoCaboSemComprimento
+        });
+    }
+    window.calcularResumoRedeDetalhado = calcularResumoRedeDetalhado;
+
     function formatarNumeroResumoRede(n) {
         const arredondado = Math.round(n * 100) / 100;
         return arredondado % 1 === 0 ? String(arredondado) : arredondado.toFixed(2).replace('.', ',');
