@@ -26,7 +26,9 @@ from services.icp_encaixe import encaixar_odd, encaixar_odi
 from services.icp_formula import VAZIO, ErroExcel
 from services.icp_macros import ICPSimulada
 from services.icp_mapa import mapear_odd, mapear_odi
+from services import icp_versao
 from services.icp_titulo import ler_titulo
+from services.icp_xlsb import XlsbEditor
 
 LINHA_LISTA = 11                                                        # a lista da ODI e da ODD começa na linha 11
 LINHA_DESAT2, FIM_DESAT2 = 2, 100                                      # a TAB-DESAT soma DESAT2!D2:F100
@@ -266,10 +268,23 @@ def preencher_icp(conteudo: bytes, entidades, odi, odd, cabecalho=None, salvar=T
     ({mdo, codigo, desc, qtd}). Devolve {"arquivo": bytes, "resumo": {...}, "avisos": [...], "passos": [...], "diferencas": [...]} (TASK-273: as diferenças
     estruturadas ICP × orçamento, com os ativos de origem). `salvar=False` pula a serialização do .xlsb (arquivo = None): é o que a conferência usa."""
     try:
-        icp = ICPSimulada(conteudo)
+        ed = XlsbEditor(conteudo)
     except Exception as e:                                             # noqa: BLE001
         raise ErroICP(f"o arquivo não é uma planilha .xlsb válida ({e})")
-    ed = icp.ed
+    ver = icp_versao.detectar(ed)                                      # TASK-339: o mapa e o modelo de fórmulas da versão do arquivo
+    with icp_versao.usar(ver["versao"]):
+        r = _preencher(ed, conteudo, ver["versao"], entidades, odi, odd, cabecalho, salvar)
+    aviso = (f"ICP V{ver['versao']} reconhecida pelo conteúdo do arquivo" if ver["exata"] else
+             f"versão da ICP não reconhecida com certeza: preenchida como V{ver['versao']} (a mais parecida; "
+             + ", ".join(f"V{v} {round(p * 100)}%" for v, p in ver["pontos"].items()) + "): confira as listas no Excel")
+    r["avisos"].insert(0, aviso)
+    r["resumo"]["versao_icp"] = ver["versao"]
+    r["versao_icp"] = ver
+    return r
+
+
+def _preencher(ed, conteudo, versao, entidades, odi, odd, cabecalho, salvar):
+    icp = ICPSimulada(conteudo, versao=versao, ed=ed)
     for aba in ("DASHBORD", "ODI", "ODD", "DESAT2", "DESAT3", "Mat_Base_2", "MUNICÍPIO_UTD", "10."):
         if aba not in ed.abas:
             raise ErroICP(f"o arquivo não parece a ICP: falta a aba '{aba}'")

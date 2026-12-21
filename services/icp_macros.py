@@ -11,7 +11,7 @@ Cada método faz o que o botão faz, lido do VBA da ICP V1.62:
 As duas macros de lista abortam com "Informe o local da obra!" quando DASHBORD!H4 = RECIFE (local não escolhido).
 
 Os valores calculados (contrato, Mat_Base_2, DESAT3…) vêm do calculador de fórmulas (services/icp_formula.py) com o modelo
-data/icp/icp_v162_formulas.json (scripts/extrair_icp_formulas.py). O arquivo é escrito por services/icp_xlsb.py.
+data/icp/icp_vXYZ_formulas.json da versão do arquivo (scripts/extrair_icp_formulas.py; services/icp_versao). O arquivo é escrito por services/icp_xlsb.py.
 O que fica de fora (estado de tela, não de dados): filtros que as macros deixam aplicados, aba selecionada, mensagens.
 """
 import json
@@ -25,13 +25,19 @@ from services.icp_xlsb import XlsbEditor
 _MODELO = None
 
 
-def carregar_modelo():
-    global _MODELO
-    if _MODELO is None:
-        pasta = config._get_resource_path(os.path.join("data", "icp"))
-        with open(os.path.join(pasta, "icp_v162_formulas.json"), encoding="utf-8") as a:
-            _MODELO = json.load(a)
-    return _MODELO
+_MODELOS = {}
+
+
+def carregar_modelo(versao=None):
+    """Modelo de fórmulas da versão (TASK-339). `_MODELO` (os testes usam) substitui o modelo de qualquer versão."""
+    if _MODELO is not None:
+        return _MODELO
+    from services import icp_versao
+    versao = versao or icp_versao.atual()
+    if versao not in _MODELOS:
+        with open(icp_versao.arquivo(versao, "_formulas"), encoding="utf-8") as a:
+            _MODELOS[versao] = json.load(a)
+    return _MODELOS[versao]
 
 
 def _faixa(texto):
@@ -49,9 +55,9 @@ def _vazio(v):
 
 
 class ICPSimulada:
-    def __init__(self, conteudo, modelo=None):
-        self.ed = XlsbEditor(conteudo)
-        self.modelo = modelo or carregar_modelo()
+    def __init__(self, conteudo, modelo=None, versao=None, ed=None):
+        self.ed = ed or XlsbEditor(conteudo)
+        self.modelo = modelo or carregar_modelo(versao)
         self.livro = Livro(self.modelo["formulas"], self._fonte, dict(self.modelo.get("ultimas", {})))
         self.avisos = []
         self.passos = []
