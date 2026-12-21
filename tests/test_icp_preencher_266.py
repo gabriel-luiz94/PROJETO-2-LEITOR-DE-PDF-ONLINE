@@ -345,14 +345,16 @@ def test_altura_do_poste_ambigua():
     assert [icp_mapa.altura_do_poste(n) for n in ("11300D", "12600D", "111000R", "75150F", "101500D")] == [11, 12, 11, 7.5, 10]
 
 
-def test_modelo_da_icp_v162():
-    """O modelo extraído da ICP real cobre o que as macros usam e todas as fórmulas são entendidas pelo calculador."""
+@pytest.mark.parametrize("versao,fim_desat3", [("1.62", 97), ("1.63", 106)])
+def test_modelo_da_icp(versao, fim_desat3):
+    """O modelo extraído de cada ICP real cobre o que as macros usam e todas as fórmulas são entendidas pelo calculador (TASK-339: uma por versão)."""
     from services.icp_formula import NaoSuportado, analisar
     from services.icp_macros import carregar_modelo
     import services.icp_macros as im
     im._MODELO = None
-    m = carregar_modelo()
-    assert m["filtros"] == {"Mat_Base_2": {"cabecalho": 3, "fim": 2069}, "DESAT3": {"cabecalho": 1, "fim": 97}}
+    m = carregar_modelo(versao)
+    assert m["versao"] == "ICP V" + versao
+    assert m["filtros"] == {"Mat_Base_2": {"cabecalho": 3, "fim": 2069}, "DESAT3": {"cabecalho": 1, "fim": fim_desat3}}
     assert len(m["limpar_tudo"]) == 175 and ["DESAT2", "B2:F100"] in m["limpar_tudo"] and m["limpar_tudo"][-1] == ["10.", "C:G"]
     ruins = []
     for aba, fs in m["formulas"].items():
@@ -362,7 +364,6 @@ def test_modelo_da_icp_v162():
             except NaoSuportado:
                 ruins.append(f"{aba}!{ref}")
     assert ruins == []
-    im._MODELO = None
 
 
 # ── rota ──

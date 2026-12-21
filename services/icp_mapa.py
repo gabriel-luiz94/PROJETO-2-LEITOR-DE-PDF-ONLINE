@@ -6,7 +6,7 @@ para o ODD, a linha da lista de desativação (DESAT2: tipo, categoria, item, qu
 
 O bloco certo é achado pelos CÓDIGOS (o ativo e o bloco que têm mais códigos em comum), não pelo nome: os nomes da base e as abas da ICP não batem
 sempre (N1 com poste circular é a aba "N1 R"). Cabos usam a tabela data/icp/icp_cabos.json (todos os blocos de cabo nu têm os mesmos serviços).
-Dados da ICP: data/icp/icp_v162.json (gerado por scripts/extrair_icp.py).
+Dados da ICP: data/icp/icp_vXYZ.json, um por versão (gerados por scripts/extrair_icp.py; a versão vem de services/icp_versao).
 """
 import json
 import os
@@ -15,26 +15,28 @@ from statistics import median
 
 import config
 
-_DADOS = None
+_DADOS = {}                                                               # versão → mapa (TASK-339)
 _TOL = 0.005
 AUTOMATICOS = ("SDETU",)                                                 # códigos que a ICP calcula fora dos blocos (distribuição de postes, transporte)
 TIPO_DO_FILTRO = {"1": "POSTE", "2": "CONDUTOR", "3": "ESTRUTURA", "4": "ESTRUTURA", "5": "EQUIPAMENTO", "6": "EQUIPAMENTO", "7": "EQUIPAMENTO"}
 
 
-def carregar():
-    global _DADOS
-    if _DADOS is None:
-        pasta = config._get_resource_path(os.path.join("data", "icp"))
-        with open(os.path.join(pasta, "icp_v162.json"), encoding="utf-8") as a:
+def carregar(versao=None):
+    """Mapa da ICP da versão pedida (TASK-339: a do arquivo que está sendo preenchido — services/icp_versao.usar —, senão a atual)."""
+    from services import icp_versao
+    versao = versao or icp_versao.atual()
+    if versao not in _DADOS:
+        with open(icp_versao.arquivo(versao), encoding="utf-8") as a:
             dados = json.load(a)
+        pasta = config._get_resource_path(os.path.join("data", "icp"))
         with open(os.path.join(pasta, "icp_cabos.json"), encoding="utf-8") as a:
             dados["cabos"] = json.load(a)["cabos"]
         for b in dados["blocos"]:
             b["_cods"] = {_norm(i["cod"]): ("M" if i["mdo"] == "M" else "N") for i in b["itens"]}
         for x in dados["desat"]:
             x["_cods"] = {_norm(i["cod"]): ("M" if i["mdo"] == "M" else "N") for i in x["itens"]}
-        _DADOS = dados
-    return _DADOS
+        _DADOS[versao] = dados
+    return _DADOS[versao]
 
 
 def _norm(cod) -> str:

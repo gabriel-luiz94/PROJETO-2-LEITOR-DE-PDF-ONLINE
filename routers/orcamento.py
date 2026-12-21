@@ -440,9 +440,11 @@ async def exportar_icp(request: Request, formato: str = ""):
     try:
         from routers.vinculacao_config import nomes_relatorio_do_projeto, postes_do_projeto as _postes
         tabelas = pedido.get("tabelas") if isinstance(pedido.get("tabelas"), dict) else None
-        relatorio = gerar_relatorio_xlsx(corpo.get("odi", []), corpo.get("odd", []), corpo.get("cabecalho"), calculo, _perfil_do_corpo(corpo),
-                                         tabelas=tabelas, convencao_postes=_postes(proj_conv), base=base_usuario,
-                                         projeto=proj_conv or "", nomes=nomes_relatorio_do_projeto(proj_conv), mudancas_icp=r.get("mudancas") or [])
+        from services import icp_versao
+        with icp_versao.usar(r["resumo"].get("versao_icp")):           # TASK-339: a aba ODD do relatório usa o mapa da mesma versão da ICP
+            relatorio = gerar_relatorio_xlsx(corpo.get("odi", []), corpo.get("odd", []), corpo.get("cabecalho"), calculo, _perfil_do_corpo(corpo),
+                                             tabelas=tabelas, convencao_postes=_postes(proj_conv), base=base_usuario,
+                                             projeto=proj_conv or "", nomes=nomes_relatorio_do_projeto(proj_conv), mudancas_icp=r.get("mudancas") or [])
     except ErroExportacao as e:
         raise HTTPException(status_code=400, detail=str(e))
     headers = {
