@@ -39,6 +39,8 @@ def test_semelhanca_nao_liga_bloco_com_material_travado_que_o_ativo_nao_tem():
 
 
 def test_odd_nome_e_servico():
+    from services import icp_versao
     for ativo, item in (("B1BT", "B1BT"), ("B2BT", "B2BT"), ("B4BT", "B4BT"), ("B1MT", "B1MT"), ("B3_2", "N3")):
-        ls = icp_mapa.mapear_odd([_ent(ativo, "R")])["linhas"]
+        with icp_versao.usar("1.62"):                                   # TASK-339: entidades gravadas com as sucatas da época da V1.62
+            ls = icp_mapa.mapear_odd([_ent(ativo, "R")])["linhas"]
         assert [l["item"] for l in ls] == [item], ativo

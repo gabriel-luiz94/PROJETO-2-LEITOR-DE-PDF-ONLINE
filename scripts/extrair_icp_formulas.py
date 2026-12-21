@@ -21,7 +21,15 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from scripts.extrair_icp import _abrir                                      # noqa: E402
 from services.icp_formula import NaoSuportado, analisar, col_letras, referencias  # noqa: E402
 
-SAIDA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "icp", "icp_v162_formulas.json")
+PASTA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "icp")
+VERSAO = "1.62"                                                             # TASK-339: 2º argumento = versão da ICP (ex.: 1.63)
+
+
+def _saida(versao):
+    return os.path.join(PASTA, f"icp_v{versao.replace('.', '')}_formulas.json")
+
+
+SAIDA = _saida(VERSAO)
 RAIZES = [("XXX", "A1:B6000"), ("Mat_Base_2", "A1:E2700"), ("DESAT3", "A1:E200"),
           ("DASHBORD", "E4"), ("DASHBORD", "H4"), ("DASHBORD", "B7:H7"), ("DASHBORD", "B10:D10"), ("DASHBORD", "L7"), ("DASHBORD", "M4")]
 CORRECOES = {"TAB-DESAT": ("#NAME?", "$M$1:$P$400")}                        # nome definido que o LibreOffice não importa do .xlsb (ver icp_orcar)
@@ -72,8 +80,11 @@ def _limpar_tudo(caminho):
 
 
 def main():
+    global VERSAO, SAIDA
     if len(sys.argv) < 2:
         sys.exit(__doc__)
+    if len(sys.argv) > 2:                                                     # TASK-339: python scripts/... ICP.xlsb 1.63
+        VERSAO, SAIDA = sys.argv[2], _saida(sys.argv[2])
     caminho = sys.argv[1]
     proc, doc = _abrir(caminho)
     try:
@@ -153,7 +164,7 @@ def main():
             if t == 161:                                                     # BrtBeginAFilter: linhas e colunas (0-based) do filtro
                 r1, r2, c1, c2 = struct.unpack_from("<IIII", p, 0)
                 filtros[nome] = {"cabecalho": r1 + 1, "fim": r2 + 1}
-    dados = {"versao": "ICP V1.62", "formulas": modelo, "ultimas": {k: v for k, v in ultimas.items() if k in modelo or k in cache},
+    dados = {"versao": "ICP V" + VERSAO, "formulas": modelo, "ultimas": {k: v for k, v in ultimas.items() if k in modelo or k in cache},
              "filtros": filtros, "limpar_tudo": _limpar_tudo(caminho), "nao_suportadas": nao}
     with open(SAIDA, "w", encoding="utf-8") as arq:
         json.dump(dados, arq, ensure_ascii=False, separators=(",", ":"))

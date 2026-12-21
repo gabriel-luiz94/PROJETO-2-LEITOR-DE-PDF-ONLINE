@@ -20,5 +20,10 @@ def test_cabo_sem_item_proprio_na_desat_nao_usa_a_metragem():
     e = {"ativo": "W02", "texto": "W02", "qtd": 300.0, "fases": 3, "comprimento": 100.0, "operacao": "R", "origem": "CABOS", "params": {},
          "filtro": "2.CONDUTOR", "itens": [{"codigo": "7912007", "mdo": "MATERIAL", "operacao": "R", "qtd": 32.46},
                                            {"codigo": "SDEMU1401RD", "mdo": "MAO-DE-OBRA", "operacao": "R", "qtd": 32.46}]}
+    from services import icp_versao
+    with icp_versao.usar("1.62"):                                       # TASK-339: 7912007 é a sucata da V1.62
+        linhas = icp_mapa.mapear_odd([e])["linhas"]
+    assert linhas and all(l["qtd"] < 1 for l in linhas)
+    e["itens"][0]["codigo"] = "7912010"                                 # na V1.63 a mesma sucata é 7912010
     linhas = icp_mapa.mapear_odd([e])["linhas"]
     assert linhas and all(l["qtd"] < 1 for l in linhas)

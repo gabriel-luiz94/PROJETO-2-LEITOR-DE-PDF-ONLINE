@@ -15,7 +15,15 @@ import sys
 import time
 import uuid
 
-SAIDA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "icp", "icp_v162.json")
+PASTA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "icp")
+VERSAO = "1.62"                                                             # TASK-339: 2º argumento = versão da ICP (ex.: 1.63)
+
+
+def _saida(versao):
+    return os.path.join(PASTA, f"icp_v{versao.replace('.', '')}.json")
+
+
+SAIDA = _saida(VERSAO)
 ABAS_IGNORADAS = {"OBSOLETOS"}
 
 
@@ -127,11 +135,14 @@ def _desat(doc):
 
 
 def main():
+    global VERSAO, SAIDA
     if len(sys.argv) < 2:
         sys.exit(__doc__)
+    if len(sys.argv) > 2:                                                     # TASK-339: python scripts/... ICP.xlsb 1.63
+        VERSAO, SAIDA = sys.argv[2], _saida(sys.argv[2])
     proc, doc = _abrir(sys.argv[1])
     try:
-        dados = {"versao": "ICP V1.62", "blocos": _blocos(doc), "desat": _desat(doc)}
+        dados = {"versao": "ICP V" + VERSAO, "blocos": _blocos(doc), "desat": _desat(doc)}
     finally:
         doc.close(True)
         proc.terminate()
