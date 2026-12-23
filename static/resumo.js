@@ -3609,7 +3609,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function _ativosPedidosDaLinha(tipo, row, ctxBase) {
         if (!row || !String(row.ativo || '').trim()) return [];
         if (tipo === 'cabos') {
-            if (AnotacaoCabos.ehNotacao(row.ativo)) { const r = AnotacaoCabos.interpretar(row.ativo); return r.erros.length ? [] : r.itens.map(i => i.ativo); }
+            if (AnotacaoCabos.ehNotacao(row.ativo)) {
+                const r = AnotacaoCabos.interpretar(row.ativo);
+                // «3XS04-13,8KV» sem o comprimento ainda diz QUAL ativo é: confere na base (vermelho se não existe). Outro erro de notação não adivinha ativo.
+                const soFaltaComprimento = r.erros.length > 0 && r.erros.every(e => /^falta o comprimento/i.test(String(e)));
+                return r.erros.length && !soFaltaComprimento ? [] : r.itens.map(i => i.ativo);
+            }
             const p = _prefixoCaboVinculo(row.ativo);
             return p ? [p] : [];
         }

@@ -11,6 +11,10 @@
 ## 14/12/2026 — TASK-324: obra aberta no Resumo ↔ agente
 - Resumo (desktop) publica o que está na tela em `/api/tela/obra` a cada 2 s; o agente usa a obra `tela` (`ver_obra_aberta`) e suas alterações viram pendentes que a tela aplica (Ctrl+Z). Não grava a obra salva.
 
+## 2026-12-23 — Cabo sem comprimento que não existe na base também fica vermelho
+
+`_ativosPedidosDaLinha` (Resumo) descartava a linha de Cabos quando a notação tinha erro; «3XS04-13,8KV» (sem «NN m») dá o erro «falta o comprimento», mas já diz qual ativo é (S04). Agora, se o único erro é a falta do comprimento, o ativo é conferido na base (vermelho + balão «ATIVO NÃO EXISTE NA BASE»). Outros erros de notação continuam sem chutar ativo.
+
 ## 2026-12-23 — Vermelho escuro falso («sem fator I») no Resumo: a base guarda o ATIVO só na 1ª linha
 
 `AtivoNaBase.instalacaoPorNome` (TASK-335) só via as linhas com o ATIVO preenchido. Na base real a declaração (nome + apelidos, fatores 0) vem sozinha e os itens ficam abaixo com ATIVO em branco e o mesmo COMPONENTE; o ativo (ex.: S04, PB35 em Pernambuco) aparecia vermelho escuro mesmo gerando o orçamento. Agora a linha em branco herda o ativo de cima e os itens também valem pelo COMPONENTE, como o cálculo. Ativo que só retira continua marcado.
