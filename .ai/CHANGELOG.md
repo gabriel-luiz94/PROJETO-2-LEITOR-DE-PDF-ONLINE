@@ -11,6 +11,10 @@
 ## 14/12/2026 — TASK-324: obra aberta no Resumo ↔ agente
 - Resumo (desktop) publica o que está na tela em `/api/tela/obra` a cada 2 s; o agente usa a obra `tela` (`ver_obra_aberta`) e suas alterações viram pendentes que a tela aplica (Ctrl+Z). Não grava a obra salva.
 
+## 2026-12-23 — Vermelho escuro falso («sem fator I») no Resumo: a base guarda o ATIVO só na 1ª linha
+
+`AtivoNaBase.instalacaoPorNome` (TASK-335) só via as linhas com o ATIVO preenchido. Na base real a declaração (nome + apelidos, fatores 0) vem sozinha e os itens ficam abaixo com ATIVO em branco e o mesmo COMPONENTE; o ativo (ex.: S04, PB35 em Pernambuco) aparecia vermelho escuro mesmo gerando o orçamento. Agora a linha em branco herda o ativo de cima e os itens também valem pelo COMPONENTE, como o cálculo. Ativo que só retira continua marcado.
+
 ## 2026-12-14 — Agente MCP lê DWG/DXF pelo plugin do nanoCAD (TASK-323)
 
 - Fila `plugin_pedidos` (`services/pedidos_plugin.py`); rotas `GET /api/plugin/pedidos` (o plugin pega o próximo pedido do usuário; marca o plugin como conectado) e `POST /api/plugin/pedidos/{id}/resultado` (envelope `.obra` → obra nova do usuário, via `obras_arquivo.validar_importacao`; F congelado).

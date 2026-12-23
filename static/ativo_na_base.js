@@ -44,22 +44,31 @@
     }
 
     /** TASK-335: nomes (MAIÚSCULAS; ativos e apelidos) que a base CADASTRA para o projeto/origem, e se cada um tem alguma linha de INSTALAÇÃO
-     *  (fator I ≠ 0, fórmula I ou chamada composta «:=»). Map nome → true/false. */
+     *  (fator I ≠ 0, fórmula I ou chamada composta «:=»). Map nome → true/false. Linha com ATIVO em branco herda o ativo de cima e os itens do ativo
+     *  também valem pelo COMPONENTE (como o cálculo no servidor): declaração com fatores zerados + itens abaixo NÃO é «sem instalação». */
     function instalacaoPorNome(base, projeto, origem) {
-        const proj = up(projeto), org = up(origem), porBase = new Map(), apel = new Map();
+        const proj = up(projeto), org = up(origem), porBase = new Map(), apel = new Map(), compDe = new Map(), compTemI = new Map();
+        let celAtual = '';                                           // a base guarda o ATIVO só na 1ª linha: linha com ATIVO em branco herda o ativo de cima (como publicar_ativo/rascunho_ativo)
         (base || []).forEach(r => {
-            if (!r || !valeNoProjeto(r, proj)) return;
+            if (!r) return;
+            const propria = String(r.ativo || '').trim();
+            if (propria) celAtual = propria;
+            if (!valeNoProjeto(r, proj)) return;
             const ro = up(r.origem);
             if (ro && ro !== org) return;
-            const cel = String(r.ativo || '').trim();
+            const cel = propria || celAtual;
             if (!cel) return;
             const a = AP.analisarCelulaBase(cel);
+            const comp = up(r.componente);
+            const temI = (!a.erro && a.tipo === 'composto') || cel.indexOf(':=') >= 0 || (Number(r.fator_i) || 0) !== 0 || String(r.formula_i || '').trim() !== '';
+            if (comp && temI) compTemI.set(comp, true);              // o cálculo acha os itens pelo COMPONENTE, qualquer que seja o ATIVO escrito na linha
             if (a.erro || !a.base) return;
             const nome = up(a.base);
             (a.apelidos || []).forEach(x => apel.set(up(x), nome));
-            const temI = a.tipo === 'composto' || cel.indexOf(':=') >= 0 || (Number(r.fator_i) || 0) !== 0 || String(r.formula_i || '').trim() !== '';
+            if (comp && !compDe.has(nome)) compDe.set(nome, comp);
             porBase.set(nome, (porBase.get(nome) || false) || temI);
         });
+        compDe.forEach((comp, nome) => { if (!porBase.get(nome) && compTemI.get(comp)) porBase.set(nome, true); });
         apel.forEach((b, x) => { if (!porBase.has(x) && porBase.has(b)) porBase.set(x, porBase.get(b)); });
         return porBase;
     }
