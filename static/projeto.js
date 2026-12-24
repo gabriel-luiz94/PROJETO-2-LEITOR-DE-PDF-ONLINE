@@ -241,9 +241,13 @@
     /** TASK-338: o nome do projeto (como está no .obra) vai para a barra de título da janela; no default, «Sem título». */
     function atualizarTitulo() {
         const e = estado(), nome = e ? e.nome : 'Sem título';
-        if (nome === tituloAtual) return;
+        if (nome === tituloAtual && (!doc.getElementById('titulo-projeto') || doc.getElementById('titulo-projeto').textContent === nome)) return;
         tituloAtual = nome;
         try { doc.title = nome + ' — OrçaCore'; } catch (x) { /* sem título */ }
+        try {                                                          // o nome vai CENTRALIZADO no topo da página (a barra nativa da janela fica à esquerda e não dá para centrar)
+            const el = doc.getElementById('titulo-projeto');
+            if (el) { el.textContent = nome; el.classList.toggle('sem-titulo', !e); el.title = e && e.caminho ? e.caminho : 'Projeto default (não salvo): use Arquivo › Salvar como'; }
+        } catch (x) { /* página sem o elemento */ }
         const p = ponte();
         try { if (p && p.janela_titulo) p.janela_titulo(e ? nome : ''); } catch (x) { /* janela antiga, sem o método */ }
     }

@@ -6,6 +6,9 @@ body { display: block; overflow: hidden; }
 
 .app-shell { display: flex; flex-direction: column; height: 100vh; width: 100%; min-width: 0; }
 
+/* ── Nome do projeto, centralizado acima da barra de título ── */
+.titulo-projeto { flex: none; text-align: center; padding: 3px 140px; font-size: 0.78rem; font-weight: 600; letter-spacing: .01em; color: #c9d1d9; background: #0d1117; border-bottom: 1px solid #21262d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; }
+.titulo-projeto.sem-titulo { color: #8b949e; font-weight: 500; }
 /* ── Barra de título ── */
 .titlebar {
     display: flex; align-items: center; gap: 5px; flex: none; padding: 6px 10px; min-height: 46px;
@@ -186,7 +189,7 @@ body { display: block; overflow: hidden; }
 @media print {
     body { overflow: visible; }
     .app-shell { height: auto; }
-    .titlebar, .barra-modais, .ctlbar, .painel { display: none !important; }
+    .titlebar, .titulo-projeto, .barra-modais, .ctlbar, .painel { display: none !important; }
     .tables-row .table-wrap { overflow: visible; }
 }
 

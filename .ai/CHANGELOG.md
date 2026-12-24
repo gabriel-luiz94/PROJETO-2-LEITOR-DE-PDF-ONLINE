@@ -11,6 +11,10 @@
 ## 14/12/2026 — TASK-324: obra aberta no Resumo ↔ agente
 - Resumo (desktop) publica o que está na tela em `/api/tela/obra` a cada 2 s; o agente usa a obra `tela` (`ver_obra_aberta`) e suas alterações viram pendentes que a tela aplica (Ctrl+Z). Não grava a obra salva.
 
+## 2026-12-24 — Nome do projeto centralizado no topo do Resumo
+
+O nome do projeto aberto (ou «Sem título») sai da barra nativa da janela (alinhada à esquerda pelo Windows) e vai centralizado numa faixa acima da barra do Resumo (`#titulo-projeto`, atualizado por `projeto.js`); a barra nativa passa a levar só «OrçaCore vX» (`janela_titulo`).
+
 ## 2026-12-23 — Cabo sem comprimento que não existe na base também fica vermelho
 
 `_ativosPedidosDaLinha` (Resumo) descartava a linha de Cabos quando a notação tinha erro; «3XS04-13,8KV» (sem «NN m») dá o erro «falta o comprimento», mas já diz qual ativo é (S04). Agora, se o único erro é a falta do comprimento, o ativo é conferido na base (vermelho + balão «ATIVO NÃO EXISTE NA BASE»). Outros erros de notação continuam sem chutar ativo.
