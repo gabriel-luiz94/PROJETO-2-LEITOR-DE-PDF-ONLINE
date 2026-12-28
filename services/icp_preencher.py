@@ -144,8 +144,8 @@ def _ajustar(orcado, lista_icp, rotulo, registro=None, ativos=None, motivos=None
         alvo = round(orcado[cod]["qtd"] - (reservado or {}).get(cod, 0.0), 6)   # TASK-281: a parte do religador vai à parte, como avulso
         if alvo <= 1e-9:
             removidos += 1
-            avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}; o orçamento só tem este item na obra de religador (avulso): linha apagada")
-            reg("linha apagada", cod, l[4], q, 0.0, "removido — entra como adicionado (obra de religador)", l[0], l[3])
+            avisos.append(f"{rotulo}: {cod} — a ICP gerou {_n(q)}; o orçamento só tem este item na obra de religador/regulador (avulso): linha apagada")
+            reg("linha apagada", cod, l[4], q, 0.0, "removido — entra como adicionado (obra de religador/regulador)", l[0], l[3])
             continue
         if abs(alvo - q) > 1e-6:
             ajustados += 1

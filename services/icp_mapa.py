@@ -281,15 +281,19 @@ def _cabo_odi(e):
 
 
 SO_AVULSO = {"B4MT_RL", "RL", "RL_REAP"}                               # TASK-281: obra de religador vai inteira como avulso (pedido do usuário)
+SO_AVULSO_REGULADOR = {"REGULADOR", "RT", "REGULADOR_REAP", "RT_REAP"}     # TASK-344: a ICP não tem aba de regulador — idem
 
 
 def so_avulso(e):
     """Motivo, se a entidade vai INTEIRA como avulso na ICP (sem bloco, sem DESAT2); senão None.
-    Religador: B4MT_RL, RL (e RL_REAP), para-raio do religador (PARA_RAIO tipo=RL) e aterramento do religador (ATRINT_EQ/ATREXT_EQ tipo=RL…)."""
+    Religador: B4MT_RL, RL (e RL_REAP), para-raio do religador (PARA_RAIO tipo=RL) e aterramento do religador (ATRINT_EQ/ATREXT_EQ tipo=RL…).
+    Regulador de tensão: REGULADOR/RT e REGULADOR_REAP/RT_REAP (TASK-344) — sem isso o mapa o encaixava em outra aba (CE-4 CF R)."""
     a = str(e.get("ativo") or "").strip().upper()
     tipo = str((e.get("params") or {}).get("TIPO") or "").strip().upper()
     if a in SO_AVULSO or (a in ("PARA_RAIO", "PARA_RAIO_REAP") and tipo == "RL") or (a in ("ATRINT_EQ", "ATREXT_EQ") and tipo.startswith("RL")):
         return "obra de religador: lançado integralmente como avulso"
+    if a in SO_AVULSO_REGULADOR:
+        return "obra de regulador: lançado integralmente como avulso"
     return None
 
 
