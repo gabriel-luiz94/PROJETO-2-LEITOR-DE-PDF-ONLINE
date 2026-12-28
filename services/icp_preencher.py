@@ -25,7 +25,7 @@ import unicodedata
 from services.icp_encaixe import encaixar_odd, encaixar_odi
 from services.icp_formula import VAZIO, ErroExcel
 from services.icp_macros import ICPSimulada
-from services.icp_mapa import mapear_odd, mapear_odi
+from services.icp_mapa import escolher_poste_da_aba, mapear_odd, mapear_odi
 from services import icp_versao
 from services.icp_titulo import ler_titulo
 from services.icp_xlsb import XlsbEditor
@@ -246,6 +246,44 @@ def _diferencas(orcado, lista_icp, rotulo, ativos):
     return difs
 
 
+_D4 = re.compile(r'\$?D\$?4\s*=\s*"([^"]+)"')
+
+
+def opcoes_de_poste(modelo, aba):
+    """Opções do "DEFINIR POSTE" (D4) que as fórmulas da aba testam (TASK-343) e a classe de cada uma: opções testadas sempre juntas
+    (ex.: OR(D4="1000/12";D4="1500/12")) dão a mesma fixação. Aba sem esse campo: {}."""
+    formulas = (modelo.get("formulas") or {}).get(aba) or {}
+    classes = {}
+    for ref, f in formulas.items():
+        achadas = _D4.findall(str(f))
+        if not achadas:
+            continue
+        for cond in re.split(r"IF\(", str(f)):                              # cada IF: as opções que ele testa juntas
+            juntas = tuple(sorted(set(_D4.findall(cond))))
+            for o in juntas:
+                classes.setdefault(o, set()).add((ref, juntas))
+    return {o: frozenset(c) for o, c in classes.items()}
+
+
+def _escolher_postes(icp, modelo, blocos):
+    """Escreve o D4 das abas de estrutura em poste circular pelo poste das estruturas (TASK-343). Devolve os avisos."""
+    avisos, por_aba = [], {}
+    for b in blocos:
+        if b.get("postes"):
+            pa = por_aba.setdefault(b["aba"], {})
+            for p, q in b["postes"].items():
+                pa[p] = pa.get(p, 0.0) + q
+    for aba, postes in sorted(por_aba.items()):
+        classes = opcoes_de_poste(modelo, aba)
+        if not classes:
+            continue
+        opcao, av = escolher_poste_da_aba(postes, sorted(classes), classe=lambda o: classes.get(o))
+        avisos += [f"{aba}: {x}" for x in av]
+        if opcao and icp.escrever(aba, "D4", opcao):
+            avisos.append(f"{aba}: poste da estrutura definido como {opcao} (D4), pelo poste {', '.join(sorted(postes))}")
+    return avisos
+
+
 def _local(ed, cab):
     """Valor para DASHBORD!C4: o bairro (do município da obra) na lista MUNICÍPIO_UTD, senão o município como local."""
     bairros = ed.coluna("MUNICÍPIO_UTD", "A", 2)
@@ -345,6 +383,7 @@ def _preencher(ed, conteudo, versao, entidades, odi, odd, cabecalho, salvar):
     # 4. componentes
     m_odi = mapear_odi(entidades or [], com_parametros=False)
     blocos = 0
+    avisos += _escolher_postes(icp, icp.modelo, [b for b in m_odi["blocos"] if b["aba"] in ed.abas])
     for b in m_odi["blocos"]:
         if b["aba"] not in ed.abas:
             avisos.append(f"aba '{b['aba']}' não existe nesta ICP: os itens do bloco {b['titulo']} vão como avulsos")

@@ -391,10 +391,16 @@ def mapear_odi(entidades, com_parametros=True) -> dict:
             ref = (b["aba"], b["l"])
             acc = blocos.setdefault(ref, {"aba": b["aba"], "titulo": b["titulo"], "bloco": b, "celulas": {}, "totais": {}, "ativos": set(), "cabo": m["cabo"]})
             acc["celulas"][m["linha"]] = acc["celulas"].get(m["linha"], 0.0) + m["valor"]
+            poste_e = str((e.get("params") or {}).get("POSTE") or "").strip().upper()
+            if poste_e and not m.get("cabo"):                                     # TASK-343: o poste escolhe a fixação nas abas com "DEFINIR POSTE"
+                pp_ = acc.setdefault("postes", {})
+                pp_[poste_e] = pp_.get(poste_e, 0.0) + (m["valor"] or 0.0)
             for ref_x, v_x in (m.get("extras") or {}).items():                # TASK-288: entradas do bloco (tipo de arame, nº de fios da cerca)
                 ex = acc.setdefault("extras", {})
                 if ref_x in ex and ex[ref_x] != v_x:
                     g["obs"].add(f"{b['aba']}: cercas com {ref_x} diferente no mesmo bloco; a ICP usa {ex[ref_x]} (o resto é corrigido na lista)")
+                    acc.setdefault("avisos_extra", set()).add(                 # TASK-343: aparece também nos avisos do preenchimento
+                        f"cercas com {ref_x} diferente na mesma aba ({ex[ref_x]} e {v_x}): a aba só aceita um valor e a ICP calcula todas com {ex[ref_x]}")
                     continue
                 ex[ref_x] = v_x
             acc["ativos"].add(e.get("texto") or e["ativo"])
@@ -461,8 +467,9 @@ def _ajustes(acc) -> dict:
         else:
             avulsos.append({"codigo": c, "mdo": m, "qtd": round(q, 4)})
     gerados = {c: round(q, 6) for c, (m, q) in tot.items() if c in codigos_bloco and q}                # TASK-266: o que a ICP gera por este bloco (preenchimento da ICP)
+    avisos += sorted(acc.get("avisos_extra") or ())
     return {"aba": acc["aba"], "titulo": acc["titulo"], "l": b["l"], "cabo": acc["cabo"], "celulas": celulas, "ajustes": ajustes, "avisos": avisos, "avulsos": avulsos,
-            "ativos": sorted(acc["ativos"]), "gerados": gerados}
+            "ativos": sorted(acc["ativos"]), "gerados": gerados, "postes": dict(acc.get("postes") or {})}
 
 
 # ───────────────────────────── ODD ─────────────────────────────
@@ -484,6 +491,74 @@ def altura_do_poste(nome):
             if 5 <= h <= 30:                                               # TASK-266: 11300D = 11 m / 300 daN (não 1 m / 1300 daN)
                 return h
     return None
+
+
+def esforco_do_poste(nome):
+    """(altura, esforço daN, tipo) pelo nome do poste da base: 111000R → (11, 1000, "R"), 11600FV → (11, 600, "FV"). None se não for poste."""
+    m = re.match(r"^(\d+)([A-Z]+)$", str(nome or "").strip().upper())
+    h = altura_do_poste(nome)
+    if not m or h is None:
+        return None
+    num = m.group(1)
+    alt = str(int(h * 10)) if h != int(h) else str(int(h))
+    return h, int(num[len(alt):]), m.group(2)
+
+
+def _opcao(texto):
+    """"1000/12" → (1000, 12, "", nota); "400/11FV" → (400, 11, "FV", nota); "20000/12" (erro de digitação da N3+CFU R) → esforço 2000, com nota."""
+    m = re.fullmatch(r"(\d+)/(\d+)([A-Z]*)", str(texto or "").strip().upper())
+    if not m:
+        return None
+    esf, nota = int(m.group(1)), ""
+    if str(esf) not in _ESFORCOS and str(esf // 10) in _ESFORCOS and esf % 10 == 0:
+        nota = f"as fórmulas da ICP usam \"{texto}\" para o poste de {esf // 10}"
+        esf //= 10
+    return esf, int(m.group(2)), m.group(3), nota
+
+
+def opcao_do_poste(poste, opcoes):
+    """Opção do "DEFINIR POSTE" (D4) das abas de estrutura em poste circular para um poste da base (TASK-343).
+    A opção decide só a fixação (cintas e parafusos): vale a do mesmo esforço; sem ela, a menor de esforço maior (ou a maior de todas).
+    Poste de fibra modular (FV) usa as opções FV se a aba tiver. Devolve (opção, nota) ou (None, motivo)."""
+    p = esforco_do_poste(poste)
+    if p is None:
+        return None, f"{poste}: nome de poste não reconhecido"
+    h, esf, tipo = p
+    ops = [(o, _opcao(o)) for o in opcoes]
+    ops = [(o, x) for o, x in ops if x]
+    fv = [(o, x) for o, x in ops if x[2] == "FV"]
+    familia = fv if (tipo == "FV" and fv) else [(o, x) for o, x in ops if x[2] != "FV"]
+    if not familia:
+        return None, f"{poste}: a aba não tem opção de poste para ele"
+    exatos = sorted((o for o, x in familia if x[0] == esf), key=lambda o: abs(_opcao(o)[1] - h))
+    if exatos:
+        o = exatos[0]
+        return o, _opcao(o)[3]
+    maiores = sorted(((x[0], o) for o, x in familia if x[0] > esf))
+    o = maiores[0][1] if maiores else max(familia, key=lambda t: t[1][0])[0]
+    return o, f"{poste}: a aba não tem opção de {esf} daN, foi usada {o}" + (f" ({_opcao(o)[3]})" if _opcao(o)[3] else "")
+
+
+def escolher_poste_da_aba(postes, opcoes, classe=None):
+    """Uma opção para a aba inteira (a ICP só aceita uma): a de mais estruturas. Devolve (opção, avisos).
+    `classe(opção)`: opções com a mesma classe dão a mesma fixação (ex.: 1000/12 e 1500/12) e não geram aviso de mistura."""
+    votos, avisos, notas = {}, [], set()
+    for poste, q in sorted(postes.items()):
+        o, nota = opcao_do_poste(poste, opcoes)
+        if nota:
+            notas.add(nota)
+        if o:
+            votos[o] = votos.get(o, 0.0) + (q or 1.0)
+    if not votos:
+        return None, sorted(notas)
+    escolhida = max(sorted(votos), key=lambda o: votos[o])
+    avisos += sorted(notas)
+    classe = classe or (lambda o: o)
+    if len({classe(o) for o in votos}) > 1:
+        outras = ", ".join(f"{o} ({_fmt(v)})" for o, v in sorted(votos.items()) if classe(o) != classe(escolhida))
+        avisos.append(f"estruturas em postes de esforços diferentes na mesma aba: a aba só aceita um poste e foi usado {escolhida} "
+                      f"({_fmt(votos[escolhida])}); {outras} saem com a fixação de {escolhida} na ICP — confira cintas e parafusos")
+    return escolhida, avisos
 
 
 def _cabe_na_altura(item, h) -> bool:
