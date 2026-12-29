@@ -131,7 +131,7 @@ def calcular_ramais_de_peca(textos: list) -> tuple:
 
 
 def linhas_ramais_de_peca(textos: list) -> list:
-    """Linhas a acrescentar em Outros (instalando e depois removendo), como o botão do modal."""
+    """No máximo duas linhas a acrescentar em Outros, uma I e uma R, com os ativos separados por espaço, como o botão do modal."""
     inst, rem, _avisos = calcular_ramais_de_peca(textos)
-    return [{"entidade": "0", "operacao": op, "ativo": f"{int(q) if float(q).is_integer() else q}-{a}", "texto": "RAMAIS (GERADO)"}
-            for op, d in (("I", inst), ("R", rem)) for a, q in d.items()]
+    return [{"entidade": "0", "operacao": op, "texto": "RAMAIS (GERADO)", "ativo": " ".join(f"{int(q) if float(q).is_integer() else q}-{a}" for a, q in d.items())}
+            for op, d in (("I", inst), ("R", rem)) if d]

@@ -7206,14 +7206,16 @@ document.addEventListener('DOMContentLoaded', () => {
         contexto: () => _ctxOutros(),
         ramais: () => (window._ramaisData = window._ramaisData || []),
         gerados: origem => tableStates.outros.data.filter(r => r && r.texto === origem).length,
-        /** itens = [{operacao, ativo, qtd}]; `substituir` tira antes as linhas geradas com a mesma origem. */
-        adicionar(itens, origem, substituir) {
+        /** grupos = [{origem, itens: [{operacao, ativo, qtd}]}], um por aba: cada um vira uma linha I e uma R. `substituir` tira antes as linhas geradas com a mesma origem. */
+        adicionar(grupos, substituir) {
+            const origens = new Set(grupos.map(g => g.origem));
+            const linhas = grupos.flatMap(g => window.ModaisObraDados.linhasDe(g.itens).map(l => ({ entidade: '0', operacao: l.operacao, ativo: l.ativo, texto: g.origem })));
             pushHistory();
-            if (substituir) tableStates.outros.data = tableStates.outros.data.filter(r => !(r && r.texto === origem));
-            itens.forEach(it => tableStates.outros.data.push({ entidade: '0', operacao: it.operacao, ativo: it.qtd + '-' + it.ativo, texto: origem }));
+            if (substituir) tableStates.outros.data = tableStates.outros.data.filter(r => !(r && origens.has(r.texto)));
+            linhas.forEach(l => tableStates.outros.data.push(l));
             finalizarEdicaoEmLote('outros');
             if (typeof updateCounters === 'function') updateCounters();
-            showToast(`${itens.length} linha(s) adicionadas em Outros. Ctrl+Z desfaz.`);
+            showToast(`${linhas.length} linha(s) adicionadas em Outros. Ctrl+Z desfaz.`);
         },
         aoMudar: () => atualizarBadgeRamais(),
         avisar: t => showToast(t)
