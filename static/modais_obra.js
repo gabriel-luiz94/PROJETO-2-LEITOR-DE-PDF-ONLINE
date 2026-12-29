@@ -5,10 +5,11 @@
  */
 (function (raiz) {
     'use strict';
-    const doc = raiz.document, D = raiz.ModaisObraDados;
+    const doc = raiz.document, D = raiz.ModaisObraDados, P = raiz.ModaisObraPre;
     if (!doc || !D) return;
     let host = null, tela = null, atual = '', aba = {}, refazResumo = () => {};
-    const estado = { grade: {}, ligacoes: [], corrosao: false };
+    const estado = { grade: {}, pre: {}, ligacoes: [], corrosao: false };          // pre = {chave: {v, de}}: o que o Pré-preencher colocou no modal Conexões
+    let avisosPre = [];
 
     const CSS = `
     .mo-caixa{background:#161b22;border:1px solid #30363d;border-radius:8px;color:#e6edf3;color-scheme:dark;width:min(960px,96vw);max-height:94vh;box-sizing:border-box;padding:18px 22px;display:flex;flex-direction:column;gap:12px;font-size:.87rem;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -37,6 +38,13 @@
     .mo-caixa input[type=text]:focus,.mo-caixa select:focus,.mo-caixa textarea:focus{outline:none;border-color:#58a6ff}
     .mo-caixa input.mo-n{width:58px;text-align:center;font-family:'JetBrains Mono',monospace}
     .mo-caixa input.mo-n.cheio{background:#1c2a3d;border-color:#58a6ff}
+    .mo-caixa input.mo-n.pre{background:#2d2612;border-color:#e3b341}
+    .mo-de{color:#e3b341;font-size:.75rem;margin-left:9px}
+    .mo-pre{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:9px 12px;font-size:.78rem;color:#9ba6b2;line-height:1.45;flex:none}
+    .mo-pre button{border:1px solid #e3b341;color:#e3b341;background:none;border-radius:6px;padding:7px 13px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+    .mo-pre button:hover{background:rgba(227,179,65,.12)}
+    .mo-pre span{flex:1;min-width:280px}
+    .mo-pre .mo-aviso{flex-basis:100%;max-height:72px;overflow:auto}
     .mo-caixa input.mo-n:disabled{opacity:.35}
     .mo-caixa input.mo-texto{width:100%;min-width:230px;font-family:'JetBrains Mono',monospace;background:transparent;border-color:transparent}
     .mo-caixa input.mo-texto:hover{border-color:#3d444d}
@@ -72,7 +80,7 @@
     }
     const opcoes = lista => lista.map(([v, n]) => el('option', { value: v, text: n }));
     const contexto = () => { try { return host ? host.contexto() : null; } catch (e) { return null; } };
-    const ativo = () => D.disponivel(contexto());
+    const ativo = () => D.disponivel(contexto(), host && host.projeto ? host.projeto() : '');
     const ramais = () => (host ? host.ramais() : []);
 
     /* ───────────── moldura ───────────── */
@@ -110,7 +118,29 @@
         tela.replaceChildren(el('div', { class: 'mo-caixa' + (larga ? ' larga' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'mo-titulo' }, filhos));
     }
 
+    /* ───────────── Pré-preencher pela obra (TASK-348, só no modal Conexões) ───────────── */
+    /** Preenche os campos vazios e atualiza os que ele mesmo tinha preenchido; o que a pessoa digitou fica como está. */
+    function prePreencher() {
+        const valores = estado.grade.conexoes = estado.grade.conexoes || {}, r = P.preencher(host.obra());
+        let n = 0, mantidos = 0;
+        Object.keys(estado.pre).forEach(k => { if (valores[k] === estado.pre[k].v) delete valores[k]; });
+        estado.pre = {};
+        Object.keys(r.valores).forEach(k => {
+            if (valores[k]) { mantidos++; return; }
+            valores[k] = r.valores[k]; estado.pre[k] = { v: r.valores[k], de: r.de[k] }; n++;
+        });
+        const ja = host.lancadas('CONEXÕES: ');
+        avisosPre = (ja ? [`Demais Ativos já tem ${ja} linha(s) deste modal: se adicionar de novo, as quantidades se somam`] : [])
+            .concat(mantidos ? [`${mantidos} campo(s) digitados por você foram mantidos`] : [], r.avisos);
+        host.avisar(n ? `${n} campo(s) preenchidos pela obra. Confira cada aba antes de adicionar.` : 'A obra não tem nada para preencher aqui.');
+        desenharGrade('conexoes');
+    }
+    const faixaPre = () => el('div', { class: 'mo-pre' }, [el('button', { type: 'button', text: 'Pré-preencher pela obra', onclick: prePreencher }),
+        el('span', { text: 'Preenche todas as abas com o que as estruturas, os cabos e os trafos da obra pedem. Em amarelo, o que veio da obra; em azul, o que você digitou.' }),
+        avisosPre.length ? el('div', { class: 'mo-aviso', role: 'status', text: avisosPre.join('. ') + '.' }) : null]);
+
     /* ───────────── grades: Conexões, Apoios, Linha viva ───────────── */
+    function esvaziar(id) { estado.grade[id] = {}; if (id === 'conexoes') { estado.pre = {}; avisosPre = []; } }
     function desenharGrade(id) {
         const g = D.GRADES[id], ctx = contexto(), valores = estado.grade[id] = estado.grade[id] || {}, lista = D.abasDe(id);
         if (lista.length && !lista.includes(aba[id])) aba[id] = lista[0];
@@ -119,25 +149,28 @@
             const grupos = D.gruposDaGrade(id, valores);
             if (!grupos.length) return;
             host.adicionar(grupos);
-            estado.grade[id] = {};
+            esvaziar(id);
             fechar();
         } });
         refazResumo = () => { const itens = D.somarGrade(id, valores); saida.mostrar(itens); add.disabled = !itens.length; };
         const tabela = s => {
+            const daObra = k => id === 'conexoes' && estado.pre[k] && valores[k] === estado.pre[k].v;
             const corpo = s.linhas.map((l, i) => {
                 const falta = l[2].some(t => D.geraDe(t).some(x => !D.existe(x.ativo, ctx)));
+                const de = el('span', { class: 'mo-de' }), origem = () => { de.textContent = l[2].map((g, j) => `${s.nome}/${i}/${j}`).filter(daObra).map(k => estado.pre[k].de).join(' · '); };
+                origem();
                 return el('tr', { class: falta ? 'mo-falta' : '' }, [
-                    el('td', {}, [l[0], el('span', { class: 'mo-at', text: l[1] + (falta ? ' · não existe na base' : '') })]),
+                    el('td', {}, [l[0], el('span', { class: 'mo-at', text: l[1] + (falta ? ' · não existe na base' : '') }), de]),
                     ...s.cols.map((c, j) => {
                         const gera = l[2][j], chave = `${s.nome}/${i}/${j}`;
                         if (!gera) return el('td', { class: 'mo-c' });
                         const semBase = D.geraDe(gera).some(x => !D.existe(x.ativo, ctx));
-                        const inp = el('input', { type: 'text', inputmode: 'decimal', class: 'mo-n' + (valores[chave] ? ' cheio' : ''), value: valores[chave] || '', disabled: semBase, 'aria-label': `${l[0]}, ${c}`, 'data-chave': chave, autocomplete: 'off' });
+                        const inp = el('input', { type: 'text', inputmode: 'decimal', class: 'mo-n' + (daObra(chave) ? ' pre' : valores[chave] ? ' cheio' : ''), value: valores[chave] || '', disabled: semBase, 'aria-label': `${l[0]}, ${c}`, 'data-chave': chave, autocomplete: 'off' });
                         inp.addEventListener('input', () => {
                             const v = inp.value.replace(/[^\d.,]/g, '');
                             if (v !== inp.value) inp.value = v;
                             if (v) valores[chave] = v; else delete valores[chave];
-                            inp.classList.toggle('cheio', !!v);
+                            inp.classList.toggle('pre', !!daObra(chave)); inp.classList.toggle('cheio', !!v && !daObra(chave)); origem();
                             refazResumo();
                         });
                         return el('td', { class: 'mo-c' }, inp);
@@ -156,8 +189,8 @@
             do tr = e.key === 'ArrowUp' ? tr.previousElementSibling : tr.nextElementSibling; while (tr && !(tr.children[col] && tr.children[col].querySelector('input:not(:disabled)')));
             if (tr) { const n = tr.children[col].querySelector('input'); n.focus(); n.select(); }
         });
-        montar(false, [topo(g.titulo, g.sub), lista.length ? abas(lista, aba[id], n => { aba[id] = n; desenharGrade(id); tela.querySelector('[aria-selected=true]').focus(); }) : null, corpo, saida.no,
-            el('div', { class: 'mo-pe' }, [el('button', { type: 'button', class: 'btn-secondary', text: 'Limpar', onclick: () => { estado.grade[id] = {}; desenharGrade(id); } }),
+        montar(false, [topo(g.titulo, g.sub), lista.length ? abas(lista, aba[id], n => { aba[id] = n; desenharGrade(id); tela.querySelector('[aria-selected=true]').focus(); }) : null, id === 'conexoes' && P && host.obra ? faixaPre() : null, corpo, saida.no,
+            el('div', { class: 'mo-pe' }, [el('button', { type: 'button', class: 'btn-secondary', text: 'Limpar', onclick: () => { esvaziar(id); desenharGrade(id); } }),
                 el('button', { type: 'button', class: 'btn-secondary', text: 'Cancelar', onclick: fechar }), add])]);
         refazResumo();
     }
@@ -288,9 +321,9 @@
 
     const copia = x => JSON.parse(JSON.stringify(x));
     raiz.ModaisObra = {
-        iniciar(h) { host = h; atualizar(); }, abrir, atualizar, fechar,
+        iniciar(h) { host = h; atualizar(); raiz.addEventListener('storage', e => { if (e.key === 'projeto_selecionado') atualizar(); }); raiz.addEventListener('focus', atualizar); }, abrir, atualizar, fechar,
         estado: () => copia(estado),
         preenchidos: () => Object.values(estado.grade).reduce((s, g) => s + Object.keys(g).length, 0) + estado.ligacoes.length,
-        restaurar(e) { const v = copia(e || {}); estado.grade = v.grade || {}; estado.ligacoes = v.ligacoes || []; estado.corrosao = !!v.corrosao; if (tela && !tela.classList.contains('hidden') && atual) abrir(atual); }
+        restaurar(e) { const v = copia(e || {}); estado.grade = v.grade || {}; estado.pre = v.pre || {}; avisosPre = []; estado.ligacoes = v.ligacoes || []; estado.corrosao = !!v.corrosao; if (tela && !tela.classList.contains('hidden') && atual) abrir(atual); }
     };
 })(typeof window !== 'undefined' ? window : globalThis);

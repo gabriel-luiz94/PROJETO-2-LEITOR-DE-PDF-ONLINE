@@ -132,8 +132,8 @@ def test_ligacao(lig, ativo):
 
 # ── onde vale ──
 def test_so_vale_na_base_com_os_ativos_de_peca():
-    assert rm.usa_ativos_de_peca({"nomes": {"CONC", "CONP_P4", "RAMAL"}, "apelidos": {}})
-    assert not rm.usa_ativos_de_peca({"nomes": {"CON", "RAMAL"}, "apelidos": {}})
+    assert rm.usa_ativos_de_peca({"nomes": {"CONC", "CONP_P4", "RAMAL"}, "apelidos": {}}, "PARAIBANOVO")
+    assert not rm.usa_ativos_de_peca({"nomes": {"CON", "RAMAL"}, "apelidos": {}}, "PARAIBANOVO")
     js, html = _ler("resumo.js"), _ler("resumo.html")
     assert "if (await abrirModalDaObra('ramais')) return;" in js and "await window.abrirModalDaObra('conexoes')" in js        # base sem os ativos: modais de antes
     assert "renderOutrosTable();" not in js                                                                                       # o Adicionar do Conexões antigo chamava uma função que não existe

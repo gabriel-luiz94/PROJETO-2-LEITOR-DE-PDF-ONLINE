@@ -3237,7 +3237,7 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
-    document.getElementById('select-projeto')?.addEventListener('change', () => window.VinculacaoUI?.atualizarObra());
+    document.getElementById('select-projeto')?.addEventListener('change', () => { window.VinculacaoUI?.atualizarObra(); window.ModaisObra?.atualizar(); });
 
     /* ═══════════════════════════════════════
        TRANSPORTE DE MATERIAL (TASK-245) — o cálculo e o modal estão em static/transporte.js.
@@ -7204,6 +7204,15 @@ document.addEventListener('DOMContentLoaded', () => {
     /* TASK-346: Conexões, Ramais, Apoios e Linha viva da base com os ativos de peça (modais_obra*.js); aqui só o acesso às tabelas. */
     if (window.ModaisObra) window.ModaisObra.iniciar({
         contexto: () => _ctxOutros(),
+        projeto: () => localStorage.getItem('projeto_selecionado') || '',                  // TASK-348: os modais são só do projeto deles
+        /** TASK-348: o que a obra instala, para o Pré-preencher: um grupo de itens por linha de Demais Ativos e os cabos. Fica de fora o que o próprio modal Conexões lançou. */
+        obra() {
+            const ctx = _ctxOutros(), vale = r => r && !r.congelada && !r.grupoDecl && r.ativo;
+            const linhas = tableStates.outros.data.filter(r => vale(r) && !/^CONEXÕES: /.test(r.texto || '')).map(r => AnotacaoOutros.interpretarLinha(r.ativo, r.operacao, _classicoTotalizadora, ctx).itens
+                .filter(i => /^\*?I$/.test(i.operacao)).map(i => ({ nome: AtivoParametros.nomeBase(i.ativo), qtd: Number(i.qtd) || 0, params: AtivoParametros.resolverPedido(i.ativo, ctx.assinaturas).params }))).filter(l => l.length);
+            return { linhas, vaos: tableStates.cabos.data.filter(vale).map(r => ({ texto: r.ativo, op: String(r.operacao || '').trim().toUpperCase() })) };
+        },
+        lancadas: prefixo => tableStates.outros.data.filter(r => r && String(r.texto || '').startsWith(prefixo)).length,
         ramais: () => (window._ramaisData = window._ramaisData || []),
         gerados: origem => tableStates.outros.data.filter(r => r && r.texto === origem).length,
         /** grupos = [{origem, itens: [{operacao, ativo, qtd}]}], um por aba: cada um vira uma linha I e uma R. `substituir` tira antes as linhas geradas com a mesma origem. */
@@ -8871,6 +8880,7 @@ window.handleTotPaste = function(e, index) {
                     localStorage.setItem('projeto_selecionado', proj.nome);
                     const sel = document.getElementById('select-projeto');
                     if (sel) sel.value = proj.nome;
+                    if (window.ModaisObra) window.ModaisObra.atualizar();          // TASK-348
                 }
             };
             if (d.caminho) {
@@ -8924,6 +8934,7 @@ window.handleTotPaste = function(e, index) {
             localStorage.setItem('projeto_selecionado', projetoNome);
             const sel = document.getElementById('select-projeto');
             if (sel) sel.value = projetoNome;
+            if (window.ModaisObra) window.ModaisObra.atualizar();          // TASK-348
         }
         try { history.replaceState(null, '', window.location.pathname); } catch (e) { /* navegador antigo: fica o link */ }
         try {

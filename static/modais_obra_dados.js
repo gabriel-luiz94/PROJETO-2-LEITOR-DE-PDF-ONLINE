@@ -19,7 +19,9 @@
     const soUm = (ativo, nome) => [nome, ativo, ['', '', ativo]];
     const lv = (nome, cod) => um(nome, 'LV_' + cod);
     const par = (nome, a, b) => [nome, `${a} · ${b}`, [a, b]];
+    const laco = c => { const a = `LACO(${cabo(c)}`; return [c, a + ')', [a + ')', a + ',DUPLO)']]; };
     const QTD = ['Qtd.'];
+    const ABA_ALCAS = 'Alças';
     const ABA_CONECTORES = 'Perf., compressão, rabichos e multiplex';
 
     const GRADES = {
@@ -32,6 +34,16 @@
             { nome: 'Cunha cobre', rotulo: 'Cabos (mm²)', cols: ['Mono ×1', 'Tri ×3'], linhas: ['25-35_16-25', '35-50_16-25', '50-120_16-50', '50_35', '70-95_16-25', '70-120_25-50', '70-120_35-70',
                 '95-120_50-70', '95-120_70-95', '120_95', '120_120', '150_25', '150_35', '150_50', '150_70', '150_95', '150_120', '150_150', '185_25', '185_35', '185_50', '185_70', '185_95', '185_120',
                 '185_150', '185_185'].map(cunhaCobre) },
+            { nome: 'Alça para cabo nu', aba: ABA_ALCAS, rotulo: 'Cabo (CAA, CA ou CAL)', cols: QTD, linhas: [um('4 AWG', 'ALCA(CAA4)'), um('2 AWG', 'ALCA(CAA2)'), um('1/0', 'ALCA(CAA10)'), um('2/0', 'ALCA(CAA20)'),
+                um('4/0', 'ALCA(CAA40)'), um('336,4', 'ALCA(CAA336)')] },
+            { nome: 'Alça para multiplex', aba: ABA_ALCAS, alta: true, rotulo: 'Cabo', cols: QTD, linhas: [um('10', 'ALCA(M3X10)'), um('16', 'ALCA(M3X16)'), um('25', 'ALCA(M3X25)'), um('35', 'ALCA(M3X35)'),
+                um('70 e 120', 'ALCA(M3X70)'), um('16 NI', 'ALCA(M3X16NI)'), um('25 NI', 'ALCA(M3X25NI)'), um('35 NI', 'ALCA(M3X35NI)'), um('70 e 120 NI', 'ALCA(M3X70NI)')] },
+            { nome: 'Laço de roldana', aba: ABA_ALCAS, rotulo: 'Cabo CA', cols: QTD, linhas: [um('4 AWG', 'LACO(CA4,ROLDANA)'), um('2 AWG', 'LACO(CA2,ROLDANA)'), um('1/0', 'LACO(CA10,ROLDANA)')] },
+            { nome: 'Laço', aba: ABA_ALCAS, rotulo: 'Cabo', cols: ['Topo', 'Duplo'], linhas: ['CAA4', 'CAA2', 'CAA1/0', 'CAA4/0', 'CAA336', 'CAL2', 'CAL1/0', 'CAL4/0', 'CAL336'].map(laco) },
+            { nome: 'Alça para cobre', aba: ABA_ALCAS, rotulo: 'Cabo (mm²)', cols: QTD, linhas: [um('25', 'ALCA(CU4)'), um('35', 'ALCA(CU2)'), um('50', 'ALCA(CU10)'), um('70', 'ALCA(CU70)'), um('95', 'ALCA(CU95)'),
+                um('120', 'ALCA(CU40)'), um('150', 'ALCA(CU150)'), um('185', 'ALCA(CU185)')] },
+            { nome: 'Grampo de ancoragem e cordoalha', aba: ABA_ALCAS, rotulo: 'Cabo', cols: QTD, linhas: [um('Protegido 50', 'ALCA(P50)'), um('Protegido 120', 'ALCA(P120)'), um('Protegido 185', 'ALCA(P185)'),
+                um('Cordoalha 9,5 mm', 'ALCA(CAZ9.5)'), um('Cabo de aço 3x2,25', 'ALCA(CAZ3X225)')] },
             { nome: 'Estrangulamento', rotulo: 'Terminal', cols: QTD, linhas: [um('35 mm² – 2 AWG', 'TERM(CAA2)'), um('70 mm² – 1/0', 'TERM(CAA10)'), um('120 mm² – 4/0 CA', 'TERM(P120)'),
                 um('4/0 CAA', 'TERM(CAA40)'), um('185 mm² – 336,4', 'TERM(CAA336)'), um('Suporte de trafo', 'SUPTRAFO')] },
             { nome: 'Elo', rotulo: 'Elo fusível', cols: ['Instalar', 'Retirar'], nota: 'O trafo não gera o elo: informe aqui o do trafo (0,5H a 12K) e o de partida (8K a 40K e lâmina).', linhas: [
@@ -183,11 +195,14 @@
         return (abas.length ? abas : ['']).map(a => ({ origem: a ? `${titulo}: ${a.toUpperCase()}` : titulo, itens: somarGrade(id, valores, a) })).filter(g => g.itens.length);
     }
 
-    /** Estes modais valem para o projeto quando a base dele tem os ativos de peça; sem eles, o Resumo continua com os modais de antes. */
+    /** Estes modais são só dos projetos daqui (TASK-348), e a base precisa ter os ativos de peça. Nos outros projetos, mesmo com uma base parecida, o Resumo continua com os modais de antes.
+     *  MESMA lista em services/autonomo/ramais.py (`_PROJETOS`). */
+    const PROJETOS = ['PARAIBANOVO'];
+    const projetoUsa = nome => PROJETOS.includes(String(nome == null ? '' : nome).trim().toUpperCase());
     const MARCAS = ['CONC', 'CONP_P4', 'RAMAL'];
     const existe = (nome, ctx) => { const n = nomeBase(nome).toUpperCase(); return !!ctx && ((ctx.nomes && ctx.nomes.has(n)) || !!(ctx.apelidos && ctx.apelidos[n])); };
-    const disponivel = ctx => MARCAS.every(m => existe(m, ctx));
+    const disponivel = (ctx, projeto) => projetoUsa(projeto) && MARCAS.every(m => existe(m, ctx));
 
-    const api = { GRADES, abaDe, abasDe, geraDe, nomeBase, somarGrade, REDES, TIPOS, SERVICOS, CABOS_LIGACAO, lerRamal, ramalEfetivo, calcularRamais, textosColados, ativoLigacao, calcularLigacoes, itensDe, linhasDe, gruposDaGrade, existe, disponivel, numero };
+    const api = { GRADES, abaDe, abasDe, geraDe, nomeBase, somarGrade, REDES, TIPOS, SERVICOS, CABOS_LIGACAO, lerRamal, ramalEfetivo, calcularRamais, textosColados, ativoLigacao, calcularLigacoes, itensDe, linhasDe, gruposDaGrade, existe, PROJETOS, projetoUsa, disponivel, numero };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.ModaisObraDados = api;
 })(typeof window !== 'undefined' ? window : globalThis);
