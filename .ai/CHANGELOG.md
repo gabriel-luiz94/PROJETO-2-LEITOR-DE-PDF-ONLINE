@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-28 — Parâmetros também na escrita separada por espaço (TASK-345)
+
+`ativo_itens.js` (balão de parâmetros, «Ocultar parâmetros» e revisão de parâmetros do ponto) só separava os ativos por vírgula. Agora usa o mesmo critério do cálculo: sem ", " e com algum "qtd-ativo" ("DT11/300 1-SI3 1-RA2", Paraíba), os itens são separados por espaço, e a linha é regravada na mesma escrita.
+
 ## 14/12/2026 — TASK-324: obra aberta no Resumo ↔ agente
 - Resumo (desktop) publica o que está na tela em `/api/tela/obra` a cada 2 s; o agente usa a obra `tela` (`ver_obra_aberta`) e suas alterações viram pendentes que a tela aplica (Ctrl+Z). Não grava a obra salva.
 
