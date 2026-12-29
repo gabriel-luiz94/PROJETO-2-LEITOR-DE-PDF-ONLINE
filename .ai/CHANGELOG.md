@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-29 — Modais da Paraíba lançam uma linha I e uma R por aba (TASK-347)
+
+Os ativos de cada aba entram juntos em Outros, separados por espaço, em no máximo duas linhas (I e R). Vale na tela e nos ramais do modo autônomo.
+
 ## 2026-12-28 — Modais Conexões, Ramais, Apoios e Linha viva da Paraíba (TASK-346)
 
 Quando a base do projeto tem `CONC`, `CONP_P4` e `RAMAL`, o Resumo usa os modais de `modais_obra.js` (contas em `modais_obra_dados.js`); nos outros projetos seguem os de antes. O modo autônomo gera os ramais com a mesma regra (`linhas_ramais_de_peca`). O Adicionar do Conexões antigo, que dava erro, voltou a gravar.

@@ -57,6 +57,17 @@ def test_somar_grade(modal, valores, esperado):
     assert [f"{x['operacao']} {x['qtd']}-{x['ativo']}" for x in r] == esperado
 
 
+@precisa_node
+def test_uma_linha_i_e_uma_r_por_aba():
+    v = {"Cunha/1/1": "2", "Cunha/1/2": "1", "Elo/2/0": "3", "Elo/2/1": "3", "Rabichos/1/0": "2", "Perfuração e compressão/3/1": "1"}
+    r = _node("console.log(JSON.stringify(D.gruposDaGrade('conexoes', e).map(g => [g.origem, D.linhasDe(g.itens)])));", v)
+    assert r == [["CONEXÕES: CUNHA", [{"operacao": "I", "ativo": "6-CONC(CAA4,CAA2) 1-CONE(CAA4)"}]],
+                 ["CONEXÕES: ELO", [{"operacao": "I", "ativo": "3-EF2H"}, {"operacao": "R", "ativo": "3-EF2H"}]],
+                 ["CONEXÕES: PERF., COMPRESSÃO, RABICHOS E MULTIPLEX", [{"operacao": "I", "ativo": "3-CONP_P4 2-RB"}]]]
+    r = _node("console.log(JSON.stringify(D.gruposDaGrade('apoios', e).map(g => [g.origem, D.linhasDe(g.itens)])));", {"Calçada e base/0/0": "2", "Cava/0/0": "1"})
+    assert r == [["APOIOS", [{"operacao": "I", "ativo": "2-RECAL 1-CAVAN"}]]]
+
+
 # ── ramais ──
 TEXTOS = ["TROCAR 3 RS M AC", "trocar 2 rs m am [45m]", "TROCAR RS T AM [ 12,5 m]", "TROCAR 4 RS M AA CP-REDE [38m]", "TROCAR 1 RS T AA CP REDE", "TROCAR 5 RS MAC CPREDE", "TROCAR 0 RS M AC", "TROCAR 2 RS XYZ",
           "REINST. 2 RS M AM [40m]", "REINST 1 RS T SA", "REINSTALAR 1 RS M AA", "RS M AC", "2X IP", "IP X2", "IP", "TIPO N1", "REC. CALÇADA", "2X REC. CALCADA", "CONC. BASE", "", "TROCAR 1 RS M AC TROCAR 2 RS T AM",
@@ -73,7 +84,10 @@ def test_modo_autonomo_igual_a_tela():
     rnd = random.Random(346)
     casos = [[t] for t in TEXTOS] + [[rnd.choice(TEXTOS) for _ in range(rnd.randint(2, 9))] for _ in range(12)]
     for textos in casos:
-        assert [(l["operacao"], l["ativo"]) for l in rm.linhas_ramais_de_peca(textos)] == _tela(textos), textos
+        js = "console.log(JSON.stringify(D.linhasDe(D.itensDe(D.calcularRamais(e.map(t => D.ramalEfetivo({ texto: t })))))));"
+        linhas = rm.linhas_ramais_de_peca(textos)
+        assert [{"operacao": l["operacao"], "ativo": l["ativo"]} for l in linhas] == _node(js, textos), textos
+        assert len(linhas) <= 2
 
 
 @precisa_node
@@ -192,7 +206,7 @@ def test_no_navegador(tmp_path, monkeypatch):
                 assert dlg.get_by_label("Quantidade").first.input_value() == "2"
                 dlg.get_by_role("button", name="Remover linha").last.click()
                 dlg.get_by_role("button", name="Adicionar à tabela Outros").click()
-                gerado = ["I 6-CONC(CAA4,CAA2)", "I 2-RAMAL(TROCAR,MONO,AC,M35,N)", "I 70-MAC", "I 70-AC", "I 2-FITA_RAMAL", "I 2-ABRAC_FASE", "R 70-MAC", "R 70-AC"]
+                gerado = ["I 6-CONC(CAA4,CAA2)", "I 2-RAMAL(TROCAR,MONO,AC,M35,N) 70-MAC 70-AC 2-FITA_RAMAL 2-ABRAC_FASE", "R 70-MAC 70-AC"]
                 assert pag.evaluate(outros) == gerado
                 assert pag.locator("#badge-ramais").inner_text() == "1"
                 pag.on("dialog", lambda d: d.accept())

@@ -116,9 +116,9 @@
         if (lista.length && !lista.includes(aba[id])) aba[id] = lista[0];
         const secoes = lista.length ? g.secoes.filter(s => D.abaDe(s) === aba[id]) : g.secoes, saida = quadroSaida();
         const add = el('button', { type: 'button', class: 'btn-primary', text: 'Adicionar à tabela Outros', onclick: () => {
-            const itens = D.somarGrade(id, valores);
-            if (!itens.length) return;
-            host.adicionar(itens, g.titulo.toUpperCase());
+            const grupos = D.gruposDaGrade(id, valores);
+            if (!grupos.length) return;
+            host.adicionar(grupos);
             estado.grade[id] = {};
             fechar();
         } });
@@ -219,7 +219,7 @@
             if (!itens.length) return;
             const ja = host.gerados(origem);
             if (ja && !raiz.confirm(`A tabela Outros já tem ${ja} linha(s) geradas por esta aba. Substituir pelas de agora?`)) return;
-            host.adicionar(itens, origem, true);
+            host.adicionar([{ origem, itens }], true);
             fechar();
         } });
         refazResumo = () => { const r = calcular(); saida.mostrar(D.itensDe(r), r.avisos); add.disabled = !D.itensDe(r).length; if (host) host.aoMudar(); };

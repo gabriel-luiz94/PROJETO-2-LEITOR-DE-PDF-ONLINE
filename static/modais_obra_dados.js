@@ -81,10 +81,10 @@
     const numero = v => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) && n > 0 ? n : 0; };
     const arred = n => Math.round(n * 100) / 100;
 
-    /** Quantidades digitadas ({"Seção/linha/coluna": valor}) → [{operacao, ativo, qtd}], somando o mesmo ativo. */
-    function somarGrade(id, valores) {
+    /** Quantidades digitadas ({"Seção/linha/coluna": valor}) → [{operacao, ativo, qtd}], somando o mesmo ativo; com `aba`, só o que foi digitado nela. */
+    function somarGrade(id, valores, aba) {
         const saida = [];
-        GRADES[id].secoes.forEach(s => s.linhas.forEach((l, i) => l[2].forEach((g, j) => {
+        GRADES[id].secoes.filter(s => !aba || abaDe(s) === aba).forEach(s => s.linhas.forEach((l, i) => l[2].forEach((g, j) => {
             const n = numero((valores || {})[`${s.nome}/${i}/${j}`]);
             if (!n) return;
             geraDe(g).forEach(x => {
@@ -175,11 +175,19 @@
     /** {I, R} → itens para a tabela Outros (primeiro o que instala, depois o que retira). */
     const itensDe = r => [...Object.keys(r.I).map(a => ({ operacao: 'I', ativo: a, qtd: r.I[a] })), ...Object.keys(r.R).map(a => ({ operacao: 'R', ativo: a, qtd: r.R[a] }))];
 
+    /** Itens → no máximo duas linhas da tabela Outros, uma I e uma R, com os ativos separados por espaço: "6-CONC(CAA4,CAA2) 1-CONE(CAA4)". */
+    const linhasDe = itens => ['I', 'R'].map(op => ({ operacao: op, ativo: itens.filter(x => x.operacao === op).map(x => `${x.qtd}-${x.ativo}`).join(' ') })).filter(l => l.ativo);
+    /** O que uma grade lança: um grupo por aba preenchida (ou um só, no modal sem abas), cada um com a sua origem. */
+    function gruposDaGrade(id, valores) {
+        const titulo = GRADES[id].titulo.toUpperCase(), abas = abasDe(id);
+        return (abas.length ? abas : ['']).map(a => ({ origem: a ? `${titulo}: ${a.toUpperCase()}` : titulo, itens: somarGrade(id, valores, a) })).filter(g => g.itens.length);
+    }
+
     /** Estes modais valem para o projeto quando a base dele tem os ativos de peça; sem eles, o Resumo continua com os modais de antes. */
     const MARCAS = ['CONC', 'CONP_P4', 'RAMAL'];
     const existe = (nome, ctx) => { const n = nomeBase(nome).toUpperCase(); return !!ctx && ((ctx.nomes && ctx.nomes.has(n)) || !!(ctx.apelidos && ctx.apelidos[n])); };
     const disponivel = ctx => MARCAS.every(m => existe(m, ctx));
 
-    const api = { GRADES, abaDe, abasDe, geraDe, nomeBase, somarGrade, REDES, TIPOS, SERVICOS, CABOS_LIGACAO, lerRamal, ramalEfetivo, calcularRamais, textosColados, ativoLigacao, calcularLigacoes, itensDe, existe, disponivel, numero };
+    const api = { GRADES, abaDe, abasDe, geraDe, nomeBase, somarGrade, REDES, TIPOS, SERVICOS, CABOS_LIGACAO, lerRamal, ramalEfetivo, calcularRamais, textosColados, ativoLigacao, calcularLigacoes, itensDe, linhasDe, gruposDaGrade, existe, disponivel, numero };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.ModaisObraDados = api;
 })(typeof window !== 'undefined' ? window : globalThis);
