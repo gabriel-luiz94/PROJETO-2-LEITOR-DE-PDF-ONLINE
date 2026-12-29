@@ -17,11 +17,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from services.ajustes_planilhas import ajustar, validar_receitas
+from services.anotacao_outros import contexto_da_base
 from services.autonomo import config_autonomo, confianca, execucoes, saida
 from services.autonomo.aplicar import aplicar_operacoes
 from services.autonomo.leitor_js import obter_leitor
 from services.autonomo.montagem import montar_tabelas_com_origens
-from services.autonomo.ramais import linhas_ramais
+from services.autonomo.ramais import linhas_ramais, linhas_ramais_de_peca, usa_ativos_de_peca
 from services.autonomo.totalizadora import REGRA_PADRAO, montar_totalizadora, normalizar_para_json, payload_calculo
 from services.autonomo.vinculacao import avaliar_vinculacao, itens_vinculo_para_totalizadora, tentar_vincular_automaticamente
 from services.orcamento_calc import processar_calculo
@@ -264,7 +265,9 @@ def processar_arquivo(caminho: str, projeto_codigo: str, user_id: str, pasta_sai
             tabelas, origens = montar_tabelas_com_origens(itens, ctx.regras_proc, ctx.regras_cls, leitor)
             e["detalhe"] = {k: len(v) for k, v in tabelas.items()}
         with etapas("ramais") as e:      # decisão do usuário: os ramais ENTRAM no orçamento autônomo (como o botão "Adicionar" do modal RAMAIS)
-            novas = linhas_ramais([r["texto"] for r in tabelas.get("ramais", [])])
+            textos = [r["texto"] for r in tabelas.get("ramais", [])]
+            de_peca = bool(textos) and usa_ativos_de_peca(contexto_da_base(ctx.base_orcamento, ctx.projeto_nome))      # TASK-346
+            novas = (linhas_ramais_de_peca if de_peca else linhas_ramais)(textos)
             tabelas["outros"] = tabelas["outros"] + novas
             e["detalhe"] = {"itens_ramais": len(tabelas.get("ramais", [])), "linhas_geradas": len(novas)}
         with etapas("validar_antes") as e:

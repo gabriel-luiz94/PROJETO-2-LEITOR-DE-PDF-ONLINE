@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-12-28 — Modais Conexões, Ramais, Apoios e Linha viva da Paraíba (TASK-346)
+
+Quando a base do projeto tem `CONC`, `CONP_P4` e `RAMAL`, o Resumo usa os modais de `modais_obra.js` (contas em `modais_obra_dados.js`); nos outros projetos seguem os de antes. O modo autônomo gera os ramais com a mesma regra (`linhas_ramais_de_peca`). O Adicionar do Conexões antigo, que dava erro, voltou a gravar.
+
 ## 2026-12-28 — Parâmetros também na escrita separada por espaço (TASK-345)
 
 `ativo_itens.js` (balão de parâmetros, «Ocultar parâmetros» e revisão de parâmetros do ponto) só separava os ativos por vírgula. Agora usa o mesmo critério do cálculo: sem ", " e com algum "qtd-ativo" ("DT11/300 1-SI3 1-RA2", Paraíba), os itens são separados por espaço, e a linha é regravada na mesma escrita.

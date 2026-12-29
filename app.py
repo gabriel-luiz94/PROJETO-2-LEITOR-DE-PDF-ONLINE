@@ -327,6 +327,16 @@ async def serve_ativo_itens_js():
     return _serve_js("ativo_itens.js")          # TASK-186
 
 
+@app.get("/static/modais_obra_dados.js")
+async def serve_modais_obra_dados_js():
+    return _serve_js("modais_obra_dados.js")          # TASK-346
+
+
+@app.get("/static/modais_obra.js")
+async def serve_modais_obra_js():
+    return _serve_js("modais_obra.js")          # TASK-346
+
+
 @app.get("/static/ativo_balao.js")
 async def serve_ativo_balao_js():
     return _serve_js("ativo_balao.js")          # TASK-186
