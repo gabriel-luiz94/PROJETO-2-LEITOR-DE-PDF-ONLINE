@@ -48,3 +48,90 @@ def linhas_ramais(textos: list) -> list:
     linhas = [{"entidade": "0", "operacao": "I", "ativo": f"{inst[k]}-{k}", "texto": "RAMAIS (GERADO)"} for k in inst]
     linhas += [{"entidade": "0", "operacao": "R", "ativo": f"{rem[k]}-{k}", "texto": "RAMAIS (GERADO)"} for k in rem]
     return linhas
+
+
+# ── TASK-346: base com os ativos de peça (CONC, CONP_P4, RAMAL), como a planilha da Paraíba ──────────────────────────────────────────────
+# MESMA lógica de lerRamal/calcularRamais (static/modais_obra_dados.js); paridade em tests/test_modais_obra_346.py. Sem ajustes da pessoa: rede M35, sem corrosão.
+_MARCAS = ("CONC", "CONP_P4", "RAMAL")
+_RE_RAMAL = re.compile(r"RS" + _S + r"*([MT])" + _S + r"*(AC|AM|AA|SA|AS)")
+_RE_COMPRIMENTO = re.compile(r"\[" + _S + r"*([0-9]+(?:[.,][0-9]+)?)" + _S + r"*M")
+_RE_CPREDE = re.compile(r"CP(?:-|" + _S + r")?REDE")
+_RE_QTD_RS = re.compile(r"([0-9]+)" + _S + r"*X?" + _S + r"*RS")
+_RE_IP = re.compile(r"(?:^|[^A-Z0-9])IP(?:[^A-Z0-9]|$)")
+_RE_VEZES = re.compile(r"([0-9]+)" + _S + r"*X|X" + _S + r"*([0-9]+)")
+
+
+def usa_ativos_de_peca(ctx) -> bool:
+    """A base do projeto tem os ativos dos modais novos? ``ctx`` = anotacao_outros.contexto_da_base(...)."""
+    return all(m in ctx["nomes"] or m in ctx["apelidos"] for m in _MARCAS)
+
+
+def ler_ramal(texto) -> dict:
+    """"TROCAR 3 RS M AC CP-REDE [65m]" → {q, s, tipo, m, cp, varios}; ``m`` = comprimento total da linha."""
+    u = str(texto or "").upper()
+    achados = _RE_RAMAL.findall(u)
+    if achados:
+        fase, tipo = achados[0]
+        n, c = _RE_QTD_RS.search(u), _RE_COMPRIMENTO.search(u)
+        return {"q": int(n.group(1)) if n else 1, "s": "TROCAR" if "TROCAR" in u else "REINST" if "REINST" in u else "",
+                "tipo": ("MONO," if fase == "M" else "TRI,") + ("AS" if tipo == "SA" else tipo), "m": c.group(1).replace(",", ".") if c else "",
+                "cp": bool(_RE_CPREDE.search(u)), "varios": len(achados) > 1}
+    s = "IP" if _RE_IP.search(u) else "RECAL" if re.search("CAL[CÇ]ADA", u) else "BASE" if re.search("CONC.*BASE", u) else ""
+    x = _RE_VEZES.search(re.sub(r"\[.*?\]", "", u))
+    return {"q": int(x.group(1) or x.group(2)) if s and x else 1, "s": s, "tipo": "MONO,AC", "m": "", "cp": False, "varios": False}
+
+
+def calcular_ramais_de_peca(textos: list) -> tuple:
+    """(instalando, removendo, avisos) com conectores, cabo e mão de obra. Sem comprimento, 20 m instalando e 15 m retirando por ramal."""
+    inst, rem, avisos = {}, {}, []
+
+    def mais(d, k, n):
+        if n > 0:
+            d[k] = int((d.get(k, 0) + n) * 100 + 0.5) / 100
+
+    total = mono = 0
+    for texto in textos:
+        x = ler_ramal(texto)
+        q, nome = x["q"], texto or "linha digitada"
+        if not x["s"] or not q:
+            continue
+        if x["varios"]:
+            avisos.append(f"{nome}: tem mais de um ramal na linha, só o primeiro entra")
+        if x["s"] in ("RECAL", "BASE"):
+            mais(inst, x["s"], q)
+            continue
+        if x["s"] == "IP":
+            mais(inst, "IPRI(M35)", q)
+            continue
+        fase, tipo = x["tipo"].split(",")
+        tri, troca = fase == "TRI", x["s"] == "TROCAR"
+        if (troca and tipo == "AS") or (not troca and tipo == "AA"):
+            avisos.append(f"{nome}: esta combinação de ramal não existe na base, não entra")
+            continue
+        if x["cp"]:
+            mais(inst, "CPREDE", q)
+        m = float(x["m"] or 0)
+        instala, retira, mdo = m or (q * 20 if troca else 0), m or (q * 15 if troca else 0), "AM" if tipo == "AA" else tipo
+        mais(inst, f"RAMAL({x['s']},{fase},{tipo},M35,N)", q)
+        if troca:
+            cabo = "MAC" if tipo == "AC" else "TAM" if tri else "MAM"
+            mais(inst, cabo, instala)
+            if tipo == "AA":
+                mais(rem, "MAA", q * (2 if tri else 1))
+            else:
+                mais(rem, cabo, retira)
+        mais(inst, mdo, instala)
+        if tipo != "AA":
+            mais(rem, mdo, retira)
+        total += q
+        mono += 0 if tri else q
+    mais(inst, "FITA_RAMAL", total)
+    mais(inst, "ABRAC_FASE", mono)
+    return inst, rem, avisos
+
+
+def linhas_ramais_de_peca(textos: list) -> list:
+    """Linhas a acrescentar em Outros (instalando e depois removendo), como o botão do modal."""
+    inst, rem, _avisos = calcular_ramais_de_peca(textos)
+    return [{"entidade": "0", "operacao": op, "ativo": f"{int(q) if float(q).is_integer() else q}-{a}", "texto": "RAMAIS (GERADO)"}
+            for op, d in (("I", inst), ("R", rem)) for a, q in d.items()]

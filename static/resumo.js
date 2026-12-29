@@ -6998,12 +6998,12 @@ document.addEventListener('DOMContentLoaded', () => {
     function coletarModaisDaObra() {
         const conexoes = {};
         _camposConexoes().forEach(i => { if (String(i.value || '').trim() !== '') conexoes[_chaveConexao(i)] = i.value; });
-        return { ramais: JSON.parse(JSON.stringify(window._ramaisData || [])), conexoes };
+        return { ramais: JSON.parse(JSON.stringify(window._ramaisData || [])), conexoes, obra: window.ModaisObra ? window.ModaisObra.estado() : null };
     }
     function contarModaisDaObra() {
         const m = coletarModaisDaObra();
         const g = (typeof GeradorPostes !== 'undefined' ? GeradorPostes.preenchidas() : 0) + (typeof GeradorCabos !== 'undefined' ? GeradorCabos.preenchidas() : 0);
-        return { ramais: m.ramais.length, conexoes: Object.keys(m.conexoes).length, geradores: g };
+        return { ramais: m.ramais.length, conexoes: Object.keys(m.conexoes).length, obra: window.ModaisObra ? window.ModaisObra.preenchidos() : 0, geradores: g };
     }
     function limparModaisDaObra() {
         window._ramaisData = [];
@@ -7011,6 +7011,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof atualizarBadgeRamais === 'function') atualizarBadgeRamais();
         _camposConexoes().forEach(i => { i.value = ''; });
         if (typeof recalcularTotaisConexoes === 'function' && document.getElementById('conexoes-totalizador')) recalcularTotaisConexoes();
+        if (window.ModaisObra) window.ModaisObra.restaurar(null);
         if (typeof GeradorPostes !== 'undefined') GeradorPostes.limpar();
         if (typeof GeradorCabos !== 'undefined') GeradorCabos.limpar();
     }
@@ -7019,6 +7020,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window._ramaisData = JSON.parse(JSON.stringify(m.ramais || []));
         if (typeof renderizarTabelaRamais === 'function') renderizarTabelaRamais(window._ramaisData);
         if (typeof atualizarBadgeRamais === 'function') atualizarBadgeRamais();
+        if (window.ModaisObra) window.ModaisObra.restaurar(m.obra);
         _camposConexoes().forEach(i => { const k = _chaveConexao(i); i.value = Object.prototype.hasOwnProperty.call(m.conexoes || {}, k) ? m.conexoes[k] : ''; });
         if (typeof recalcularTotaisConexoes === 'function' && document.getElementById('conexoes-totalizador')) recalcularTotaisConexoes();
     }
@@ -7048,7 +7050,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (window.GridRProjeto && GridRProjeto.temPonte && GridRProjeto.temPonte() && GridRProjeto.fecharProjeto) { GridRProjeto.fecharProjeto({ perguntar: true }); return; }
             const nCabos = tableStates.cabos.data.length, nOutros = tableStates.outros.data.length;
             const mod = contarModaisDaObra();
-            const temModais = mod.ramais + mod.conexoes + mod.geradores > 0;
+            const temModais = mod.ramais + mod.conexoes + mod.obra + mod.geradores > 0;
             if (nCabos + nOutros === 0 && !temModais) {
                 showToast('As tabelas e os modais já estão vazios.');
                 return;
@@ -7057,6 +7059,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (nCabos + nOutros) itens.push(`• Tabelas Cabos (${nCabos} linha(s)) e Outros (${nOutros} linha(s)), com os cabos fictícios do Vincular cabos`);
             if (mod.ramais) itens.push(`• Modal Ramais (${mod.ramais} item(ns))`);
             if (mod.conexoes) itens.push(`• Modal Conexões (${mod.conexoes} campo(s) preenchido(s))`);
+            if (mod.obra) itens.push(`• Modais Conexões, Ligação, Apoios e Linha viva (${mod.obra} campo(s) preenchido(s))`);
             if (mod.geradores) itens.push(`• Geradores de Postes e Cabos (${mod.geradores} linha(s) preenchida(s))`);
             const desfazer = nCabos + nOutros ? 'Esta ação pode ser desfeita com Ctrl+Z.' : 'Esta ação NÃO pode ser desfeita (as tabelas já estão vazias).';
             if (!confirm(`Tem certeza que deseja limpar TUDO?\n\n${itens.join('\n')}\n\n${desfazer}`)) return;
@@ -7198,6 +7201,23 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
     if (window.ModalMontavelUI) window.ModalMontavelUI.iniciar({ barra: document.getElementById('barra-modais-montaveis'), host: window.ModalMontavelHost });
+    /* TASK-346: Conexões, Ramais, Apoios e Linha viva da base com os ativos de peça (modais_obra*.js); aqui só o acesso às tabelas. */
+    if (window.ModaisObra) window.ModaisObra.iniciar({
+        contexto: () => _ctxOutros(),
+        ramais: () => (window._ramaisData = window._ramaisData || []),
+        gerados: origem => tableStates.outros.data.filter(r => r && r.texto === origem).length,
+        /** itens = [{operacao, ativo, qtd}]; `substituir` tira antes as linhas geradas com a mesma origem. */
+        adicionar(itens, origem, substituir) {
+            pushHistory();
+            if (substituir) tableStates.outros.data = tableStates.outros.data.filter(r => !(r && r.texto === origem));
+            itens.forEach(it => tableStates.outros.data.push({ entidade: '0', operacao: it.operacao, ativo: it.qtd + '-' + it.ativo, texto: origem }));
+            finalizarEdicaoEmLote('outros');
+            if (typeof updateCounters === 'function') updateCounters();
+            showToast(`${itens.length} linha(s) adicionadas em Outros. Ctrl+Z desfaz.`);
+        },
+        aoMudar: () => atualizarBadgeRamais(),
+        avisar: t => showToast(t)
+    });
     if (window.BarraModais) window.BarraModais.iniciar();      // TASK-117: aplica ocultos/ordem da barra deste projeto e monta a seção do painel Configurações
 
     // Mostrar badge na aba RAMAIS caso existam itens
@@ -7214,11 +7234,20 @@ document.addEventListener('DOMContentLoaded', () => {
    MODAL RAMAIS — lógica 
 ═══════════════════════════════════════════════════════ */
 
-window.abrirModalRamais = function() {
+window.abrirModalRamais = async function() {
+    if (await abrirModalDaObra('ramais')) return;
     const dados = window._ramaisData || [];
     renderizarTabelaRamais(dados);
     document.getElementById('modal-ramais').classList.remove('hidden');
 };
+
+/** TASK-346: o modal novo quando a base do projeto tem os ativos dele (espera a base chegar); false = usa o modal de antes. */
+async function abrirModalDaObra(id) {
+    if (!window.ModaisObra) return false;
+    if (!orcamentoBaseData.length) await carregarBaseOrcamento();
+    return window.ModaisObra.abrir(id);
+}
+window.abrirModalDaObra = abrirModalDaObra;
 
 function renderizarTabelaRamais(dados) {
     const tbody = document.getElementById('body-modal-ramais');
@@ -8177,7 +8206,7 @@ let _basePromessa = null, _baseOutraVez = false;
 function carregarBaseOrcamento(refazer) {
     // `refazer` (a base mudou agora): pedido durante um download em andamento (a base mudou agora há pouco): baixa de novo assim que terminar, em vez de ficar com a resposta antiga
     if (_basePromessa) { if (refazer) _baseOutraVez = true; return _basePromessa; }
-    _basePromessa = fetch('/api/orcamento/dados').then(r => r.json()).then(d => { orcamentoBaseData = d.dados || []; if (window.aplicarCoresParametros) window.aplicarCoresParametros(); setTimeout(aquecerCaches, 30); }).catch(() => { /* sem base: sem dica */ }).finally(() => { _basePromessa = null; if (_baseOutraVez) { _baseOutraVez = false; carregarBaseOrcamento(); } });
+    _basePromessa = fetch('/api/orcamento/dados').then(r => r.json()).then(d => { orcamentoBaseData = d.dados || []; if (window.ModaisObra) window.ModaisObra.atualizar(); if (window.aplicarCoresParametros) window.aplicarCoresParametros(); setTimeout(aquecerCaches, 30); }).catch(() => { /* sem base: sem dica */ }).finally(() => { _basePromessa = null; if (_baseOutraVez) { _baseOutraVez = false; carregarBaseOrcamento(); } });
     return _basePromessa;
 }
 carregarBaseOrcamento();
@@ -9040,7 +9069,8 @@ const dadosCunha = [
 
 let conexoesRendered = false;
 
-window.abrirModalConexoes = function() {
+window.abrirModalConexoes = async function() {
+    if (window.abrirModalDaObra && await window.abrirModalDaObra('conexoes')) return;
     document.getElementById('modal-conexoes').classList.remove('hidden');
     if (!conexoesRendered) {
         renderizarTabelaConexoes('tbody-conexoes-cunha', dadosCunha);
@@ -9158,23 +9188,10 @@ function acumularTotaisConexoes() {
 }
 
 window.adicionarConexoesAosOutros = function() {
-    const totais = acumularTotaisConexoes();
-    let adicionados = 0;
+    const itens = Object.entries(acumularTotaisConexoes()).filter(([, qtd]) => qtd > 0).map(([ativo, qtd]) => ({ operacao: 'I', ativo, qtd }));
 
-    for (const [ativo, qtd] of Object.entries(totais)) {
-        if (qtd > 0) {
-            // Adiciona na Tabela Outros no formato "qtd-ativo"
-            tableStates.outros.data.push({
-                entidade: '',
-                operacao: 'I',
-                ativo: qtd + "-" + ativo
-            });
-            adicionados++;
-        }
-    }
-
-    if (adicionados > 0) {
-        renderOutrosTable();
+    if (itens.length > 0) {
+        window.ModalMontavelHost.adicionar('outros', itens, 'CONEXÕES');          // TASK-346: `tableStates` e `renderOutrosTable` não existem aqui; o botão dava erro e não gravava
         // Limpar inputs após adicionar
         document.querySelectorAll('#modal-conexoes input[type="number"]').forEach(i => i.value = '');
         recalcularTotaisConexoes();
