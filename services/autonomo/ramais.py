@@ -53,6 +53,7 @@ def linhas_ramais(textos: list) -> list:
 # ── TASK-346: base com os ativos de peça (CONC, CONP_P4, RAMAL), como a planilha da Paraíba ──────────────────────────────────────────────
 # MESMA lógica de lerRamal/calcularRamais (static/modais_obra_dados.js); paridade em tests/test_modais_obra_346.py. Sem ajustes da pessoa: rede M35, sem corrosão.
 _MARCAS = ("CONC", "CONP_P4", "RAMAL")
+_PROJETOS = ("PARAIBANOVO",)          # TASK-348: só estes projetos usam os modais novos (mesma lista em static/modais_obra_dados.js)
 _RE_RAMAL = re.compile(r"RS" + _S + r"*([MT])" + _S + r"*(AC|AM|AA|SA|AS)")
 _RE_COMPRIMENTO = re.compile(r"\[" + _S + r"*([0-9]+(?:[.,][0-9]+)?)" + _S + r"*M")
 _RE_CPREDE = re.compile(r"CP(?:-|" + _S + r")?REDE")
@@ -61,9 +62,9 @@ _RE_IP = re.compile(r"(?:^|[^A-Z0-9])IP(?:[^A-Z0-9]|$)")
 _RE_VEZES = re.compile(r"([0-9]+)" + _S + r"*X|X" + _S + r"*([0-9]+)")
 
 
-def usa_ativos_de_peca(ctx) -> bool:
-    """A base do projeto tem os ativos dos modais novos? ``ctx`` = anotacao_outros.contexto_da_base(...)."""
-    return all(m in ctx["nomes"] or m in ctx["apelidos"] for m in _MARCAS)
+def usa_ativos_de_peca(ctx, projeto) -> bool:
+    """O projeto usa os modais novos? Só os de ``_PROJETOS``, com os ativos de peça na base. ``ctx`` = anotacao_outros.contexto_da_base(...)."""
+    return str(projeto or "").strip().upper() in _PROJETOS and all(m in ctx["nomes"] or m in ctx["apelidos"] for m in _MARCAS)
 
 
 def ler_ramal(texto) -> dict:

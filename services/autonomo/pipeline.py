@@ -266,7 +266,7 @@ def processar_arquivo(caminho: str, projeto_codigo: str, user_id: str, pasta_sai
             e["detalhe"] = {k: len(v) for k, v in tabelas.items()}
         with etapas("ramais") as e:      # decisão do usuário: os ramais ENTRAM no orçamento autônomo (como o botão "Adicionar" do modal RAMAIS)
             textos = [r["texto"] for r in tabelas.get("ramais", [])]
-            de_peca = bool(textos) and usa_ativos_de_peca(contexto_da_base(ctx.base_orcamento, ctx.projeto_nome))      # TASK-346
+            de_peca = bool(textos) and usa_ativos_de_peca(contexto_da_base(ctx.base_orcamento, ctx.projeto_nome), ctx.projeto_nome)      # TASK-346
             novas = (linhas_ramais_de_peca if de_peca else linhas_ramais)(textos)
             tabelas["outros"] = tabelas["outros"] + novas
             e["detalhe"] = {"itens_ramais": len(tabelas.get("ramais", [])), "linhas_geradas": len(novas)}

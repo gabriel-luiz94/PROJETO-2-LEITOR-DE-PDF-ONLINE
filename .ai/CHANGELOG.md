@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-29 — Aba Alças, Pré-preencher pela obra e modais só no PARAIBANOVO (TASK-348)
+
+O modal Conexões ganhou a aba Alças e o botão Pré-preencher pela obra (`static/modais_obra_pre.js`), que calcula alças, laços, cunhas, conexões, rabichos, terminais, elo e para-raio BT
+pelas estruturas, cabos e trafos da obra. Os modais Conexões/Ramais novos, Apoios e Linha viva passam a depender do NOME do projeto (`PROJETOS` em `modais_obra_dados.js` e `_PROJETOS` em
+`services/autonomo/ramais.py`), além dos ativos na base: outro projeto, mesmo com base parecida, usa os modais de antes.
+
 ## 2026-12-29 — Modais da Paraíba lançam uma linha I e uma R por aba (TASK-347)
 
 Os ativos de cada aba entram juntos em Outros, separados por espaço, em no máximo duas linhas (I e R). Vale na tela e nos ramais do modo autônomo.
