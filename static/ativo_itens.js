@@ -1,13 +1,16 @@
 /*
  * ativo_itens.js (TASK-186) — o texto do ativo de Outros como LISTA DE ITENS ("12600D, N1(XLPE,D,A), N4" → 12600D · N1 com parâmetros · N4).
  * Serve ao modo «Ocultar parâmetros»: o campo mostra e edita só os nomes ("12600D, N1, N4") e os parâmetros ficam PRESOS a cada item enquanto ele existir.
+ * TASK-345: a linha também pode vir separada por ESPAÇO, com a quantidade colada ("DT11/300 1-SI3 1-RA2", como na Paraíba); a escrita da linha é mantida.
  * Apagou ou renomeou o item = é um item novo (sem parâmetros). Sem DOM; testado em Node (tests/test_ativo_itens_186.py).
  */
 (function (raiz) {
     'use strict';
 
-    /** Divide no 1º nível (vírgula fora de ( ) e [ ], e que não seja decimal entre dígitos): [{ini, fim, bruto}] com as posições do trecho SEM espaços nas pontas; trechos vazios saem. */
-    function tokens(texto) {
+    const RE_QTD_CLASSICA = /^[*-]?\d+(?:[.,]\d+)?[Xx-].+$/;          // mesmo critério de anotacao_outros.js: um "qtd-ativo" numa linha sem ", " = formato antigo (separado por espaço)
+
+    /** Percorre o texto e corta onde `corta(c, i, t)` disser, fora de ( ) e [ ]: [{ini, fim, bruto}] sem espaços nas pontas; trechos vazios saem. */
+    function cortar(texto, corta) {
         const t = String(texto == null ? '' : texto), saida = [];
         let prof = 0, colchete = false, ini = 0;
         const fecha = fim => {
@@ -18,15 +21,29 @@
         };
         for (let i = 0; i < t.length; i++) {
             const c = t[i];
-            if (c === '[') colchete = true;
-            else if (c === ']') colchete = false;
-            else if (!colchete && c === '(') prof++;
-            else if (!colchete && c === ')') prof = Math.max(0, prof - 1);
-            else if (!colchete && prof === 0 && c === ',' && !(/\d/.test(t[i - 1] || '') && /\d/.test(t[i + 1] || ''))) { fecha(i); ini = i + 1; }          // vírgula entre dígitos é decimal («0,5 CON»), não separador
+            if (colchete) { if (c === ']') colchete = false; }
+            else if (c === '[') colchete = true;
+            else if (c === '(') prof++;
+            else if (c === ')') prof = Math.max(0, prof - 1);
+            else if (prof === 0 && corta(c, i, t)) { fecha(i); ini = i + 1; }
         }
         fecha(t.length);
         return saida;
     }
+    const porVirgula = texto => cortar(texto, (c, i, t) => c === ',' && !(/\d/.test(t[i - 1] || '') && /\d/.test(t[i + 1] || '')));          // vírgula entre dígitos é decimal («0,5 CON»), não separador
+    const porEspaco = texto => cortar(texto, c => /\s/.test(c));
+
+    /** A linha está no formato antigo ("DT11/300 1-SI3 1-RA2"): nenhuma vírgula separando itens e pelo menos um "qtd-ativo". */
+    function separadaPorEspaco(texto) {
+        const t = String(texto == null ? '' : texto);
+        if (porVirgula(t).length > 1 || /,\s*$/.test(t)) return false;
+        return porEspaco(t).some(k => RE_QTD_CLASSICA.test(k.bruto));
+    }
+    /** O que separa os itens desta linha ao remontar o texto. */
+    const separador = texto => (separadaPorEspaco(texto) ? ' ' : ', ');
+
+    /** Itens da linha com as posições, na escrita em que ela está (vírgula ou espaço): [{ini, fim, bruto}]. */
+    const tokens = texto => (separadaPorEspaco(texto) ? porEspaco(texto) : porVirgula(texto));
 
     /** "N1(XLPE,D,A)" → {nome: "N1", params: "(XLPE,D,A)"}. O "(" tem de vir colado ao nome; um "(" no começo ou sem ")" fica tudo no nome/params como está. */
     function separar(bruto) {
@@ -46,11 +63,16 @@
 
     /** Itens do texto cheio: [{nome, base, params, raw}] — `nome` é como está escrito (com a quantidade), `base` é o ativo procurado na base. */
     function itens(texto) {
-        return tokens(texto).map(k => { const s = separar(k.bruto); return mk(s.nome, s.params); });
+        const ks = tokens(texto), vezes = ks.length > 1 && separadaPorEspaco(texto);           // "1-N3 2XRA2": no formato antigo o cálculo lê o X como quantidade
+        return ks.map(k => {
+            const s = separar(k.bruto), it = mk(s.nome, s.params);
+            if (vezes) it.base = it.base.replace(/^\*?\d+(?:[.,]\d+)?[Xx](?=[A-Za-z(\[])/, '');
+            return it;
+        });
     }
-    const juntar = lista => lista.map(i => i.nome + (i.params || '')).join(', ');
+    const juntar = (lista, sep) => lista.map(i => i.nome + (i.params || '')).join(sep || ', ');
     /** Texto só com os nomes: "12600D, N1(XLPE,D,A), N4" → "12600D, N1, N4". */
-    const compacto = texto => itens(texto).map(i => i.nome).join(', ');
+    const compacto = texto => itens(texto).map(i => i.nome).join(separador(texto));
 
     /** Dentro dos parênteses de um item ("(XLPE,D,A)" → "XLPE,D,A"). */
     function conteudo(params) {
@@ -92,7 +114,7 @@
             const it = origem >= 0 ? antigos[origem] : null;
             return it && it.nome === s.nome ? mk(it.nome, it.params) : mk(s.nome, '');
         });
-        return { itens: lista, texto: juntar(lista) };
+        return { itens: lista, texto: juntar(lista, separador(compactoNovo)) };
     }
 
     /**
@@ -108,9 +130,9 @@
         const inner = conteudo(it.params), base = it.nome + '(' + inner + ')';
         const r = aplicarValor(base, it.nome.length + 1 + inner.length, d, nomeParam, valor);
         if (!r) return null;
-        return juntar(comParams(lista, i, r.texto.slice(it.nome.length)));
+        return juntar(comParams(lista, i, r.texto.slice(it.nome.length)), separador(texto));
     }
 
-    const api = { gravarParametro, semQuantidade, tokens, separar, itens, juntar, compacto, conteudo, comParams, regiao, aplicarEdicao };
+    const api = { separadaPorEspaco, separador, gravarParametro, semQuantidade, tokens, separar, itens, juntar, compacto, conteudo, comParams, regiao, aplicarEdicao };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.AtivoItens = api;
 })(typeof window !== 'undefined' ? window : globalThis);
