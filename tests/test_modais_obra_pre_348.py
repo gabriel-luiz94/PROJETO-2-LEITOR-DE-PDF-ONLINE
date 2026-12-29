@@ -28,11 +28,11 @@ def _i(nome, qtd=1, **params):
     return {"nome": nome, "qtd": qtd, "params": {k.upper(): v for k, v in params.items()}}
 
 
-def _pre(linhas, vaos):
+def _pre(linhas, vaos, usa="valores"):
     """Obra → ({ativo: qtd} que iria para Outros, {ativo da linha: origem}, avisos)."""
-    js = """const r = P.preencher(e); const out = {}; D.somarGrade('conexoes', r.valores).forEach(x => { out[x.ativo] = x.qtd; });
+    js = """const r = P.preencher(e); const out = {}; D.somarGrade('conexoes', r[%s]).forEach(x => { out[x.ativo] = x.qtd; });
         console.log(JSON.stringify([out, Object.values(r.de), r.avisos]));"""
-    return _node(js, {"linhas": linhas, "vaos": [{"texto": t, "op": op} for t, op in vaos]})
+    return _node(js % json.dumps(usa), {"linhas": linhas, "vaos": [{"texto": t, "op": op} for t, op in vaos]})
 
 
 EXEMPLO = [[_i("N1")], [_i("N3", 2)], [_i("N4")], [_i("SI3", 2)], [_i("SI4")], [_i("CFU", 3), _i("TR375")]]
@@ -44,7 +44,7 @@ def test_exemplo_aprovado():
     """A obra de exemplo da prévia que o usuário aprovou."""
     out, de, avisos = _pre(EXEMPLO, VAOS)
     assert out == {"CONC(CAA2,CAA2)": 6, "ALCA(CAA2)": 8, "ALCA(CAA10)": 4, "ALCA(M3X70)": 4, "LACO(CAA2)": 5, "LACO(CAA10)": 3, "TERM(CAA10)": 1, "TERM(P120)": 3,
-                   "EF3H": 3, "PR220": 3, "RT70": 3, "CONBT(M3X70)": 2}
+                   "EF3H": 3, "PR15": 3, "PR220": 3, "RT70": 3, "CONBT(M3X70)": 2}
     assert "2 N3 (½ cada) + 1 N4" in de and "2 N3 + 1 N4, 4 dos 6 vãos" in de and "3 vãos M3X70" in de
     assert avisos == []
 
@@ -72,16 +72,16 @@ def test_transicao_e_cordoalha():
 
 @precisa_node
 def test_trafo_desconta_o_que_o_desenho_trouxe_e_poe_glv_sem_chave():
-    out, _, _ = _pre([[_i("TR345")], [_i("EF2H", 3)], [_i("PR220")]], VAOS[:1])
-    assert out == {"PR220": 2, "CONE(CAA2)": 3}                                              # elo já desenhado; terminais do 45 kVA saem da base
+    out, _, _ = _pre([[_i("TR345")], [_i("EF2H", 3)], [_i("PR220")]], VAOS[:1], "falta")
+    assert out == {"PR220": 2, "PR15": 3, "CONE(CAA2)": 3}                                              # elo já desenhado; terminais do 45 kVA saem da base
     out, _, avisos = _pre([[_i("TR315"), _i("CFU", 3)]], [])
-    assert "elo" in avisos[0] and out == {"PR220": 3}
+    assert "elo" in avisos[0] and out == {"PR220": 3, "PR15": 3}
 
 
 @precisa_node
 def test_rabicho_do_desenho_vence_e_cabo_mantido_conta():
-    assert _pre([], [("M2x1x35+35 20", "M"), ("M3x1x25+25 20", "R")])[0] == {"RB": 1}
-    assert _pre([[_i("RT70", 2)]], VAOS[6:])[0] == {}
+    assert _pre([], [("M2x1x35+35 20", "M"), ("M3x1x25+25 20", "R")])[0] == {"RB": 1, "ALCA(M3X35)": 1}
+    assert _pre([[_i("RT70", 2)]], VAOS[6:], "falta")[0] == {"RT70": 1}
 
 
 @precisa_node
@@ -126,7 +126,7 @@ def test_no_navegador(monkeypatch):
     from middleware.auth_middleware import create_jwt_token
     monkeypatch.setattr(config, "APP_MODE", "desktop")
     database.init_db()
-    pecas = ["CONC", "CONE", "CONP_P4", "CONBT", "RAMAL", "ALCA", "LACO", "TERM", "EF3H", "PR220", "RT70", "N1", "N3", "N4", "SI3", "SI4", "CFU", "TR375", "DT11/300", "CAA2", "CAA10"]
+    pecas = ["CONC", "CONE", "CONP_P4", "CONBT", "RAMAL", "ALCA", "LACO", "TERM", "EF3H", "PR220", "RT70", "N1", "N3", "N4", "SI3", "SI4", "CFU", "TR375", "DT11/300", "CAA2", "CAA10", "PR15"]
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         porta = sock.getsockname()[1]
@@ -167,7 +167,7 @@ def test_no_navegador(monkeypatch):
                 dlg.get_by_role("tab", name="Alças").click()
                 alca = dlg.get_by_label("2 AWG, Qtd.").first
                 dlg.get_by_label("1/0, Qtd.").first.fill("9")
-                dlg.get_by_role("button", name="Pré-preencher pela obra").click()
+                dlg.get_by_role("button", name="Só o que falta").click()
                 assert alca.input_value() == "8" and "pre" in alca.get_attribute("class")
                 assert dlg.get_by_label("1/0, Qtd.").first.input_value() == "9"                      # o digitado fica
                 assert dlg.get_by_text("2 N3 + 1 N4, 4 dos 6 vãos", exact=True).is_visible()
@@ -178,9 +178,11 @@ def test_no_navegador(monkeypatch):
                 assert novas[0] == "CONEXÕES: CUNHA I 6-CONC(CAA2,CAA2)"
                 assert novas[1] == "CONEXÕES: ALÇAS I 10-ALCA(CAA2) 9-ALCA(CAA10) 4-ALCA(M3X70) 5-LACO(CAA2) 3-LACO(CAA10)"
                 pag.locator("[data-modal-id=conexoes]").click()                                      # de novo: avisa que já lançou, e não conta o que ele mesmo lançou
-                dlg.get_by_role("button", name="Pré-preencher pela obra").click()
-                assert "já tem 6 linha(s) deste modal" in dlg.locator(".mo-pre .mo-aviso").inner_text()
-                assert alca.input_value() == "8" or dlg.get_by_label("2 AWG, Qtd.").first.input_value() == "8"
+                dlg.get_by_role("button", name="Só o que falta").click()                             # TASK-349: desconta o que já foi lançado
+                assert dlg.get_by_label("2 AWG, Qtd.").first.input_value() == "" and dlg.get_by_text("pede 8, já tem 10").is_visible()
+                assert dlg.get_by_role("button", name="Adicionar à tabela Outros").is_disabled()
+                dlg.get_by_role("button", name="Tudo", exact=True).click()
+                assert dlg.get_by_label("2 AWG, Qtd.").first.input_value() == "8"
                 assert pag.erros == []
 
                 # outro projeto com os MESMOS ativos na base: sem os botões e com os modais de antes

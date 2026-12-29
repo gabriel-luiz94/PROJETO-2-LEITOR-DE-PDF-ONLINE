@@ -22,7 +22,7 @@ from services.autonomo import config_autonomo, confianca, execucoes, saida
 from services.autonomo.aplicar import aplicar_operacoes
 from services.autonomo.leitor_js import obter_leitor
 from services.autonomo.montagem import montar_tabelas_com_origens
-from services.autonomo.ramais import linhas_ramais, linhas_ramais_de_peca, usa_ativos_de_peca
+from services.autonomo.ramais import aviso_retensionamento, linhas_ramais, linhas_ramais_de_peca, usa_ativos_de_peca
 from services.autonomo.totalizadora import REGRA_PADRAO, montar_totalizadora, normalizar_para_json, payload_calculo
 from services.autonomo.vinculacao import avaliar_vinculacao, itens_vinculo_para_totalizadora, tentar_vincular_automaticamente
 from services.orcamento_calc import processar_calculo
@@ -266,7 +266,8 @@ def processar_arquivo(caminho: str, projeto_codigo: str, user_id: str, pasta_sai
             e["detalhe"] = {k: len(v) for k, v in tabelas.items()}
         with etapas("ramais") as e:      # decisão do usuário: os ramais ENTRAM no orçamento autônomo (como o botão "Adicionar" do modal RAMAIS)
             textos = [r["texto"] for r in tabelas.get("ramais", [])]
-            de_peca = bool(textos) and usa_ativos_de_peca(contexto_da_base(ctx.base_orcamento, ctx.projeto_nome), ctx.projeto_nome)      # TASK-346
+            de_peca = usa_ativos_de_peca(contexto_da_base(ctx.base_orcamento, ctx.projeto_nome), ctx.projeto_nome)      # TASK-346
+            aviso_retens = aviso_retensionamento(tabelas.get("cabos"), ctx.base_orcamento) if de_peca else None      # TASK-349
             novas = (linhas_ramais_de_peca if de_peca else linhas_ramais)(textos)
             tabelas["outros"] = tabelas["outros"] + novas
             e["detalhe"] = {"itens_ramais": len(tabelas.get("ramais", [])), "linhas_geradas": len(novas)}
@@ -288,6 +289,8 @@ def processar_arquivo(caminho: str, projeto_codigo: str, user_id: str, pasta_sai
                     {"operacoes": [], "descartadas": [], "avisos": [], "resumo": {}}
             except ValueError as ve:
                 raise ErroPipeline(f"Os ajustes não puderam ser calculados: {ve.args[0] if ve.args else ve}") from ve
+            if aviso_retens:
+                diff = {**diff, "avisos": list(diff["avisos"]) + [aviso_retens]}
             ops = diff["operacoes"]
             pendentes = [i for i, op in enumerate(ops) if _destrutiva(op, acoes)]
             e["detalhe"] = {"operacoes": len(ops), "pendentes_de_confirmacao": len(pendentes), "descartadas": len(diff["descartadas"]),

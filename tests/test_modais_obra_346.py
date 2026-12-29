@@ -65,7 +65,7 @@ def test_uma_linha_i_e_uma_r_por_aba():
                  ["CONEXÕES: ELO", [{"operacao": "I", "ativo": "3-EF2H"}, {"operacao": "R", "ativo": "3-EF2H"}]],
                  ["CONEXÕES: PERF., COMPRESSÃO, RABICHOS E MULTIPLEX", [{"operacao": "I", "ativo": "3-CONP_P4 2-RB"}]]]
     r = _node("console.log(JSON.stringify(D.gruposDaGrade('apoios', e).map(g => [g.origem, D.linhasDe(g.itens)])));", {"Calçada e base/0/0": "2", "Cava/0/0": "1"})
-    assert r == [["APOIOS", [{"operacao": "I", "ativo": "2-RECAL 1-CAVAN"}]]]
+    assert r == [["APOIOS", [{"operacao": "I", "ativo": "1-CAVAN 2-RECAL"}]]]
 
 
 # ── ramais ──
@@ -121,13 +121,16 @@ def test_textos_colados():
 
 @precisa_node
 @pytest.mark.parametrize("lig,ativo", [
-    ({"f": "MONO", "cabo": "MAM", "m": "25"}, "LIGM(MAM,25)"), ({"f": "MONO", "cabo": "MAM", "m": "25", "ni": True}, "LIGM(MAC,25)"),
-    ({"f": "TRI", "cabo": "", "kva": "24", "m": "20"}, "LIGT(M3X10,20)"), ({"f": "TRI", "cabo": "", "kva": "24,1", "m": "20"}, "LIGT(M3X16,20)"),
-    ({"f": "TRI", "cabo": "", "kva": "42.39", "m": "20"}, "LIGT(M3X25,20)"), ({"f": "TRI", "cabo": "", "kva": "60", "m": "20", "ni": True}, "LIGT(M3X35NI,20)"),
-    ({"f": "TRI", "cabo": "", "kva": "22", "m": "20", "ni": True}, "LIGT(M3X16NI,20)"), ({"f": "TRI", "cabo": "M3X70", "kva": "10", "m": "8"}, "LIGT(M3X70,8)"),
+    ({"f": "MONO", "cabo": "MAC", "m": "25"}, "1-MLIG 25-MAC 25-AC"),                                  # TASK-349: o padrão da planilha
+    ({"f": "MONO", "cabo": "MAM", "m": "25"}, "1-MLIG(MAM) 25-MAM 25-AM"), ({"f": "MONO", "cabo": "MAM", "m": "25", "ni": True}, "1-MLIG 25-MAC 25-AC"),
+    ({"f": "TRI", "cabo": "", "kva": "24", "m": "20"}, "1-TLIG 20-TAM 20-AM"), ({"f": "TRI", "cabo": "", "kva": "24,1", "m": "20"}, "1-TLIG(M3X16) 20-[M3x1x16+16] 20-AM"),
+    ({"f": "TRI", "cabo": "", "kva": "42.39", "m": "20"}, "1-TLIG(M3X25) 20-[M3x1x25+25] 20-AM"), ({"f": "TRI", "cabo": "", "kva": "60", "m": "20", "ni": True}, "1-TLIG(M3X35NI) 20-[M3x1x35+35NI] 20-AM"),
+    ({"f": "TRI", "cabo": "", "kva": "22", "m": "20", "ni": True}, "1-TLIG(M3X16NI) 20-M316NI 20-AM"), ({"f": "TRI", "cabo": "M3X120", "kva": "10", "m": "8"}, "1-TLIG(M3X120) 8-M3120 8-AM2"),
 ])
 def test_ligacao(lig, ativo):
-    assert _node("console.log(JSON.stringify(D.ativoLigacao(e)));", lig) == ativo
+    assert _node("console.log(JSON.stringify(D.textoLigacao(e)));", dict(lig, q="1")) == ativo
+    r = _node("console.log(JSON.stringify(D.linhasDe(D.itensDe(D.calcularLigacoes([e, e])))));", dict(lig, q="1"))
+    assert len(r) == 1 and r[0]["ativo"].startswith("2-" + ativo.split()[0][2:])
 
 
 # ── onde vale ──

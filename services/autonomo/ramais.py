@@ -67,6 +67,17 @@ def usa_ativos_de_peca(ctx, projeto) -> bool:
     return str(projeto or "").strip().upper() in _PROJETOS and all(m in ctx["nomes"] or m in ctx["apelidos"] for m in _MARCAS)
 
 
+_RE_CABO_COM_ALCA = re.compile(r"(?<![A-WYZ])(?:(?:CAA|CAL|CA|CAZ|P)\s*\d|M\s*[123]\s*X|MAM\b)", re.IGNORECASE)
+
+
+def aviso_retensionamento(cabos: list, base: list = None):
+    """TASK-349: na base v16 da Paraíba a alça e o rabicho do retensionamento saem do Preencher pela obra (tela), não do cabo. O modo autônomo só avisa. None = não há retensionamento, ou a base (anterior à v16) ainda gera a alça no cabo."""
+    if any(re.match(r"RETENS_MAT\(.*:=.*ALCA", str(l.get("ativo") or ""), re.IGNORECASE) for l in base or []):
+        return None
+    n = sum(1 for c in cabos or [] if str(c.get("operacao") or "").strip().upper() in ("M", "*M") and _RE_CABO_COM_ALCA.search(str(c.get("ativo") or "")))
+    return f"Retensionamento em {n} vão(s): as alças e os rabichos não entram no modo autônomo. Abra a obra no Resumo e use Conexões > Preencher pela obra." if n else None
+
+
 def ler_ramal(texto) -> dict:
     """"TROCAR 3 RS M AC CP-REDE [65m]" → {q, s, tipo, m, cp, varios}; ``m`` = comprimento total da linha."""
     u = str(texto or "").upper()
