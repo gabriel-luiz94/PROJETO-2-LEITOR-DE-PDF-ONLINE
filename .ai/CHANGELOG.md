@@ -8,6 +8,11 @@
 
 ---
 
+## 2026-12-29 — Preencher pela obra: só o que falta / tudo, vínculos, Apoios e linha viva (TASK-349)
+
+No PARAIBANOVO, Conexões e Apoios têm “Só o que falta” (desconta Demais Ativos) e “Tudo”; os conectores seguem os vínculos e, sem eles, a rotina da planilha. As alças e os rabichos do retensionamento
+passam da base (v16) para o botão, com aviso no Montar orçamento e no modo autônomo. A ligação lança `MLIG`/`TLIG` + metros de cabo + metros de mão de obra. Linha viva marca linhas da obra como *I/*R/*M.
+
 ## 2026-12-29 — Aba Alças, Pré-preencher pela obra e modais só no PARAIBANOVO (TASK-348)
 
 O modal Conexões ganhou a aba Alças e o botão Pré-preencher pela obra (`static/modais_obra_pre.js`), que calcula alças, laços, cunhas, conexões, rabichos, terminais, elo e para-raio BT

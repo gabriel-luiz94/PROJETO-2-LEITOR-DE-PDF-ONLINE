@@ -6953,6 +6953,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 if (!(await checarCavaAntesDeMontar(payloadCabos, payloadOutros, projVal))) return;     // TASK-311
+                if (window.ModaisObra && !window.ModaisObra.conferirRetensionamento()) return;                  // TASK-349
 
                 const idLocalizacao = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
                 const linhas = new WeakMap();
@@ -7205,14 +7206,54 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.ModaisObra) window.ModaisObra.iniciar({
         contexto: () => _ctxOutros(),
         projeto: () => localStorage.getItem('projeto_selecionado') || '',                  // TASK-348: os modais são só do projeto deles
-        /** TASK-348: o que a obra instala, para o Pré-preencher: um grupo de itens por linha de Demais Ativos e os cabos. Fica de fora o que o próprio modal Conexões lançou. */
+        /** TASK-348/349: a obra para o Preencher pela obra (ver modais_obra_pre.js): o que cada linha de Demais Ativos instala, com os cabos vinculados, os postes, os cabos e tudo o que já existe. */
         obra() {
-            const ctx = _ctxOutros(), vale = r => r && !r.congelada && !r.grupoDecl && r.ativo;
-            const linhas = tableStates.outros.data.filter(r => vale(r) && !/^CONEXÕES: /.test(r.texto || '')).map(r => AnotacaoOutros.interpretarLinha(r.ativo, r.operacao, _classicoTotalizadora, ctx).itens
-                .filter(i => /^\*?I$/.test(i.operacao)).map(i => ({ nome: AtivoParametros.nomeBase(i.ativo), qtd: Number(i.qtd) || 0, params: AtivoParametros.resolverPedido(i.ativo, ctx.assinaturas).params }))).filter(l => l.length);
-            return { linhas, vaos: tableStates.cabos.data.filter(vale).map(r => ({ texto: r.ativo, op: String(r.operacao || '').trim().toUpperCase() })) };
+            const ctx = _ctxOutros(), VR = window.VinculacaoRegras, vale = r => r && !r.congelada && !r.grupoDecl && r.ativo, op = r => String(r.operacao || '').trim().toUpperCase();
+            const deModal = r => /^(CONEXÕES|APOIOS|LINHA VIVA|LIGAÇÃO|RAMAIS)\b/.test(r.texto || ''), ligados = new Map(), noPoste = new Map(), linhas = [], existentes = [], postes = [];
+            const somar = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+            tableStates.cabos.data.forEach(c => {
+                if (!vale(c) || !/^\*?[IM]$/.test(op(c))) return;
+                (Array.isArray(c.vinculoEstruturas) ? c.vinculoEstruturas : []).forEach(id => somar(ligados, id, c.ativo));
+                if (VR) VR.postesAtribuidos(c).forEach(l => somar(noPoste, l, c.ativo));
+            });
+            tableStates.outros.data.forEach((r, i) => {
+                if (!vale(r)) return;
+                const itens = AnotacaoOutros.interpretarLinha(r.ativo, r.operacao, _classicoTotalizadora, ctx).itens.filter(x => /^\*?I$/.test(x.operacao) && Number(x.qtd) > 0);
+                itens.forEach(x => existentes.push({ ativo: x.ativo, qtd: Number(x.qtd) }));
+                if (deModal(r)) return;
+                const ehPoste = x => AnotacaoOutros.ehPoste(AtivoParametros.nomeBase(x.ativo), ctx.convencao_postes) || /^\d?[A-Z]+\d+\/\d+$/.test(AtivoParametros.nomeBase(x.ativo));
+                itens.filter(ehPoste).forEach(x => postes.push({ nome: AtivoParametros.nomeBase(x.ativo), qtd: Number(x.qtd) }));
+                /* a mesma ordem de codigosEstruturas: as estruturas da linha e, no fim, as cópias das que têm quantidade */
+                const est = itens.filter(x => !AnotacaoOutros.ehPoste(AtivoParametros.nomeBase(x.ativo), ctx.convencao_postes));
+                let livre = est.length;
+                const linha = est.map((x, k) => {
+                    const q = Number(x.qtd), slots = [k];
+                    if (Number.isInteger(q)) for (let u = 1; u < q; u++) slots.push(livre++);
+                    const cabos = slots.slice(0, 20).map(s => (VR && ligados.get(VR.idUnidade(i, s))) || []);
+                    return { nome: AtivoParametros.nomeBase(x.ativo), qtd: q, params: AtivoParametros.resolverPedido(x.ativo, ctx.assinaturas).params, cabos };
+                });
+                const comCabo = linha.filter(x => ModaisObraPre.estruturaDe(x.nome));                    // cabo ligado só ao poste: vale quando há uma única estrutura nele
+                if (comCabo.length === 1 && comCabo[0].qtd === 1 && !comCabo[0].cabos[0].length && noPoste.has(i)) comCabo[0].cabos = [noPoste.get(i)];
+                if (linha.length) linhas.push(linha);
+            });
+            const vaos = tableStates.cabos.data.filter(vale).map(r => ({ texto: r.ativo, op: op(r), comp: (extrairPrefixoEComprimentoCabo(r.ativo) || {}).comprimento || 0 }));
+            const proj = this.projeto().trim().toUpperCase(), retensNaBase = orcamentoBaseData.some(l => /^RETENS_MAT\(.*:=.*ALCA/i.test(l.ativo || '') && String(l.projeto || '').toUpperCase().split('/').map(x => x.trim()).includes(proj));
+            return { linhas, vaos, existentes, postes, retensNaBase };
         },
-        lancadas: prefixo => tableStates.outros.data.filter(r => r && String(r.texto || '').startsWith(prefixo)).length,
+        /** TASK-349: linhas com estrutura de MT, chave, para-raio ou trafo que ainda não estão em linha viva. */
+        linhasParaLV() {
+            const re = /^(N[1-4]|B[1-4]|U[1-4]|R[1-4]|T[1-4]|CE|H?TE$|R?CF[UA]|PR15$|R?TR[123])/;
+            return tableStates.outros.data.map((r, i) => ({ i, op: String((r && r.operacao) || '').trim().toUpperCase(), ativo: (r && r.ativo) || '', r })).filter(x => x.r && !x.r.congelada && !x.r.bloqueada && !x.r.grupoDecl && /^[IRM]$/.test(x.op) && _codigosEstruturaVinculo(x.ativo).some(c => re.test(c)))
+                .map(({ i, op, ativo }) => ({ i, op, ativo }));
+        },
+        marcarLV(indices) {
+            const linhas = indices.map(i => tableStates.outros.data[i]).filter(r => r && /^[IRM]$/.test(String(r.operacao || '').trim().toUpperCase()));
+            if (!linhas.length) return;
+            pushHistory();
+            linhas.forEach(r => { r.operacao = '*' + String(r.operacao).trim().toUpperCase(); });
+            finalizarEdicaoEmLote('outros');
+            showToast(`${linhas.length} linha(s) marcadas como linha viva. Ctrl+Z desfaz.`);
+        },
         ramais: () => (window._ramaisData = window._ramaisData || []),
         gerados: origem => tableStates.outros.data.filter(r => r && r.texto === origem).length,
         /** grupos = [{origem, itens: [{operacao, ativo, qtd}]}], um por aba: cada um vira uma linha I e uma R. `substituir` tira antes as linhas geradas com a mesma origem. */

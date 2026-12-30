@@ -60,8 +60,11 @@
             { nome: 'Conexões multiplex', aba: ABA_CONECTORES, rotulo: 'Conexão', cols: QTD, linhas: [um('2x35-25', 'CONBT(M2X25)'), um('2x35-35', 'CONBT(M2X35)'), um('3x35-35', 'CONBT(M3X35)'),
                 um('3x70-35', 'CONBT(M3X70-35)'), um('3x70-70', 'CONBT(M3X70)'), um('3x35-35 NI', 'CONBT(M3X35NI)')] }] },
         apoios: { titulo: 'Apoios', sub: 'Serviços que não saem do desenho nem da estrutura e precisam ser pedidos por fora.', secoes: [
-            { nome: 'Calçada e base', rotulo: 'Serviço', cols: QTD, linhas: [um('Recuperar calçada comum', 'RECAL'), um('Recuperar calçada especial', 'RECALE'), um('Concretar base', 'BASE'), um('Manilhar', 'MANILHAR')] },
+            { nome: 'Aterramento', rotulo: 'Aterramento', cols: QTD, linhas: [um('3 hastes', 'TERRA3'), um('1 haste', 'TERRA1')] },
             { nome: 'Cava', rotulo: 'Cava', cols: ['Até 2 m', 'Mais de 2 m'], linhas: [par('Solo normal', 'CAVAN', 'CAVAN2'), par('Mecanizada', 'CAVAM', 'CAVAM2'), par('Rocha, com compressor', 'CAVA', 'CAVA2')] },
+            { nome: 'Descida do trafo (m)', rotulo: 'Cabo', cols: QTD, linhas: [um('Protegido 50, lado MT', 'P50'), um('2x35', 'M235'), um('3x70', 'M370'), um('3x120', 'M3120'), um('3x70 NI', 'M370NI'), um('3x120 NI', 'M3120NI')] },
+            { nome: 'Cabo para retensionar (m)', rotulo: 'Cabo', cols: QTD, linhas: [um('CA 2', 'CA2'), um('CA 1/0', 'CA10'), um('CAA 2', 'CAA2'), um('CAA 1/0', 'CAA10'), um('CAA 4/0', 'CAA40'), um('CAA 336,4', '[CAA336,4]')] },
+            { nome: 'Calçada e base', rotulo: 'Serviço', cols: QTD, linhas: [um('Recuperar calçada comum', 'RECAL'), um('Recuperar calçada especial', 'RECALE'), um('Concretar base', 'BASE'), um('Manilhar', 'MANILHAR')] },
             { nome: 'Poste e trafo', rotulo: 'Serviço', cols: QTD, linhas: [um('Aprumo de poste', 'APRUMO'), um('Aprumo de poste de fibra', 'APRUMOF'), um('Bandolagem de poste (m)', 'BANDOL'),
                 um('Bandolagem de trafo mono (m)', 'BTR1'), um('Bandolagem de trafo tri (m)', 'BTR3')] },
             { nome: 'Manobras', rotulo: 'Abertura / fechamento', cols: QTD, linhas: [um('Chave fusível, por fase', 'ACFU'), um('Chave faca, por fase', 'ACFA'), um('Trafo monofásico', 'ATR1'), um('Trafo bifásico', 'ATR2'),
@@ -171,17 +174,29 @@
     const CABOS_LIGACAO = [['', 'Pela carga', 'TRI'], ['MAC', 'Concêntrico 10', 'MONO'], ['MAM', 'Multiplex 1x10', 'MONO'], ['M3X10', 'Multiplex 3x10', 'TRI'], ['M3X16', 'Multiplex 3x16', 'TRI'], ['M3X25', 'Multiplex 3x25', 'TRI'],
         ['M3X35', 'Multiplex 3x35', 'TRI'], ['M3X70', 'Multiplex 3x70', 'TRI'], ['M3X120', 'Multiplex 3x120', 'TRI']];
     const FAIXAS_KVA = [[24, 'M3X10'], [30, 'M3X16'], [42.39, 'M3X25'], [60.54, 'M3X35'], [75, 'M3X70'], [Infinity, 'M3X120']];
+    /* Nome do cabo da ligação na base; o que não está aqui tem o mesmo nome. */
+    const CABO_DA_LIGACAO = { M3X10: 'TAM', M3X16: '[M3x1x16+16]', M3X16NI: 'M316NI', M3X25: '[M3x1x25+25]', M3X25NI: '[M3x1x25+25NI]', M3X35: '[M3x1x35+35]', M3X35NI: '[M3x1x35+35NI]', M3X70: 'M370', M3X70NI: 'M370NI',
+        M3X120: 'M3120', M3X120NI: 'M3120NI' };
     /** Bitola da trifásica pela carga, como a planilha; em área de corrosão o cabo é isolado (3x10 vira 3x16 NI) e a monofásica é concêntrica. */
-    function ativoLigacao(l) {
-        const m = numero(l.m);
-        if (l.f === 'MONO') return `LIGM(${l.ni ? 'MAC' : l.cabo || 'MAC'},${m})`;
+    function caboLigacao(l) {
+        if (l.f === 'MONO') return l.ni ? 'MAC' : l.cabo || 'MAC';
         const c = l.cabo || FAIXAS_KVA.find(([ate]) => numero(l.kva) <= ate)[1];
-        return `LIGT(${l.ni ? (c === 'M3X10' ? 'M3X16NI' : c + 'NI') : c},${m})`;
+        return l.ni ? (c === 'M3X10' ? 'M3X16NI' : c + 'NI') : c;
     }
+    /** TASK-349: o custo sai no padrão da planilha: ligação + metros de cabo + metros de mão de obra do ramal ("1-MLIG 25-MAC 25-AC", "1-TLIG 20-TAM 20-AM"). */
+    function itensLigacao(l) {
+        const q = numero(l.q), m = arred(q * numero(l.m)), c = caboLigacao(l), tri = l.f !== 'MONO';
+        const lig = tri ? (c === 'M3X10' ? 'TLIG' : `TLIG(${c})`) : c === 'MAC' ? 'MLIG' : `MLIG(${c})`;
+        return [[lig, q], [CABO_DA_LIGACAO[c] || c, m], [/^M3X120/.test(c) ? 'AM2' : c === 'MAC' ? 'AC' : 'AM', m]].filter(x => x[1] > 0).map(([ativo, qtd]) => ({ ativo, qtd }));
+    }
+    const textoLigacao = l => itensLigacao(l).map(x => `${x.qtd}-${x.ativo}`).join(' ');
     function calcularLigacoes(lista) {
-        const I = {};
-        (lista || []).forEach(l => { const q = numero(l.q), a = ativoLigacao(l); if (q) I[a] = arred((I[a] || 0) + q); });
-        return { I, R: {}, avisos: [] };
+        const I = {}, avisos = [];
+        (lista || []).forEach(l => {
+            if (numero(l.q) && !numero(l.m)) avisos.push('Ligação sem metros: entra sem o cabo e sem a mão de obra do ramal');
+            itensLigacao(l).forEach(x => { if (numero(l.q)) I[x.ativo] = arred((I[x.ativo] || 0) + x.qtd); });
+        });
+        return { I, R: {}, avisos: [...new Set(avisos)] };
     }
 
     /** {I, R} → itens para a tabela Outros (primeiro o que instala, depois o que retira). */
@@ -200,9 +215,9 @@
     const PROJETOS = ['PARAIBANOVO'];
     const projetoUsa = nome => PROJETOS.includes(String(nome == null ? '' : nome).trim().toUpperCase());
     const MARCAS = ['CONC', 'CONP_P4', 'RAMAL'];
-    const existe = (nome, ctx) => { const n = nomeBase(nome).toUpperCase(); return !!ctx && ((ctx.nomes && ctx.nomes.has(n)) || !!(ctx.apelidos && ctx.apelidos[n])); };
+    const existe = (nome, ctx) => { const n = nomeBase(nome).toUpperCase().replace(/^\[|\]$/g, ''); return !!ctx && ((ctx.nomes && ctx.nomes.has(n)) || !!(ctx.apelidos && ctx.apelidos[n])); };
     const disponivel = (ctx, projeto) => projetoUsa(projeto) && MARCAS.every(m => existe(m, ctx));
 
-    const api = { GRADES, abaDe, abasDe, geraDe, nomeBase, somarGrade, REDES, TIPOS, SERVICOS, CABOS_LIGACAO, lerRamal, ramalEfetivo, calcularRamais, textosColados, ativoLigacao, calcularLigacoes, itensDe, linhasDe, gruposDaGrade, existe, PROJETOS, projetoUsa, disponivel, numero };
+    const api = { GRADES, abaDe, abasDe, geraDe, nomeBase, somarGrade, REDES, TIPOS, SERVICOS, CABOS_LIGACAO, lerRamal, ramalEfetivo, calcularRamais, textosColados, caboLigacao, itensLigacao, textoLigacao, calcularLigacoes, itensDe, linhasDe, gruposDaGrade, existe, PROJETOS, projetoUsa, disponivel, numero };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else raiz.ModaisObraDados = api;
 })(typeof window !== 'undefined' ? window : globalThis);
